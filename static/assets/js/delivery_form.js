@@ -65,14 +65,21 @@
             });
             var destination = await saved.json();
             if (!saved.ok || !destination.success) {
+                if (destination.quote_required) window.deliveryForms[config.carrier]?.quote?.();
                 deliveryError(errorBlock, destination.message || 'Възникна грешка при запазване на данните за доставка.');
                 return;
             }
             var response = await fetch(paymentType === 'card' ? config.cardUrl : config.codUrl, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': csrftoken }
+                headers: { 'X-CSRFToken': csrftoken },
+                body: new URLSearchParams({ quote_token: body.quote_token ?? '' })
             });
-            if (!response.ok) throw new Error('Checkout could not finish');
+            if (!response.ok) {
+                var error = await response.json();
+                if (error.quote_required) window.deliveryForms[config.carrier]?.quote?.();
+                deliveryError(errorBlock, error.message || 'Поръчката не можа да бъде завършена.');
+                return;
+            }
             if (paymentType === 'card') {
                 var session = await response.json();
                 if (session.returnUrl) {
@@ -129,6 +136,7 @@
         var modeAddress = el(carrier + '_mode_address');
         var quoteTimer = null;
         var quoteRevision = 0;
+        var quoteToken = null;
         var saveTimer = null;
         var cityTimer = null;
         var streetTimer = null;
@@ -151,18 +159,13 @@
             if (!config.street) return text(addressInput);
             return (text(streetSearch) + ' ' + text(streetNumber)).trim();
         }
-        function payload(withPrice) {
+        function destination() {
             var office = officeMode();
             var body = {
-                name: text(el(carrier + '_name')),
-                phone: text(el(carrier + '_phone')),
-                email: text(el(carrier + '_email')),
-                face: text(el(carrier + '_face')),
                 delivery_method: method(),
                 city: text(citySearch),
                 address: office ? '' : addressLine(),
                 office_code: office ? text(officeCodeInput) : '',
-                office_name: office ? text(officeNameHidden) : '',
                 post_code: text(postCodeInput)
             };
             body[config.cityKey] = text(cityIdInput);
@@ -170,28 +173,51 @@
                 body.street_id = office ? '' : text(streetIdInput);
                 body.street_number = office ? '' : text(streetNumber);
             }
-            if (withPrice) body.shipping_price = config.price.shipping_price_cod || null;
             return body;
+        }
+        function payload() {
+            return {
+                ...destination(),
+                name: text(el(carrier + '_name')),
+                phone: text(el(carrier + '_phone')),
+                email: text(el(carrier + '_email')),
+                face: text(el(carrier + '_face')),
+                office_name: officeMode() ? text(officeNameHidden) : '',
+            };
         }
         function quote() {
             clearTimeout(quoteTimer);
             var revision = ++quoteRevision;
+            quoteToken = null;
             config.price.shipping_price_cod = null;
+            if (config.price.error) el(carrier + '-error-block').replaceChildren();
+            config.price.error = null;
             updateSummaryForPayment();
-            if (!selected()) return;
-            quoteTimer = setTimeout(function () {
-                var body = payload(false);
-                var url = config.quoteUrl(body);
-                if (!url) return;
-                fetch(url)
-                    .then(function (response) { return response.json(); })
-                    .then(function (data) {
-                        if (selected() && revision === quoteRevision && data && data.quote && data.quote.price != null) {
-                            config.price.shipping_price_cod = parseFloat(data.quote.price).toFixed(2);
-                            updateSummaryForPayment();
-                        }
-                    })
-                    .catch(function () {});
+            if (!selected() || !selectedPayment) return;
+            quoteTimer = setTimeout(async function () {
+                var body = destination();
+                if (!selected() || !config.ready(body)) return;
+                body.payment_method = selectedPayment;
+                var response;
+                var data;
+                try {
+                    response = await fetch(config.quoteUrl, {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    data = await response.json();
+                } catch (e) {
+                    // Use the default message when the server response cannot be read.
+                }
+                if (!selected() || revision !== quoteRevision) return;
+                if (response?.ok && data?.quote_token && data.quote?.price != null) {
+                    quoteToken = data.quote_token;
+                    config.price.shipping_price_cod = parseFloat(data.quote.price).toFixed(2);
+                } else {
+                    config.price.error = data?.error || data?.message || 'Цената за доставка не е достъпна.';
+                }
+                updateSummaryForPayment();
             }, 300);
         }
         function save() {
@@ -200,7 +226,7 @@
             saveTimer = setTimeout(function () {
                 pendingAutosave = pendingAutosave.then(async function () {
                     if (!selected() || el('continue-payment').disabled) return;
-                    var key = JSON.stringify(payload(false));
+                    var key = JSON.stringify(payload());
                     if (key === lastKey) return;
                     var response = await fetch(config.saveUrl, {
                         method: 'POST',
@@ -356,13 +382,19 @@
             changed();
         }
         function pay(paymentType) {
-            var body = payload(true);
+            var body = payload();
             var errorBlock = el(carrier + '-error-block');
             errorBlock.replaceChildren();
-            if (!config.ready(body)) {
+            if (!config.ready(body) || !body.phone) {
                 deliveryError(errorBlock, 'Моля, попълнете адреса за доставка за ' + config.label + '!');
                 return;
             }
+            if (!quoteToken) {
+                deliveryError(errorBlock, config.price.error || 'Изчакайте да се изчисли цената за доставка и опитайте отново.');
+                return;
+            }
+            body.quote_token = quoteToken;
+            body.payment_method = paymentType;
             submitDelivery(config, body, errorBlock, paymentType);
         }
 
@@ -378,7 +410,7 @@
                         renderChoices(citySuggestions, cities, cityLabel, pickCity);
                     }).catch(function () {});
                 }, 300);
-                save();
+                changed();
             });
         }
         if (officeSearch) {
@@ -392,7 +424,7 @@
                     return (item.name || '').toLowerCase().indexOf(query) !== -1;
                 }) : all;
                 renderChoices(officeSuggestions, filtered, officeText, pickOffice);
-                save();
+                changed();
             });
         }
         if (streetSearch) {

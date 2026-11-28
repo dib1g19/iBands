@@ -1,4 +1,5 @@
 from django.core.cache import cache
+from django.core import signing
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.shortcuts import get_object_or_404
@@ -10,8 +11,8 @@ from django.urls import reverse
 from django.template.loader import render_to_string
 from datetime import date as dt_date, datetime as dt_datetime, timedelta as dt_timedelta
 import calendar as pycal
-from decimal import Decimal, ROUND_HALF_UP
-from math import isfinite
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from hashlib import sha256
 import re
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -59,13 +60,15 @@ from store.error_log import record_server_error
 from store.stripe_webhooks import ATTEMPT_METADATA_KEY
 import json
 import requests
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.http import HttpResponse
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 STRIPE_CURRENCY = "eur"
+SHIPPING_QUOTE_SALT = "store.shipping-quote"
+SHIPPING_QUOTE_MAX_AGE = 15 * 60
 
 def _hex_to_rgb(hex_code):
     """Convert #RRGGBB or #RGB to integer RGB tuple."""
@@ -279,7 +282,7 @@ def send_order_to_speedy(order):
     # Build recipient details using cached Speedy options (site_id/office_id)
     from django.core.cache import cache
     cached_opts = cache.get(f"speedy_opts_{order.order_id}") or {}
-    site_id_cached = cached_opts.get("site_id") or getattr(address, "site_id", None)
+    site_id_cached = getattr(address, "site_id", None) or cached_opts.get("site_id")
     office_id_cached = cached_opts.get("office_id")
 
     contact_person = getattr(address, "face", "") or ""
@@ -563,15 +566,15 @@ def send_order_to_pigeon(order):
     if face:
         payload["note"] = f"Лице за контакт: {face}"[:500]
     if delivery_type in ("office", "locker"):
-        office_id = cached.get("office_id") or getattr(address, "office_code", None)
+        office_id = getattr(address, "office_code", None) or cached.get("office_id")
         if not office_id or not str(office_id).isdigit():
             print("Pigeon shipment: missing office id")
             return None
         payload["delivery_office_id"] = int(office_id)
     else:
-        city_id = cached.get("city_id") or getattr(address, "city_id", None)
-        street_id = cached.get("street_id") or getattr(address, "street_id", None)
-        street_number = cached.get("street_number") or getattr(address, "street_number", None)
+        city_id = getattr(address, "city_id", None) or cached.get("city_id")
+        street_id = getattr(address, "street_id", None) or cached.get("street_id")
+        street_number = getattr(address, "street_number", None) or cached.get("street_number")
         delivery_address = {}
         if city_id and str(city_id).isdigit():
             delivery_address["city_id"] = int(city_id)
@@ -654,16 +657,6 @@ def _clip(value, limit):
     return (value or "").strip()[:limit]
 
 
-def _quoted_price(data):
-    if "shipping_price" not in data:
-        return None
-    try:
-        price = float(data.get("shipping_price"))
-        return price if isfinite(price) and price >= 0 else None
-    except (TypeError, ValueError):
-        return None
-
-
 def _chosen_method(data, door, offices):
     method = _clip(data.get("delivery_method"), 16)
     if method == door or method in offices:
@@ -691,6 +684,48 @@ def _destination_fields(data, delivery_method):
         "street_id": "" if office else _clip(data.get("street_id"), 32),
         "street_number": "" if office else _clip(data.get("street_number"), 32),
     }
+
+
+def _shipping_destination(fields):
+    return {
+        key: fields[key]
+        for key in (
+            "delivery_method", "city", "address", "office_code", "post_code",
+            "city_id", "site_id", "street_id", "street_number",
+        )
+    }
+
+
+def _shipping_quote_context(order, fields, payment_method):
+    destination = sha256(json.dumps(_shipping_destination(fields), sort_keys=True).encode()).hexdigest()
+    return [order.pk, payment_method, str(_goods_total(order)), destination]
+
+
+def _sign_shipping_quote(order, fields, payment_method, price):
+    return signing.dumps(
+        {"context": _shipping_quote_context(order, fields, payment_method), "price": str(price)},
+        salt=SHIPPING_QUOTE_SALT,
+    )
+
+
+def _shipping_quote_price(order, fields, payment_method, token):
+    if not token or not isinstance(token, str):
+        return None
+    try:
+        quote = signing.loads(token, salt=SHIPPING_QUOTE_SALT, max_age=SHIPPING_QUOTE_MAX_AGE)
+    except signing.BadSignature:
+        return None
+    if quote["context"] != _shipping_quote_context(order, fields, payment_method):
+        return None
+    return Decimal(quote["price"])
+
+
+def _shipping_quote_changed():
+    return JsonResponse({
+        "success": False,
+        "quote_required": True,
+        "message": "Цената за доставка се обновява. Проверете сумата и опитайте отново.",
+    }, status=409)
 
 
 def _snapshot_address(order, user, fields):
@@ -747,10 +782,11 @@ def _persist_destination(request, order, data, delivery_method):
             "city": PICKUP_CITY,
             "address": PICKUP_ADDRESS,
         }
-    quote = _quoted_price(data)
-    if leaving_pickup and quote is None:
-        raise ValidationError("Изчакайте да се изчисли цената за доставка и опитайте отново.")
     fields = _destination_fields(data, delivery_method)
+    token = data.get("quote_token")
+    quote = _shipping_quote_price(order, fields, data.get("payment_method"), token)
+    if (token or leaving_pickup) and quote is None:
+        raise ValidationError("Цената за доставка е променена.", code="shipping_quote")
     if pickup:
         if not fields["name"]:
             raise ValidationError("Моля, въведете име.")
@@ -834,6 +870,8 @@ def save_checkout_address(request, order_id, carrier, office_methods):
         return JsonResponse({"success": True})
     except ValidationError as error:
         transaction.set_rollback(True)
+        if error.code == "shipping_quote":
+            return _shipping_quote_changed()
         return JsonResponse({"success": False, "message": error.message}, status=400)
     except (ValueError, TypeError, AttributeError):
         transaction.set_rollback(True)
@@ -949,50 +987,45 @@ def econt_find_streets(request):
         return JsonResponse({"streets": [], "error": str(exc)})
 
 
-@require_GET
-def econt_quote(request, order_id):
-    order = _get_checkout(request, order_id)
-    try:
-        goods = float(_goods_total(order))
-        weight = 0.0
-        for item in order.order_items.all():
-            try:
-                weight += float(getattr(item.product, "weight", 0) or 0.1) * float(item.qty or 0)
-            except Exception:
-                continue
-        office = request.GET.get("office_id") or ""
-        data = econt_request("https://delivery.econt.com/services/OrdersService.getPrice.json", {
-            "orderNumber": "",
-            "status": "pending",
-            "orderSum": goods,
-            "cod": request.GET.get("payment") == "cod" or order.payment_method == "cash_on_delivery",
-            "payAfterAccept": True,
-            "payAfterTest": False,
-            "currency": "EUR",
-            "customerInfo": {
-                "name": request.GET.get("name") or "Получател",
-                "phone": request.GET.get("phone") or "0000000000",
-                "email": request.GET.get("email") or "",
-                "countryCode": "BG",
-                "cityName": request.GET.get("city") or "",
-                "postCode": request.GET.get("post_code") or "",
-                "officeCode": office,
-                "address": "" if office else (request.GET.get("address") or ""),
-            },
-            "items": [{
-                "name": "Поръчка",
-                "count": 1,
-                "totalPrice": goods,
-                "totalWeight": weight or 0.1,
-            }],
-        })
-        price = data.get("receiverDueAmount")
-        if price is None:
-            price = data.get("totalPrice")
-        quote = {"price": float(price), "currency": data.get("currency") or "EUR"} if price is not None else None
-        return JsonResponse({"success": True, "quote": quote})
-    except Exception:
-        return _quote_unavailable()
+def _econt_quote(order, params, is_cod):
+    goods = float(_goods_total(order))
+    weight = 0.0
+    for item in order.order_items.all():
+        try:
+            weight += float(getattr(item.product, "weight", 0) or 0.1) * float(item.qty or 0)
+        except Exception:
+            continue
+    office = params.get("office_id") or ""
+    data = econt_request("https://delivery.econt.com/services/OrdersService.getPrice.json", {
+        "orderNumber": "",
+        "status": "pending",
+        "orderSum": goods,
+        "cod": is_cod,
+        "payAfterAccept": True,
+        "payAfterTest": False,
+        "currency": "EUR",
+        "customerInfo": {
+            "name": params.get("name") or "Получател",
+            "phone": params.get("phone") or "0000000000",
+            "email": params.get("email") or "",
+            "countryCode": "BG",
+            "cityName": params.get("city") or "",
+            "postCode": params.get("post_code") or "",
+            "officeCode": office,
+            "address": "" if office else (params.get("address") or ""),
+        },
+        "items": [{
+            "name": "Поръчка",
+            "count": 1,
+            "totalPrice": goods,
+            "totalWeight": weight or 0.1,
+        }],
+    })
+    price = data.get("receiverDueAmount")
+    if price is None:
+        price = data.get("totalPrice")
+    quote = {"price": float(price), "currency": data.get("currency") or "EUR"} if price is not None else None
+    return quote
 
 
 def speedy_find_sites(request):
@@ -1018,105 +1051,85 @@ def speedy_find_offices(request):
         return JsonResponse({"offices": [], "error": str(e)})
 
 
-@require_GET
-def speedy_quote(request, order_id):
-    order = _get_checkout(request, order_id)
-    try:
-        site_id = request.GET.get("site_id")
-        office_id = request.GET.get("office_id")
-        address_line = request.GET.get("address") or (order.address.address if order.address else "")
-        phone = request.GET.get("phone") or (order.address.phone if order.address else "")
-        name = request.GET.get("name") or (order.address.name if order.address else "")
-        email = request.GET.get("email") or (order.address.email if order.address else "")
+def _speedy_quote(order, params, is_cod):
+    site_id = params.get("site_id")
+    office_id = params.get("office_id")
+    address_line = params.get("address") or (order.address.address if order.address else "")
+    recipient_party = {"privatePerson": True}
+    if office_id and office_id.isdigit():
+        recipient_party["pickupOfficeId"] = int(office_id)
+    else:
+        # Speedy v1 expects addressLocation (countryId + siteId/siteName) separate from address lines
+        addr_loc = {"countryId": 100}
+        city = params.get("city") or (order.address.city if order.address else "")
+        if site_id and site_id.isdigit():
+            addr_loc["siteId"] = int(site_id)
+        elif city:
+            addr_loc["siteName"] = city
 
-        # Build recipient for quote
-        recipient_party = {
-            "phone1": {"number": phone or ""},
-            "clientName": name or "",
-            "email": email or "",
-            "privatePerson": True,
+        addr_lines = {}
+        if address_line:
+            addr_lines["address"] = address_line
+
+        recipient_party["addressLocation"] = addr_loc
+        if addr_lines:
+            recipient_party["address"] = addr_lines
+
+    # Compute total weight (qty * 0.1)
+    total_weight = 0.0
+    for item in order.order_items.all():
+        try:
+            total_weight += 0.1 * float(item.qty)
+        except Exception:
+            continue
+    parcels = [{"weight": max(0.01, round(total_weight, 3) or 0.1)}]
+
+    calc_request = {
+        "payer": "RECIPIENT" if is_cod else "SENDER",
+        "documents": False,
+        "palletized": False,
+        "parcels": parcels,
+        "recipient": recipient_party,
+    }
+    if getattr(settings, "SPEEDY_DROPOFF_OFFICE_ID", None):
+        calc_request["sender"] = {"dropoffOfficeId": int(settings.SPEEDY_DROPOFF_OFFICE_ID)}
+    # Add autoAdjustPickupDate so Speedy quotes next valid pickup even when office is closed
+    service_block = {"autoAdjustPickupDate": True}
+    if is_cod:
+        # Merchandise-only COD amount (exclude shipping): sub_total - saved
+        try:
+            goods_total = round2(Decimal(str(order.sub_total or 0)) - Decimal(str(order.saved or 0)))
+            if goods_total < Decimal("0.00"):
+                goods_total = Decimal("0.00")
+        except Exception:
+            goods_total = Decimal(str(order.sub_total or 0))
+        service_block["additionalServices"] = {
+            "cod": {"amount": float(goods_total), "processingType": "CASH"}
         }
-        if office_id and office_id.isdigit():
-            recipient_party["pickupOfficeId"] = int(office_id)
+    calc_request["service"] = service_block
+    calc_response = speedy_v1_calculate(calc_request)
+    # Try to extract a single price/total
+    quote = None
+    calcs = (calc_response or {}).get("calculations") or (calc_response or {}).get("services") or []
+    if calcs:
+        first = calcs[0]
+        service_id = first.get("serviceId") or (first.get("service") or {}).get("id") or first.get("id")
+        pricing = first.get("price") or {}
+        # Prefer total; fallback to amount
+        numeric_price = None
+        if isinstance(pricing, dict):
+            numeric_price = next((pricing[key] for key in ("total", "amount", "totalLocal", "amountLocal") if pricing.get(key) is not None), None)
+            currency = pricing.get("currency") or pricing.get("currencyLocal") or first.get("currency") or "EUR"
         else:
-            # Speedy v1 expects addressLocation (countryId + siteId/siteName) separate from address lines
-            addr_loc = {"countryId": 100}
-            city = request.GET.get("city") or (order.address.city if order.address else "")
-            if site_id and site_id.isdigit():
-                addr_loc["siteId"] = int(site_id)
-            elif city:
-                addr_loc["siteName"] = city
-
-            addr_lines = {}
-            if address_line:
-                addr_lines["address"] = address_line
-
-            recipient_party["addressLocation"] = addr_loc
-            if addr_lines:
-                recipient_party["address"] = addr_lines
-
-        # Compute total weight (qty * 0.1)
-        total_weight = 0.0
-        for item in order.order_items.all():
-            try:
-                total_weight += 0.1 * float(item.qty)
-            except Exception:
-                continue
-        parcels = [{"weight": max(0.01, round(total_weight, 3) or 0.1)}]
-
-        calc_request = {
-            "payer": "RECIPIENT",
-            "documents": False,
-            "palletized": False,
-            "parcels": parcels,
-            "recipient": recipient_party,
+            # Some responses might have flat total/amount at the top level
+            numeric_price = first.get("total") or first.get("amount")
+            currency = first.get("currency") or "EUR"
+        quote = {
+            "serviceId": service_id,
+            "price": float(numeric_price) if isinstance(numeric_price, (int, float)) else None,
+            "currency": currency,
         }
-        if getattr(settings, "SPEEDY_DROPOFF_OFFICE_ID", None):
-            calc_request["sender"] = {"dropoffOfficeId": int(settings.SPEEDY_DROPOFF_OFFICE_ID)}
-        # Include COD in quote when payment method implies COD
-        is_cod = (request.GET.get("payment") == "cod") or (order.payment_method == "cash_on_delivery")
-        # Add autoAdjustPickupDate so Speedy quotes next valid pickup even when office is closed
-        service_block = {"autoAdjustPickupDate": True}
-        if is_cod:
-            # Merchandise-only COD amount (exclude shipping): sub_total - saved
-            try:
-                goods_total = round2(Decimal(str(order.sub_total or 0)) - Decimal(str(order.saved or 0)))
-                if goods_total < Decimal("0.00"):
-                    goods_total = Decimal("0.00")
-            except Exception:
-                goods_total = Decimal(str(order.sub_total or 0))
-            service_block["additionalServices"] = {
-                "cod": {"amount": float(goods_total), "processingType": "CASH"}
-            }
-        calc_request["service"] = service_block
-        calc_response = speedy_v1_calculate(calc_request)
-        # Try to extract a single price/total
-        quote = None
-        calcs = (calc_response or {}).get("calculations") or (calc_response or {}).get("services") or []
-        if calcs:
-            first = calcs[0]
-            service_id = first.get("serviceId") or (first.get("service") or {}).get("id") or first.get("id")
-            pricing = first.get("price") or {}
-            # Prefer total; fallback to amount
-            numeric_price = None
-            if isinstance(pricing, dict):
-                numeric_price = pricing.get("total") or pricing.get("amount") or pricing.get("totalLocal") or pricing.get("amountLocal")
-                currency = pricing.get("currency") or pricing.get("currencyLocal") or first.get("currency") or "EUR"
-            else:
-                # Some responses might have flat total/amount at the top level
-                numeric_price = first.get("total") or first.get("amount")
-                currency = first.get("currency") or "EUR"
-            quote = {
-                "serviceId": service_id,
-                "price": float(numeric_price) if isinstance(numeric_price, (int, float)) else None,
-                "currency": currency,
-            }
-        return JsonResponse({
-            "success": True,
-            "quote": quote,
-        })
-    except Exception:
-        return _quote_unavailable()
+    return quote
 
 
 @csrf_exempt
@@ -1193,61 +1206,111 @@ def pigeon_find_offices(request):
         return JsonResponse({"offices": [], "error": str(exc)})
 
 
-@require_GET
-def pigeon_quote(request, order_id):
-    order = _get_checkout(request, order_id)
-    try:
-        pickup = pigeon_pickup()
-        if not pickup:
-            return _quote_unavailable()
-        delivery_type = request.GET.get("delivery_type") or "address"
-        if delivery_type not in ("address", "office", "locker"):
-            delivery_type = "address"
-        is_cod = request.GET.get("payment") == "cod" or order.payment_method == "cash_on_delivery"
-        service_codes = {"shipment_test_before_payment": True}
-        if is_cod:
-            service_codes["cod_amount"] = float(_goods_total(order))
-        payload = {
-            "pickup_type": pickup["pickup_type"],
-            **({"pickup_office_id": pickup["pickup_office_id"]} if pickup["pickup_type"] == "office" else {"pickup_address": pickup.get("pickup_address") or {}}),
-            "delivery_type": delivery_type,
-            "packages": [pigeon_package(order)],
-            "service_type": "standard",
-            "who_pays": "receiver" if is_cod else "sender",
-            "service_codes": service_codes,
-        }
-        if delivery_type in ("office", "locker"):
-            office_id = request.GET.get("office_id")
-            if not office_id or not str(office_id).isdigit():
-                return JsonResponse({"success": False, "error": "Няма избран офис"})
-            payload["delivery_office_id"] = int(office_id)
-        else:
-            city_id = request.GET.get("city_id")
-            if not city_id or not str(city_id).isdigit():
-                return JsonResponse({"success": False, "error": "Няма избран град"})
-            delivery_address = {"city_id": int(city_id)}
-            if request.GET.get("street_id", "").isdigit():
-                delivery_address["street_id"] = int(request.GET["street_id"])
-            if request.GET.get("street_number"):
-                delivery_address["street_number"] = request.GET["street_number"][:20]
-            if request.GET.get("postal_code"):
-                delivery_address["postal_code"] = request.GET["postal_code"]
-            payload["delivery_address"] = delivery_address
-        body = pigeon_request("POST", "/shipments/calculate", payload)
-        if not (body or {}).get("success"):
-            return _quote_unavailable()
-        data = (body or {}).get("data") or {}
-        price = data.get("total_price")
-        quote = None
-        if price is not None:
-            quote = {"price": float(price), "currency": data.get("currency") or "EUR"}
-        return JsonResponse({"success": True, "quote": quote})
-    except Exception:
-        return _quote_unavailable()
+def _pigeon_quote(order, params, is_cod):
+    pickup = pigeon_pickup()
+    if not pickup:
+        raise ValueError("Pigeon quote unavailable")
+    delivery_type = params.get("delivery_type") or "address"
+    if delivery_type not in ("address", "office", "locker"):
+        delivery_type = "address"
+    service_codes = {"shipment_test_before_payment": True}
+    if is_cod:
+        service_codes["cod_amount"] = float(_goods_total(order))
+    payload = {
+        "pickup_type": pickup["pickup_type"],
+        **({"pickup_office_id": pickup["pickup_office_id"]} if pickup["pickup_type"] == "office" else {"pickup_address": pickup.get("pickup_address") or {}}),
+        "delivery_type": delivery_type,
+        "packages": [pigeon_package(order)],
+        "service_type": "standard",
+        "who_pays": "receiver" if is_cod else "sender",
+        "service_codes": service_codes,
+    }
+    if delivery_type in ("office", "locker"):
+        office_id = params.get("office_id")
+        if not office_id or not str(office_id).isdigit():
+            raise ValidationError("Няма избран офис")
+        payload["delivery_office_id"] = int(office_id)
+    else:
+        city_id = params.get("city_id")
+        if not city_id or not str(city_id).isdigit():
+            raise ValidationError("Няма избран град")
+        delivery_address = {"city_id": int(city_id)}
+        if params.get("street_id", "").isdigit():
+            delivery_address["street_id"] = int(params["street_id"])
+        if params.get("street_number"):
+            delivery_address["street_number"] = params["street_number"][:20]
+        if params.get("postal_code"):
+            delivery_address["postal_code"] = params["postal_code"]
+        payload["delivery_address"] = delivery_address
+    body = pigeon_request("POST", "/shipments/calculate", payload)
+    if not (body or {}).get("success"):
+        raise ValueError("Pigeon quote unavailable")
+    data = (body or {}).get("data") or {}
+    price = data.get("total_price")
+    quote = None
+    if price is not None:
+        quote = {"price": float(price), "currency": data.get("currency") or "EUR"}
+    return quote
 
 
 def _quote_unavailable():
     return JsonResponse({"success": False, "error": "Цената за доставка не е достъпна."}, status=502)
+
+
+@require_http_methods(["GET", "POST"])
+def courier_quote(request, order_id, carrier, office_methods):
+    order = _get_checkout(request, order_id)
+    provider = {"econt": _econt_quote, "speedy": _speedy_quote, "pigeon": _pigeon_quote}[carrier]
+    if request.method == "GET":
+        params = request.GET
+        payment = params.get("payment")
+        is_cod = payment == "cod" if payment is not None else order.payment_method == "cash_on_delivery"
+    else:
+        try:
+            data = json.loads(request.body)
+            payment_method = data.get("payment_method")
+            if payment_method not in ("card", "cash_on_delivery"):
+                raise ValueError
+            method = _chosen_method(data, carrier, office_methods)
+            fields = _destination_fields(data, method)
+            office_code = fields["office_code"]
+            if method in office_methods:
+                if not office_code or (carrier != "econt" and not office_code.isdecimal()):
+                    raise ValueError
+            elif not fields["city"] or not fields["address"]:
+                raise ValueError
+            elif carrier == "pigeon" and not (fields["street_id"].isdecimal() and fields["street_number"]):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            return JsonResponse({"success": False, "error": "Невалидни данни за доставка."}, status=400)
+        params = {
+            **_shipping_destination(fields),
+            "office_id": office_code,
+            "postal_code": fields["post_code"],
+            "delivery_type": {"pigeon_office": "office", "pigeon_locker": "locker"}.get(method, "address"),
+        }
+        is_cod = payment_method == "cash_on_delivery"
+
+    try:
+        quote = provider(order, params, is_cod)
+    except ValidationError as error:
+        return JsonResponse({"success": False, "error": error.message}, status=400 if request.method == "POST" else 200)
+    except Exception:
+        return _quote_unavailable()
+
+    result = {"success": True, "quote": quote}
+    if request.method == "POST":
+        if not quote or quote["price"] is None or str(quote["currency"]).upper() != "EUR":
+            return _quote_unavailable()
+        try:
+            price = store_models.Order.as_money(quote["price"])
+        except InvalidOperation:
+            return _quote_unavailable()
+        if not price.is_finite() or not 0 <= price < Decimal("10000000000"):
+            return _quote_unavailable()
+        result["quote"]["price"] = float(price)
+        result["quote_token"] = _sign_shipping_quote(order, fields, payment_method, price)
+    return JsonResponse(result)
 
 
 def round2(val):
@@ -2744,6 +2807,21 @@ def _order_ready_for_payment(order):
     )
 
 
+def _checkout_quote_matches(request, order, payment_method):
+    token = request.POST.get("quote_token")
+    if order.is_pickup:
+        return not token and order.shipping == 0
+
+    fields = _destination_fields(vars(order.address), order.address.delivery_method)
+    price = _shipping_quote_price(order, fields, payment_method, token)
+    if price is None:
+        return False
+    original_shipping = order.shipping, order.prize_free_shipping
+    user = request.user if request.user.is_authenticated else None
+    apply_quoted_shipping(order, user, price, fields["delivery_method"] in customer_models.OFFICE_DELIVERY_METHODS)
+    return original_shipping == (order.shipping, order.prize_free_shipping)
+
+
 def _finish_checkout(request, order):
     _send_shipment(order)
     send_meta_purchase_event(order, request)
@@ -2774,6 +2852,13 @@ def cod_payment(request, order_id):
             return redirect("store:payment_status", order_id)
         if not _order_ready_for_payment(order):
             return JsonResponse({"message": "Попълнете данните за доставка."}, status=400)
+        if not _checkout_quote_matches(request, order, "cash_on_delivery"):
+            return _shipping_quote_changed()
+        latest_attempt = order.stripe_checkout_attempts.order_by("-pk").first()
+        if latest_attempt:
+            action = _resolve_stripe_checkout(order, latest_attempt)
+            if action is not None:
+                return redirect(action["returnUrl"])
         order.payment_method = "cash_at_pickup" if order.is_pickup else "cash_on_delivery"
         order.payment_status = order.payment_method
         order.order_status = "received"
@@ -3000,29 +3085,33 @@ def _stripe_review_url(order):
     return reverse("store:payment_status", args=[order.order_id]) + "?review=1"
 
 
-def _retry_stripe_checkout(order, attempt, amount_minor):
-    session = stripe.checkout.Session.retrieve(attempt.session_id, api_key=settings.STRIPE_SECRET_KEY)
-    if session.get("id") != attempt.session_id or session.get("client_reference_id") != str(order.pk):
-        return JsonResponse({"returnUrl": _stripe_review_url(order)})
+def _resolve_stripe_checkout(order, attempt, amount_minor=None):
+    api_key = settings.STRIPE_SECRET_KEY
+    try:
+        session = stripe.checkout.Session.retrieve(attempt.session_id, api_key=api_key)
+        if session.get("id") != attempt.session_id or session.get("client_reference_id") != str(order.pk):
+            return {"returnUrl": _stripe_review_url(order)}
 
-    if session.get("payment_status") == "paid":
-        verify_url = reverse("store:stripe_payment_verify", args=[order.order_id])
-        return JsonResponse({"returnUrl": verify_url + "?" + urlencode({"session_id": attempt.session_id})})
-    if session.get("payment_status") != "unpaid":
-        return JsonResponse({"returnUrl": _stripe_review_url(order)})
+        if session.get("status") == "open" and session.get("payment_status") == "unpaid":
+            if (
+                session.get("amount_total") == attempt.amount_minor == amount_minor
+                and session.get("currency") == attempt.currency == STRIPE_CURRENCY
+            ):
+                return {"sessionId": attempt.session_id}
+            try:
+                session = stripe.checkout.Session.expire(attempt.session_id, api_key=api_key)
+            except stripe.error.InvalidRequestError:
+                # Stripe can complete the payment between retrieval and expiration.
+                session = stripe.checkout.Session.retrieve(attempt.session_id, api_key=api_key)
 
-    if session.get("status") == "open":
-        if (
-            session.get("amount_total") == attempt.amount_minor == amount_minor
-            and session.get("currency") == attempt.currency == STRIPE_CURRENCY
-        ):
-            return JsonResponse({"sessionId": attempt.session_id})
-        # A changed total needs a fresh session, with the old session closed first.
-        session = stripe.checkout.Session.expire(attempt.session_id, api_key=settings.STRIPE_SECRET_KEY)
-
-    if session.get("status") == "expired" and session.get("payment_status") == "unpaid":
-        return None
-    return JsonResponse({"returnUrl": _stripe_review_url(order)})
+        if session.get("status") == "expired" and session.get("payment_status") == "unpaid":
+            return None
+        if session.get("payment_status") == "paid":
+            verify_url = reverse("store:stripe_payment_verify", args=[order.order_id])
+            return {"returnUrl": verify_url + "?" + urlencode({"session_id": attempt.session_id})}
+    except stripe.error.StripeError:
+        logger.warning("Could not resolve Stripe checkout for order %s", order.pk)
+    return {"returnUrl": _stripe_review_url(order)}
 
 
 @require_POST
@@ -3030,19 +3119,17 @@ def stripe_payment(request, order_id):
     order = _get_checkout(request, order_id)
     if not _order_ready_for_payment(order):
         return JsonResponse({"message": "Поръчката не е готова за плащане."}, status=400)
+    if not _checkout_quote_matches(request, order, "card"):
+        return _shipping_quote_changed()
     amount_minor = int(order.total * 100)
     if amount_minor <= 0:
         return JsonResponse({"message": "Сумата за плащане трябва да е положителна."}, status=400)
 
     latest_attempt = order.stripe_checkout_attempts.order_by("-pk").first()
     if latest_attempt:
-        try:
-            retry_response = _retry_stripe_checkout(order, latest_attempt, amount_minor)
-        except stripe.error.StripeError:
-            logger.warning("Could not check Stripe retry for order %s", order.pk)
-            return JsonResponse({"returnUrl": _stripe_review_url(order)})
-        if retry_response is not None:
-            return retry_response
+        action = _resolve_stripe_checkout(order, latest_attempt, amount_minor)
+        if action is not None:
+            return JsonResponse(action)
 
     reference = uuid4()
     try:
@@ -3085,6 +3172,8 @@ def stripe_payment(request, order_id):
             or current_attempt_pk != (latest_attempt.pk if latest_attempt else None)
         ):
             return JsonResponse({"message": "Поръчката се промени. Обновете страницата и опитайте отново."}, status=409)
+        if not _order_ready_for_payment(order) or not _checkout_quote_matches(request, order, "card"):
+            return _shipping_quote_changed()
 
         order.stripe_checkout_attempts.create(
             session_id=checkout_session.id,

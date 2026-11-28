@@ -141,8 +141,8 @@ function formatDualCurrency(value) {
 function updateSummaryForPayment() {
     const shippingSummaryElem = document.getElementById('shipping-summary-value');
     const totalSummaryElem = document.getElementById('total-summary-value');
-    const courierPrice = selectedPayment ? shippingPrices[selectedShipping]?.shipping_price_cod : null;
-    const shipping = selectedShipping === 'pickup' ? 0 : (courierPrice ?? null);
+    const courierQuote = selectedPayment ? shippingPrices[selectedShipping] : null;
+    const shipping = selectedShipping === 'pickup' ? 0 : (courierQuote?.shipping_price_cod ?? null);
     const officeSelected = !!document.getElementById(selectedShipping + '_office_name')?.value;
 
     const subtotal = Number(document.getElementById('backend-order-subtotal')?.dataset.value);
@@ -163,11 +163,17 @@ function updateSummaryForPayment() {
     if (shippingSummaryElem) {
         shippingSummaryElem.textContent = freeOffice
             ? 'Безплатна доставка до офис или автомат'
-            : formatDualCurrency(shipping);
+            : (courierQuote?.error || formatDualCurrency(shipping));
     }
     if (totalSummaryElem) {
-        totalSummaryElem.textContent = formatDualCurrency(total);
+        totalSummaryElem.textContent = courierQuote?.error ? '-' : formatDualCurrency(total);
     }
+}
+
+function refreshCheckoutShipping() {
+    const form = window.deliveryForms?.[selectedShipping];
+    if (form?.quote) form.quote();
+    else updateSummaryForPayment();
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -195,16 +201,12 @@ document.addEventListener('DOMContentLoaded', function() {
         paymentCardRadio.addEventListener('change', function(){
             selectedPayment = 'card';
             persistPaymentMethod('card');
-            updateSummaryForPayment();
-            var activeForm = window.deliveryForms && window.deliveryForms[selectedShipping];
-            activeForm?.quote?.();
+            refreshCheckoutShipping();
         });
         paymentCodRadio.addEventListener('change', function(){
             selectedPayment = 'cash_on_delivery';
             persistPaymentMethod('cash_on_delivery');
-            updateSummaryForPayment();
-            var activeForm = window.deliveryForms && window.deliveryForms[selectedShipping];
-            activeForm?.quote?.();
+            refreshCheckoutShipping();
         });
     }
     shippingRadios.forEach(function (radio) { radio.addEventListener('change', updateShippingSelection); });
@@ -285,22 +287,9 @@ bindDeliveryForm({
             .then(function (response) { return response.json(); })
             .then(function (data) { return (data && data.streets) || []; });
     },
-    quoteUrl: function (body) {
-        var door = body.delivery_method === 'econt';
-        if (door ? !body.city_id : !body.office_code) return '';
-        var params = new URLSearchParams();
-        if (body.city) params.set('city', body.city);
-        if (body.post_code) params.set('post_code', body.post_code);
-        if (body.address) params.set('address', body.address);
-        if (body.office_code) params.set('office_id', body.office_code);
-        if (body.phone) params.set('phone', body.phone);
-        if (body.name) params.set('name', body.name);
-        if (body.email) params.set('email', body.email);
-        if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-        return checkoutUrls.econt_quote + '?' + params.toString();
-    },
+    quoteUrl: checkoutUrls.econt_quote,
     ready: function (body) {
-        if (!body.phone || !body.city_id) return false;
+        if (!body.city_id) return false;
         if (body.delivery_method === 'econt') return !!(body.street_id && body.street_number);
         return !!body.office_code;
     }
@@ -328,23 +317,8 @@ bindDeliveryForm({
             .then(function (response) { return response.json(); })
             .then(function (data) { return (data && data.offices) || []; });
     },
-    quoteUrl: function (body) {
-        var office = body.delivery_method === 'speedy_office';
-        if (office ? !body.office_code : !body.address) return '';
-        var params = new URLSearchParams();
-        if (body.site_id) params.set('site_id', body.site_id);
-        if (body.office_code) params.set('office_id', body.office_code);
-        if (body.city) params.set('city', body.city);
-        if (body.address) params.set('address', body.address);
-        if (body.post_code) params.set('post_code', body.post_code);
-        if (body.phone) params.set('phone', body.phone);
-        if (body.name) params.set('name', body.name);
-        if (body.email) params.set('email', body.email);
-        if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-        return checkoutUrls.speedy_quote + '?' + params.toString();
-    },
+    quoteUrl: checkoutUrls.speedy_quote,
     ready: function (body) {
-        if (!body.phone) return false;
         return body.delivery_method === 'speedy_office' ? !!body.office_code : !!body.address;
     }
 });
@@ -380,21 +354,9 @@ bindDeliveryForm({
             .then(function (response) { return response.json(); })
             .then(function (data) { return (data && data.streets) || []; });
     },
-    quoteUrl: function (body) {
-        var door = body.delivery_method === 'pigeon';
-        if (door ? !body.city_id : !body.office_code) return '';
-        var params = new URLSearchParams();
-        params.set('delivery_type', body.delivery_method === 'pigeon_locker' ? 'locker' : (door ? 'address' : 'office'));
-        if (body.city_id) params.set('city_id', body.city_id);
-        if (body.street_id) params.set('street_id', body.street_id);
-        if (body.street_number) params.set('street_number', body.street_number);
-        if (body.office_code) params.set('office_id', body.office_code);
-        if (body.post_code) params.set('postal_code', body.post_code);
-        if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-        return checkoutUrls.pigeon_quote + '?' + params.toString();
-    },
+    quoteUrl: checkoutUrls.pigeon_quote,
     ready: function (body) {
-        if (!body.phone || !body.city_id) return false;
+        if (!body.city_id) return false;
         if (body.delivery_method === 'pigeon') return !!(body.street_id && body.street_number);
         return !!body.office_code;
     }

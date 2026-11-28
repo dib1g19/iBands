@@ -464,7 +464,9 @@ $(document).ready(function () {
                     if (data.items_html) {
                         $('#order-items-block').replaceWith(data.items_html);
                     }
-                    if (typeof updateSummaryForPayment === "function") {
+                    if (typeof refreshCheckoutShipping === "function") {
+                        refreshCheckoutShipping();
+                    } else if (typeof updateSummaryForPayment === "function") {
                         updateSummaryForPayment();
                     }
                 } else {
@@ -495,7 +497,9 @@ $(document).ready(function () {
                         $("#order-items-block").replaceWith(data.items_html);
                     }
                     $('#coupon-form input[name="coupon_code"]').val("");
-                    if (typeof updateSummaryForPayment === "function") {
+                    if (typeof refreshCheckoutShipping === "function") {
+                        refreshCheckoutShipping();
+                    } else if (typeof updateSummaryForPayment === "function") {
                         updateSummaryForPayment();
                     }
                 } else {

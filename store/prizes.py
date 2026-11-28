@@ -99,12 +99,12 @@ def free_shipping_minimums(user):
 
 def apply_quoted_shipping(order, user, quoted_price, is_office):
     """Store the carrier quote, or zero it for an office when the threshold or a prize says so."""
-    goods = goods_after_coupon(order)
+    goods = goods_after_coupon(order) if is_office else None
     office_free = is_office and goods >= FREE_SHIPPING_THRESHOLD
-    prize_free = is_office and free_shipping_prize(user, goods) is not None
+    prize_free = is_office and not office_free and free_shipping_prize(user, goods) is not None
     if office_free or prize_free:
         order.shipping = Decimal("0.00")
-        order.prize_free_shipping = prize_free and not office_free
+        order.prize_free_shipping = prize_free
     elif quoted_price is not None:
         order.shipping = Order.as_money(quoted_price)
         order.prize_free_shipping = False

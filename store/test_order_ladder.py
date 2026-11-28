@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from customer import models as customer_models
 from store import models as store_models
+from store.checkout_test_helpers import verified_shipping
 from store.prizes import customer_rewards, order_ladder, sync_order_milestones
 
 
@@ -31,17 +32,17 @@ class OrderLadderTests(TestCase):
         with patch("store.views.send_order_notification_email") as send, \
              patch("store.views.send_order_to_econt", return_value=None), \
              patch("store.views.send_meta_purchase_event"):
-            response = self.client.post(reverse("store:cod_payment", args=[order.order_id]))
+            response = self.client.post(reverse("store:cod_payment", args=[order.order_id]), verified_shipping(order))
         return response, send
 
     def _ship_to_office(self, order):
+        destination = {
+            "name": "Test", "phone": "0888123456", "email": "ladder@example.com", "city": "София",
+            "delivery_method": "econt_office", "office_code": "1234", "office_name": "Офис Еконт", "post_code": "1000",
+        }
         self.client.post(
             reverse("store:save_econt_address", args=[order.order_id]),
-            data={
-                "name": "Test", "phone": "0888123456", "email": "ladder@example.com", "city": "София",
-                "address": "", "office_code": "1234", "office_name": "Офис Еконт", "post_code": "1000",
-                "face": "", "shipping_price": 6.20,
-            },
+            data={**destination, **verified_shipping(order, destination=destination, price="6.20")},
             content_type="application/json",
         )
         order.refresh_from_db()

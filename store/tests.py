@@ -20,11 +20,13 @@ from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from unittest.mock import patch
+import stripe
 import re
 from django.template.loader import render_to_string
 from store.templatetags import pricing as pricing_tags
 
 from store import models as store_models
+from store.checkout_test_helpers import verified_shipping
 from customer import models as customer_models
 
 
@@ -111,20 +113,14 @@ class FreeShippingPersistenceTests(TestCase):
 
     def _save_office(self, order, price=6.20):
         self._claim(order)
+        destination = {
+            "name": "Test User", "phone": "0888123456", "email": "test@example.com",
+            "city": "София", "office_code": "1234", "office_name": "Офис Еконт",
+            "post_code": "1000", "delivery_method": "econt_office",
+        }
         return self.client.post(
             reverse("store:save_econt_address", args=[order.order_id]),
-            data={
-                "name": "Test User",
-                "phone": "0888123456",
-                "email": "test@example.com",
-                "city": "София",
-                "address": "",
-                "office_code": "1234",
-                "office_name": "Офис Еконт",
-                "post_code": "1000",
-                "face": "",
-                "shipping_price": price,
-            },
+            data={**destination, **verified_shipping(order, destination=destination, price=price)},
             content_type="application/json",
         )
 
@@ -249,7 +245,7 @@ class PigeonShipmentTests(TestCase):
 class StripeCheckoutTests(TestCase):
     def setUp(self):
         self.order = store_models.Order.objects.create(
-            sub_total=Decimal("10.00"), shipping=Decimal("0.00"), total=Decimal("10.50"),
+            sub_total=Decimal("10.00"), shipping=Decimal("0.50"), total=Decimal("10.50"),
             address=customer_models.Address.objects.create(
                 name="Test", phone="0888", email="t@example.com",
                 delivery_method="econt_office", office_code="1234",
@@ -262,10 +258,13 @@ class StripeCheckoutTests(TestCase):
     def _url(self, name):
         return reverse(f"store:{name}", args=[self.order.order_id])
 
+    def _start_card(self):
+        return self.client.post(self._url("stripe_payment"), verified_shipping(self.order, payment_method="card"))
+
     @patch("store.views.stripe.checkout.Session.create")
     def test_owned_checkout_saves_stripe_session_and_euro_amount(self, create):
         create.return_value = SimpleNamespace(id="cs_test")
-        response = self.client.post(self._url("stripe_payment"))
+        response = self._start_card()
         self.assertEqual(response.status_code, 200)
         price = create.call_args.kwargs["line_items"][0]["price_data"]
         self.assertEqual(price["currency"], "eur")
@@ -290,7 +289,7 @@ class StripeCheckoutTests(TestCase):
         create.assert_not_called()
         self.assertEqual(csrf_client.get(self._url("checkout")).status_code, 200)
         token = csrf_client.cookies["csrftoken"].value
-        self.assertEqual(csrf_client.post(url, HTTP_X_CSRFTOKEN=token).status_code, 200)
+        self.assertEqual(csrf_client.post(url, verified_shipping(self.order, payment_method="card"), HTTP_X_CSRFTOKEN=token).status_code, 200)
         create.assert_called_once()
 
     def _paid_attempt(self):
@@ -345,7 +344,7 @@ class StripeCheckoutTests(TestCase):
     def test_cod_can_only_be_confirmed_once_by_the_checkout_owner(self, finish):
         self.assertEqual(Client().post(self._url("cod_payment")).status_code, 404)
         for _ in range(2):
-            response = self.client.post(self._url("cod_payment"))
+            response = self.client.post(self._url("cod_payment"), verified_shipping(self.order))
             self.assertRedirects(response, self._url("payment_status"), fetch_redirect_response=False)
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, "cash_on_delivery")
@@ -456,10 +455,10 @@ class StripeCheckoutTests(TestCase):
             "id": attempt.session_id, "client_reference_id": str(self.order.pk), "status": "open",
             "payment_status": "unpaid", "amount_total": attempt.amount_minor, "currency": attempt.currency,
         }
-        self.assertEqual(self.client.post(self._url("stripe_payment")).json(), {"sessionId": attempt.session_id})
+        self.assertEqual(self._start_card().json(), {"sessionId": attempt.session_id})
 
         retrieve.return_value.update(status="complete", payment_status="paid")
-        response = self.client.post(self._url("stripe_payment"))
+        response = self._start_card()
         self.assertEqual(response.json()["returnUrl"], f'{self._url("stripe_payment_verify")}?session_id=cs_attempt')
         create.assert_not_called()
 
@@ -469,8 +468,9 @@ class StripeCheckoutTests(TestCase):
     def test_retry_closes_a_stale_amount_before_creating_a_new_session(self, retrieve, expire, create):
         attempt = self._card_attempt()
         self.assertEqual(self._deliver_failure(attempt).status_code, 200)
+        self.order.sub_total = Decimal("12.00")
         self.order.total = Decimal("12.50")
-        self.order.save(update_fields=["total"])
+        self.order.save(update_fields=["sub_total", "total"])
         retrieve.return_value = {
             "id": attempt.session_id, "client_reference_id": str(self.order.pk), "status": "open",
             "payment_status": "unpaid", "amount_total": attempt.amount_minor, "currency": attempt.currency,
@@ -478,7 +478,7 @@ class StripeCheckoutTests(TestCase):
         expire.return_value = {"status": "expired", "payment_status": "unpaid"}
         create.return_value = SimpleNamespace(id="cs_new")
 
-        self.assertEqual(self.client.post(self._url("stripe_payment")).json(), {"sessionId": "cs_new"})
+        self.assertEqual(self._start_card().json(), {"sessionId": "cs_new"})
         expire.assert_called_once()
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, "processing")
@@ -519,6 +519,47 @@ class PickupCheckoutTests(TestCase):
         return self.client.post(
             self._url("save_pickup"), {**self.contact, **extra}, content_type="application/json",
         )
+
+    def _open_card_attempt(self):
+        self.assertEqual(self._save_pickup().status_code, 200)
+        attempt = self.order.stripe_checkout_attempts.create(
+            session_id="cs_pickup_open", amount_minor=1800, currency="eur",
+        )
+        return {
+            "id": attempt.session_id, "client_reference_id": str(self.order.pk), "mode": "payment",
+            "status": "open", "payment_status": "unpaid", "amount_total": 1800, "currency": "eur",
+        }
+
+    @patch("store.views.stripe.checkout.Session.expire")
+    @patch("store.views.stripe.checkout.Session.retrieve")
+    def test_cash_pickup_requires_the_open_card_session_to_expire(self, retrieve, expire):
+        retrieve.return_value = self._open_card_attempt()
+        expire.side_effect = stripe.error.APIConnectionError("Stripe unavailable")
+        response = self.client.post(self._url("cod_payment"))
+        self.assertRedirects(response, self._url("payment_status") + "?review=1", fetch_redirect_response=False)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.order_status, "initiated")
+
+        expire.side_effect = None
+        expire.return_value = {**retrieve.return_value, "status": "expired"}
+        self.assertRedirects(self.client.post(self._url("cod_payment")), self._url("payment_status"))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "cash_at_pickup")
+
+    @patch("store.views.stripe.checkout.Session.expire")
+    @patch("store.views.stripe.checkout.Session.retrieve")
+    def test_cash_pickup_recovers_a_card_payment_completed_while_expiring(self, retrieve, expire):
+        session = self._open_card_attempt()
+        paid = {**session, "status": "complete", "payment_status": "paid", "payment_intent": "pi_pickup"}
+        retrieve.side_effect = [session, paid, paid]
+        expire.side_effect = stripe.error.InvalidRequestError("Checkout already completed", "id")
+
+        response = self.client.post(self._url("cod_payment"), follow=True)
+        self.assertEqual(response.redirect_chain[0][0], self._url("stripe_payment_verify") + "?session_id=cs_pickup_open")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "paid")
+        self.assertEqual(self.order.payment_method, "card")
+        self.assertEqual(self.order.payment_id, "pi_pickup")
 
     def test_guest_cash_pickup_clears_shipping_and_sends_pickup_emails(self):
         response = self._save_pickup(city="София", address="Друг адрес", office_code="123", shipping_price=99)
@@ -619,19 +660,41 @@ class PickupCheckoutTests(TestCase):
         self.assertIsNone(self.order.address_id)
         self.assertEqual(self.order.shipping, Decimal("5.00"))
 
-    def test_switching_from_pickup_to_courier_requires_a_quote(self):
+    @patch("store.views.speedy_v1_calculate", return_value={
+        "calculations": [{"serviceId": 505, "price": {"total": 4.25, "currency": "EUR"}}],
+    })
+    def test_switching_from_pickup_to_courier_requires_a_verified_quote(self, calculate):
         self.assertEqual(self._save_pickup().status_code, 200)
         url = self._url("save_speedy_address")
-        courier = {**self.contact, "city": "София", "address": "ул. Тест 1", "site_id": "68134"}
-        self.assertEqual(self.client.post(url, courier, content_type="application/json").status_code, 400)
+        courier = {
+            **self.contact, "city": "София", "address": "ул. Тест 1", "site_id": "68134",
+            "delivery_method": "speedy", "payment_method": "card",
+        }
+        self.assertEqual(self.client.post(url, courier, content_type="application/json").status_code, 409)
         self.order.refresh_from_db()
         self.assertTrue(self.order.is_pickup)
-        courier["shipping_price"] = "4.25"
+        self.order.payment_method = "cash_on_delivery"
+        self.order.save(update_fields=["payment_method"])
+        quote = self.client.post(self._url("speedy_quote"), courier, content_type="application/json").json()
+        self.assertNotIn("additionalServices", calculate.call_args.args[0]["service"])
+        self.assertEqual(calculate.call_args.args[0]["payer"], "SENDER")
+        courier["quote_token"] = quote["quote_token"]
+        self.assertEqual(self.client.post(
+            url, {**courier, "address": "ул. Тест 2"}, content_type="application/json",
+        ).status_code, 409)
         self.assertEqual(self.client.post(url, courier, content_type="application/json").json(), {"success": True})
         self.order.refresh_from_db()
         self.assertEqual(self.order.address.delivery_method, "speedy")
         self.assertIsNone(self.order.shipping_service)
         self.assertEqual(self.order.total, Decimal("22.25"))
+
+        self.assertEqual(self.client.post(self._url("cod_payment"), {
+            "quote_token": quote["quote_token"],
+        }).status_code, 409)
+        self.client.post(self._url("coupon_remove"))
+        self.assertEqual(self.client.post(self._url("stripe_payment"), {
+            "quote_token": quote["quote_token"],
+        }).status_code, 409)
 
 
 class EcontShipmentPriceTests(TestCase):
@@ -985,7 +1048,8 @@ class CouponRulesTests(TestCase):
         with patch("store.views.send_order_notification_email"), \
              patch("store.views.send_order_to_econt", return_value=None), \
              patch("store.views.send_meta_purchase_event"):
-            response = self.client.post(reverse("store:cod_payment", args=[order.order_id]))
+            order.refresh_from_db()
+            response = self.client.post(reverse("store:cod_payment", args=[order.order_id]), verified_shipping(order))
 
         self.assertEqual(response.status_code, 302)
         redemption = store_models.CouponRedemption.objects.get(order=order)
@@ -1646,20 +1710,16 @@ class SpinPrizeFulfillmentTests(TestCase):
         )
 
     def _save_shipping(self, order, price="6.20", office=False):
+        order.refresh_from_db()
+        destination = {
+            "name": "Test User", "phone": "0888123456", "email": "test@example.com",
+            "city": "София", "address": "" if office else "ул. Тест 1", "post_code": "1000",
+            "delivery_method": "econt_office" if office else "econt",
+            "office_code": "1234" if office else "", "office_name": "Офис Еконт" if office else "",
+        }
         return self.client.post(
             reverse("store:save_econt_address", args=[order.order_id]),
-            data={
-                "name": "Test User",
-                "phone": "0888123456",
-                "email": "test@example.com",
-                "city": "София",
-                "address": "" if office else "ул. Тест 1",
-                "office_code": "1234" if office else "",
-                "office_name": "Офис Еконт" if office else "",
-                "post_code": "1000",
-                "face": "",
-                "shipping_price": price,
-            },
+            data={**destination, **verified_shipping(order, destination=destination, price=price)},
             content_type="application/json",
         )
 
@@ -1860,7 +1920,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         with patch("store.views.send_order_notification_email"), \
              patch("store.views.send_order_to_econt", return_value=None), \
              patch("store.views.send_meta_purchase_event"):
-            self.client.post(reverse("store:cod_payment", args=[order.order_id]))
+            self.client.post(reverse("store:cod_payment", args=[order.order_id]), verified_shipping(order, price="6.20"))
 
         entry.refresh_from_db()
         self.assertEqual(entry.redeemed_order, order)
@@ -2313,6 +2373,55 @@ class SavedDestinationTests(TestCase):
         self.assertEqual(body["customerInfo"]["officeCode"], "1127")
         self.assertTrue(body["cod"])
         self.assertFalse(body["payAfterTest"])
+
+        order.payment_method = "cash_on_delivery"
+        order.save(update_fields=["payment_method"])
+        destination = {
+            "delivery_method": "econt_office", "office_code": "1127", "city": "София",
+            "post_code": "1000", "payment_method": "card",
+        }
+        response = self.client.post(
+            reverse("store:econt_quote", args=[order.order_id]), destination, content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(econt_request.call_args.args[1]["cod"])
+        quote_token = response.json()["quote_token"]
+        contact = {"name": "Иван Петров", "phone": "0888123456", "email": "buyer@example.com", "face": "Иван"}
+        response = self.client.post(
+            reverse("store:save_econt_address", args=[order.order_id]),
+            {**destination, **contact, "quote_token": quote_token, "shipping_price": 0},
+            content_type="application/json",
+        )
+        self.assertEqual(response.json(), {"success": True})
+        order.refresh_from_db()
+        self.assertEqual(order.shipping, Decimal("3.35"))
+        self.assertEqual(order.address.email, contact["email"])
+        with patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_econt")):
+            payment = self.client.post(reverse("store:stripe_payment", args=[order.order_id]), {"quote_token": quote_token})
+        self.assertEqual(payment.json(), {"sessionId": "cs_econt"})
+
+    @patch("store.views.pigeon_pickup", return_value={"pickup_type": "office", "pickup_office_id": 1})
+    @patch("store.views.pigeon_request", return_value={"success": True, "data": {"total_price": 2.83}})
+    def test_pigeon_quote_can_be_saved_for_the_selected_locker(self, pigeon_request, _pickup):
+        order = self._order()
+        destination = {
+            "delivery_method": "pigeon_locker", "city": "София", "city_id": "759", "office_code": "627",
+            "phone": "0888123456", "payment_method": "cash_on_delivery",
+        }
+        response = self.client.post(
+            reverse("store:pigeon_quote", args=[order.order_id]), destination, content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        request_body = pigeon_request.call_args.args[2]
+        self.assertEqual(request_body["delivery_type"], "locker")
+        self.assertEqual(request_body["delivery_office_id"], 627)
+        response = self.client.post(
+            reverse("store:save_pigeon_address", args=[order.order_id]),
+            {**destination, "quote_token": response.json()["quote_token"]}, content_type="application/json",
+        )
+        self.assertEqual(response.json(), {"success": True})
+        order.refresh_from_db()
+        self.assertEqual(order.shipping, Decimal("2.83"))
 
     @patch("store.views.speedy_v1_calculate")
     def test_speedy_quote_is_private_and_returns_only_normalized_pricing(self, calculate):

@@ -6,6 +6,7 @@ from django.db import models
 from django.db.models import Prefetch
 from django import forms
 from django.http import HttpResponseRedirect
+from django.template.defaultfilters import linebreaksbr
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
@@ -14,6 +15,7 @@ from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import DuplicateProductForm
 from store.admin_helpers import order_product_label, product_path_label
+from store.location import STORE_HOURS
 from itertools import product as cartesian_product
 
 
@@ -538,7 +540,7 @@ class OrderAdmin(iBandsModelAdmin):
                 address = addr.address
             if not address:
                 address = "-"
-            return format_html(
+            details = format_html(
                 "<b>Име:</b> {}<br>"
                 "<b>Лице за контакт:</b> {}<br>"
                 "<b>Телефон:</b> {}<br>"
@@ -554,6 +556,9 @@ class OrderAdmin(iBandsModelAdmin):
                 addr.city or "-",
                 address
             )
+            if obj.is_pickup:
+                return format_html("{}<br><b>Работно време</b><br>{}", details, linebreaksbr(STORE_HOURS))
+            return details
         return "-"
     address_display.short_description = "Address"
 

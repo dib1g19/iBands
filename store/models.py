@@ -20,11 +20,14 @@ PAYMENT_STATUS = (
     ("paid", "Платено"),
     ("failed", "Неуспешно плащане"),
     ("cash_on_delivery", "Потвърден наложен платеж"),
+    ("cash_at_pickup", "Дължимо при вземане"),
 )
+FINALIZED_PAYMENT_STATUSES = ("paid", "cash_on_delivery", "cash_at_pickup")
 
 PAYMENT_METHOD = (
     ("card", "Карта"),
     ("cash_on_delivery", "Наложен платеж"),
+    ("cash_at_pickup", "Плащане в брой при вземане"),
 )
 
 ORDER_STATUS = (
@@ -41,6 +44,7 @@ SHIPPING_SERVICE = (
     ("econt", "Еконт"),
     ("speedy", "Спиди"),
     ("pigeon", "Пигеон"),
+    ("pickup", "Магазин"),
 )
 
 VARIANT_TYPE_CHOICES = (
@@ -681,6 +685,18 @@ class Order(models.Model):
 
     def __str__(self):
         return self.order_id
+
+    @property
+    def is_pickup(self):
+        return self.address_id is not None and self.address.delivery_method == "pickup"
+
+    @property
+    def pickup_instructions(self):
+        if self.order_status == "received":
+            return "Ще получите имейл, когато поръчката е готова."
+        if self.order_status == "ready":
+            return "При вземане посочете номера на поръчката."
+        return ""
 
     @staticmethod
     def as_money(value):

@@ -16,15 +16,6 @@
 {% endblock %}
 
 {% block content %}
-    <style>
-    @media (min-width: 992px) {
-        .sticky-order-summary {
-            position: sticky;
-            top: 80px;
-            z-index: 10;
-        }
-    }
-    </style>
     {% include 'partials/_breadcrumbs.html' %}
 
     <section class="middle">
@@ -56,15 +47,15 @@
                                 <label class="shipping-card" for="payment-card">
                                     <input class="form-check-input" type="radio" name="payment_method" id="payment-card" value="card">
                                     <div class="shipping-card-inner">
-                                        <img src="{% static 'assets/img/card-payment.svg' %}" alt="Плащане с карта" class="shipping-card-logo" onerror="this.style.display='none'">
+                                        <img src="{% static 'assets/img/card-payment.svg' %}" alt="Плащане с карта" class="shipping-card-logo">
                                         <span class="text-muted ms-auto small">Плащане с карта</span>
                                     </div>
                                 </label>
                                 <label class="shipping-card" for="payment-cod">
                                     <input class="form-check-input" type="radio" name="payment_method" id="payment-cod" value="cash_on_delivery">
                                     <div class="shipping-card-inner">
-                                        <img src="{% static 'assets/img/cash-payment.svg' %}" alt="Наложен платеж" class="shipping-card-logo" onerror="this.style.display='none'">
-                                        <span class="text-muted ms-auto small">Наложен платеж</span>
+                                        <img src="{% static 'assets/img/cash-payment.svg' %}" alt="" class="shipping-card-logo">
+                                        <span id="payment-cash-label" class="text-muted ms-auto small">Наложен платеж</span>
                                     </div>
                                 </label>
                             </div>
@@ -79,26 +70,36 @@
                             </div>
                             <div class="card-wrap-body px-3 py-3">
                                 <div id="shipping-error-block"></div>
-                                <div class="shipping-options">
+                                <div class="shipping-options checkout-shipping-options">
                                     <label class="shipping-card" for="shipping-econt">
                                         <input class="form-check-input" type="radio" name="shipping_method" id="shipping-econt" value="econt">
                                         <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/econt-logo.svg' %}" alt="Econt" class="shipping-card-logo" onerror="this.style.display='none'">
-                                            <span class="text-muted ms-auto small">(до офис/адрес)</span>
+                                            <img src="{% static 'assets/img/econt-logo.svg' %}" alt="Econt" class="shipping-card-logo">
+                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
                                         </div>
                                     </label>
                                     <label class="shipping-card" for="shipping-speedy">
                                         <input class="form-check-input" type="radio" name="shipping_method" id="shipping-speedy" value="speedy">
                                         <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/speedy-logo.svg' %}" alt="Speedy" class="shipping-card-logo" onerror="this.style.display='none'">
-                                            <span class="text-muted ms-auto small">(до офис/адрес)</span>
+                                            <img src="{% static 'assets/img/speedy-logo.svg' %}" alt="Speedy" class="shipping-card-logo">
+                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
                                         </div>
                                     </label>
                                     <label class="shipping-card" for="shipping-pigeon">
                                         <input class="form-check-input" type="radio" name="shipping_method" id="shipping-pigeon" value="pigeon">
                                         <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/pigeon-express-logo.svg' %}" alt="Pigeon Express" class="shipping-card-logo pigeon-card-logo" onerror="this.style.display='none'">
-                                            <span class="text-muted ms-auto small">(до офис/адрес)</span>
+                                            <img src="{% static 'assets/img/pigeon-express-logo.svg' %}" alt="Pigeon Express" class="shipping-card-logo shipping-card-wordmark">
+                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
+                                        </div>
+                                    </label>
+                                    <label class="shipping-card" for="shipping-pickup">
+                                        <input class="form-check-input" type="radio" name="shipping_method" id="shipping-pickup" value="pickup"{% if order.is_pickup %} checked{% endif %}>
+                                        <div class="shipping-card-inner pickup-card-inner">
+                                            <img src="{% static 'assets/img/logo-pick-up.svg' %}" alt="iBands" class="shipping-card-logo shipping-card-wordmark">
+                                            <span class="pickup-card-copy ms-auto text-end">
+                                                <span class="d-block fw-semibold">Вземане от място</span>
+                                                <span class="d-block small text-muted text-center">Безплатно</span>
+                                            </span>
                                         </div>
                                     </label>
                                 </div>
@@ -158,6 +159,34 @@
                                 </div>
                                 </div>
                             </div>
+                            </div>
+                            <div class="col-12">
+                                <div id="pickup-shipping-block" class="collapsible-section" inert>
+                                    <div class="shipping-panel">
+                                        <div class="card-wrap rounded mb-4">
+                                            <div class="card-wrap-body p-3">
+                                                <p class="fw-semibold mb-1">{{ pickup_city }}, България, {{ pickup_address }}</p>
+                                                <p class="small mb-2">{% include "partials/_store_hours.html" %}</p>
+                                                <p class="text-muted small mb-3">Ще получите имейл, когато поръчката е готова.</p>
+                                                <div id="pickup-error-block"></div>
+                                                <div class="row g-3">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label" for="pickup_name">Име</label>
+                                                        <input type="text" class="form-control" id="pickup_name" autocomplete="name" maxlength="200" required>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label" for="pickup_phone">Телефон</label>
+                                                        <input type="tel" class="form-control" id="pickup_phone" autocomplete="tel" maxlength="50" required>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label" for="pickup_email">Имейл</label>
+                                                        <input type="email" class="form-control" id="pickup_email" autocomplete="email" maxlength="100" required>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -238,528 +267,10 @@
 {{ saved_destinations|json_script:"saved-destinations" }}
 {{ order_destination|json_script:"order-destination" }}
 {{ checkout_contact|json_script:"checkout-contact" }}
-<script>
-    function checkoutReadJson(id) {
-        var el = document.getElementById(id);
-        if (!el) return null;
-        try { return JSON.parse(el.textContent); } catch (e) { return null; }
-    }
-    window.savedDestinations = checkoutReadJson('saved-destinations') || [];
-    window.orderDestination = checkoutReadJson('order-destination');
-    window.checkoutContact = checkoutReadJson('checkout-contact') || {};
-    window.savedForCarrier = function(carrier) {
-        return window.savedDestinations.filter(function(dest) {
-            return (dest.delivery_method || '').split('_')[0] === carrier;
-        });
-    };
-    window.sameDestination = function(left, right) {
-        if (!left || !right || left.delivery_method !== right.delivery_method) return false;
-        var method = left.delivery_method || '';
-        if (method.endsWith('_office') || method.endsWith('_locker')) {
-            return String(left.office_code || '') === String(right.office_code || '');
-        }
-        return (left.city || '').trim().toLowerCase() === (right.city || '').trim().toLowerCase()
-            && (left.address || '').trim().toLowerCase() === (right.address || '').trim().toLowerCase();
-    };
-    window.markSavedDestination = function(container, id) {
-        if (!container) return;
-        container.querySelectorAll('button').forEach(function(button) {
-            var selected = String(button.dataset.id) === String(id);
-            button.classList.toggle('btn-primary', selected);
-            button.classList.toggle('btn-outline-secondary', !selected);
-        });
-    };
-    window.renderSavedDestinations = function(container, rows, onPick) {
-        if (!container) return;
-        container.innerHTML = '';
-        if (!rows.length) {
-            container.style.display = 'none';
-            return;
-        }
-        container.style.display = '';
-        rows.forEach(function(dest) {
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'btn btn-sm btn-outline-secondary rounded me-2 mb-2';
-            button.dataset.id = dest.id;
-            var place = dest.office_name || dest.address || '';
-            button.textContent = [dest.city, place].filter(Boolean).join(', ');
-            if (dest.is_main) button.textContent += ' · основен';
-            button.addEventListener('click', function() {
-                onPick(dest);
-                window.markSavedDestination(container, dest.id);
-            });
-            container.appendChild(button);
-        });
-    };
-    window.fillContactFields = function(prefix, dest, overwrite) {
-        var contact = window.checkoutContact || {};
-        var source = dest || {};
-        var fields = {
-            name: source.name || contact.name || '',
-            phone: source.phone || contact.phone || '',
-            email: source.email || contact.email || '',
-            face: source.face || ''
-        };
-        Object.keys(fields).forEach(function(key) {
-            var el = document.getElementById(prefix + key);
-            if (!el) return;
-            if (overwrite || !el.value) el.value = fields[key];
-        });
-    };
-    window.initialDestination = function(carrier) {
-        var orderDest = window.orderDestination;
-        if (orderDest && (orderDest.delivery_method || '').split('_')[0] === carrier) return orderDest;
-        var rows = window.savedForCarrier(carrier);
-        for (var i = 0; i < rows.length; i++) {
-            if (rows[i].is_main) return rows[i];
-        }
-        return null;
-    };
-</script>
+{{ checkout_config|json_script:"checkout-config" }}
 <script src="https://js.stripe.com/v3/"></script>
 <script src="{% static 'assets/js/free_shipping.js' %}"></script>
 <script src="{% static 'assets/js/checkout_layout.js' %}"></script>
-<script>
-    // Stripe payment logic (address must be saved before payment)
-    var stripe = Stripe('{{stripe_public_key}}');
-    
-    // Helper: toggle loading state on the visible "Завърши поръчка" button
-    function setContinueLoading(isLoading) {
-        var continueBtn = document.getElementById('continue-payment');
-        if (!continueBtn) return;
-        if (isLoading) {
-            continueBtn.disabled = true;
-            continueBtn.innerHTML = 'Завърши поръчка <i class="fas fa-spinner fa-spin ms-2"></i>';
-        } else {
-            continueBtn.disabled = false;
-            continueBtn.innerHTML = 'Завърши поръчка';
-        }
-    }
-
-</script>
-<script>
-    // Helper to get CSRF token from cookies
-    function getCookie(name) {
-        let cookieValue = null
-        if (document.cookie && document.cookie !== '') {
-            const cookies = document.cookie.split(';')
-            for (let i = 0; i < cookies.length; i++) {
-                const cookie = cookies[i].trim()
-                if (cookie.startsWith(name + '=')) {
-                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1))
-                    break
-                }
-            }
-        }
-        return cookieValue
-    }
-    const csrftoken = getCookie('csrftoken')
-    // The previously published checkout script reads this flag.
-    window.ownsCheckout = true;
-
-    // Persist selected payment method immediately so it survives refresh/failure
-    function persistPaymentMethod(method) {
-        try {
-            fetch('{% url "store:set_payment_method" order.order_id %}', {
-                method: 'POST',
-                headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ payment_method: method })
-            }).then(function() { /* ignore result; UI updates independently */ }).catch(function(){});
-        } catch (e) { /* no-op */ }
-    }
-</script>
-<script>
-    // --- SHIPPING & PAYMENT METHOD LOGIC ---
-    let selectedPayment = null;
-    let selectedShipping = null;
-    let lastEcontShipping = { shipping_price: null, shipping_price_cod: null };
-    let lastSpeedyShipping = { shipping_price: null, shipping_price_cod: null };
-    let lastPigeonShipping = { shipping_price: null, shipping_price_cod: null };
-
-    function formatDualCurrency(value) {
-        const eur = parseFloat(value);
-        if (isNaN(eur)) return '-';
-        const fmt = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-        return eur.toLocaleString('bg-BG', fmt) + ' €';
-    }
-
-    function updateSummaryForPayment() {
-        const shippingSummaryElem = document.getElementById('shipping-summary-value');
-        const totalSummaryElem = document.getElementById('total-summary-value');
-        let shipping = null;
-        let showShipping = false;
-        let shippingText = "-";
-        let shippingVal = 0;
-
-        let officeNameE = document.getElementById('econt_office_name')?.value || '';
-        let officeNameS = document.getElementById('speedy_office_name')?.value || '';
-        let officeNameP = document.getElementById('pigeon_office_name')?.value || '';
-        let officeSelected = (selectedShipping === 'econt') ? !!officeNameE : (selectedShipping === 'speedy' ? !!officeNameS : (selectedShipping === 'pigeon' ? !!officeNameP : false));
-
-        if (selectedShipping === 'econt' && selectedPayment) {
-            if (selectedPayment === 'cash_on_delivery') {
-                if (lastEcontShipping.shipping_price_cod !== undefined && lastEcontShipping.shipping_price_cod !== null) {
-                    shipping = lastEcontShipping.shipping_price_cod;
-                    showShipping = true;
-                    shippingText = formatDualCurrency(shipping);
-                    shippingVal = parseFloat(shipping);
-                }
-            } else if (selectedPayment === 'card') {
-                if (lastEcontShipping.shipping_price_cod !== undefined && lastEcontShipping.shipping_price_cod !== null) {
-                    shipping = lastEcontShipping.shipping_price_cod;
-                    showShipping = true;
-                    shippingText = formatDualCurrency(shipping);
-                    shippingVal = parseFloat(shipping);
-                }
-            }
-        } else if (selectedShipping === 'speedy' && selectedPayment) {
-            if (selectedPayment === 'cash_on_delivery') {
-                if (lastSpeedyShipping.shipping_price_cod !== undefined && lastSpeedyShipping.shipping_price_cod !== null) {
-                    shipping = lastSpeedyShipping.shipping_price_cod;
-                    showShipping = true;
-                    shippingText = formatDualCurrency(shipping);
-                    shippingVal = parseFloat(shipping);
-                }
-            } else if (selectedPayment === 'card') {
-                if (lastSpeedyShipping.shipping_price_cod !== undefined && lastSpeedyShipping.shipping_price_cod !== null) {
-                    shipping = lastSpeedyShipping.shipping_price_cod;
-                    showShipping = true;
-                    shippingText = formatDualCurrency(shipping);
-                    shippingVal = parseFloat(shipping);
-                }
-            }
-        } else if (selectedShipping === 'pigeon' && selectedPayment) {
-            if (lastPigeonShipping.shipping_price_cod !== undefined && lastPigeonShipping.shipping_price_cod !== null) {
-                shipping = lastPigeonShipping.shipping_price_cod;
-                showShipping = true;
-                shippingText = formatDualCurrency(shipping);
-                shippingVal = parseFloat(shipping);
-            }
-        }
-        if (shippingSummaryElem) {
-            if (showShipping) {
-                shippingSummaryElem.textContent = shippingText;
-            } else {
-                shippingSummaryElem.textContent = '-';
-            }
-        }
-
-        // Get backend-calculated total from the DOM
-        let backendTotal = 0;
-        const backendTotalElem = document.getElementById('backend-order-total');
-        if (backendTotalElem) {
-            backendTotal = parseFloat(backendTotalElem.dataset.value);
-        }
-        let total = backendTotal;
-
-        const shippingWidget = window.FreeShippingWidget;
-        let goods = 0;
-        let freeDeliveryThreshold = 40;
-        let prizeNow = false;
-        try {
-            if (shippingWidget) {
-                shippingWidget.update();
-                if (shippingWidget.goods) goods = shippingWidget.goods();
-                if (shippingWidget.officeThreshold) freeDeliveryThreshold = shippingWidget.officeThreshold();
-                if (shippingWidget.prizeApplies) prizeNow = shippingWidget.prizeApplies();
-            }
-        } catch (e) {}
-        if ((prizeNow || goods >= freeDeliveryThreshold) && showShipping && officeSelected) {
-            if (shippingSummaryElem) {
-                shippingSummaryElem.textContent = "Безплатна доставка до офис или автомат";
-            }
-            if (totalSummaryElem) {
-                totalSummaryElem.textContent = formatDualCurrency(backendTotal);
-            }
-        } else {
-            if (showShipping) {
-                total = backendTotal + shippingVal;
-            }
-            if (shippingSummaryElem) {
-                if (showShipping) {
-                    shippingSummaryElem.textContent = shippingText;
-                } else {
-                    shippingSummaryElem.textContent = '-';
-                }
-            }
-            if (totalSummaryElem) {
-                if (total !== null && !isNaN(total)) {
-                    totalSummaryElem.textContent = formatDualCurrency(total);
-                } else {
-                    totalSummaryElem.textContent = '-';
-                }
-            }
-        }
-    }
-
-    document.addEventListener('DOMContentLoaded', function() {
-        const paymentCardRadio = document.getElementById('payment-card');
-        const paymentCodRadio = document.getElementById('payment-cod');
-        const shippingEcontRadio = document.getElementById('shipping-econt');
-        const shippingSpeedyRadio = document.getElementById('shipping-speedy');
-        const shippingPigeonRadio = document.getElementById('shipping-pigeon');
-
-        // Ensure no payment method is preselected
-        if (paymentCardRadio) paymentCardRadio.checked = false;
-        if (paymentCodRadio) paymentCodRadio.checked = false;
-
-        function updateShippingSelection() {
-            selectedShipping = shippingEcontRadio.checked ? 'econt' :
-                (shippingSpeedyRadio.checked ? 'speedy' :
-                (shippingPigeonRadio && shippingPigeonRadio.checked ? 'pigeon' : null));
-            updateSummaryForPayment();
-        }
-
-        if (paymentCardRadio && paymentCodRadio) {
-            paymentCardRadio.addEventListener('change', function(){
-                selectedPayment = 'card';
-                persistPaymentMethod('card');
-                updateSummaryForPayment();
-                var activeForm = window.deliveryForms && window.deliveryForms[selectedShipping];
-                if (activeForm) activeForm.quote();
-            });
-            paymentCodRadio.addEventListener('change', function(){
-                selectedPayment = 'cash_on_delivery';
-                persistPaymentMethod('cash_on_delivery');
-                updateSummaryForPayment();
-                var activeForm = window.deliveryForms && window.deliveryForms[selectedShipping];
-                if (activeForm) activeForm.quote();
-            });
-        }
-        if (shippingEcontRadio && shippingSpeedyRadio) {
-            shippingEcontRadio.addEventListener('change', updateShippingSelection);
-            shippingSpeedyRadio.addEventListener('change', updateShippingSelection);
-            if (shippingPigeonRadio) shippingPigeonRadio.addEventListener('change', updateShippingSelection);
-        }
-        // Set summary on load (no shipping/payment selected)
-        updateSummaryForPayment();
-    });
-
-    document.addEventListener('DOMContentLoaded', function() {
-        document.getElementById('continue-payment').addEventListener('click', function() {
-            setContinueLoading(true);
-            var errorBlock = document.getElementById('checkout-error-block');
-            var paymentErrorBlock = document.getElementById('payment-error-block');
-            var shippingErrorBlock = document.getElementById('shipping-error-block');
-            if (errorBlock) errorBlock.innerHTML = '';
-            if (paymentErrorBlock) paymentErrorBlock.innerHTML = '';
-            if (shippingErrorBlock) shippingErrorBlock.innerHTML = '';
-            // Determine which (if any) method is missing
-            var missingPayment = !selectedPayment;
-            var missingShipping = !selectedShipping;
-            if (missingPayment || missingShipping) {
-                if (missingPayment) {
-                    if (paymentErrorBlock) {
-                        paymentErrorBlock.innerHTML = '<div class="alert alert-danger">Моля, изберете метод на плащане!</div>';
-                        paymentErrorBlock.scrollIntoView({ behavior: "smooth", block: "center" });
-                    }
-                } else if (missingShipping) {
-                    if (shippingErrorBlock) {
-                        shippingErrorBlock.innerHTML = '<div class="alert alert-danger">Моля, изберете метод на доставка!</div>';
-                        shippingErrorBlock.scrollIntoView({ behavior: "smooth", block: "center" });
-                    }
-                }
-                setContinueLoading(false);
-                return;
-            }
-            if (window.deliveryForms?.[selectedShipping]) {
-                payDelivery(selectedShipping, this, selectedPayment);
-            } else {
-                errorBlock.innerHTML = '<div class="alert alert-danger">Поръчката не може да бъде завършена. Обновете страницата и опитайте отново.</div>';
-                setContinueLoading(false);
-            }
-        });
-    });
-</script>
-<script>
-    window.dataLayer = window.dataLayer || [];
-    gtag('event', 'begin_checkout', {
-    "items": [
-        {% for item in order.order_items.all %}
-        {
-            "id": "{{ item.product.id }}",
-            "name": "{{ item.product.name|escapejs }}",
-            "category": "{{ item.product.category.title|escapejs }}",
-            "price": {{ item.price|floatformat:2 }},
-            "quantity": {{ item.qty }},
-            "currency": "EUR"
-        }{% if not forloop.last %},{% endif %}
-        {% endfor %}
-    ],
-    "value": {{ order.total|floatformat:2 }},
-    "currency": "EUR"
-    });
-</script>
-<script>
-    if (typeof fbq === "function") {
-    fbq('track', 'InitiateCheckout', {
-        content_ids: [{% for item in order.order_items.all %}"{{ item.product.id }}"{% if not forloop.last %}, {% endif %}{% endfor %}],
-        contents: [
-        {% for item in order.order_items.all %}
-            {
-            id: "{{ item.product.id }}",
-            quantity: {{ item.qty }}
-            }{% if not forloop.last %},{% endif %}
-        {% endfor %}
-        ],
-        value: {{ order.total|floatformat:2 }},
-        currency: "EUR"
-    });
-    }
-</script>
-<script src="{% static 'assets/js/delivery_form.js' %}?v=4"></script>
-<script>
-    const cardUrl = '{% url "store:stripe_payment" order.order_id %}';
-    const codUrl = '{% url "store:cod_payment" order.order_id %}';
-    bindDeliveryForm({
-        carrier: 'econt',
-        label: 'Еконт',
-        door: 'econt',
-        office: 'econt_office',
-        cityKey: 'city_id',
-        street: true,
-        price: lastEcontShipping,
-        saveUrl: '/save-econt-address/{{ order.order_id }}/',
-        cardUrl,
-        codUrl,
-        cityText: function (city) {
-            return city.name + (city.postal_code ? ' ' + city.postal_code : '');
-        },
-        cityValue: function (city) { return city.name || ''; },
-        officeText: function (office) {
-            return (office.type === 'locker' ? 'Автомат' : 'Офис') + ': ' + (office.name || '');
-        },
-        cities: function (query) {
-            if (!query || query.trim().length < 2) return Promise.resolve([]);
-            return fetch('/econt/cities/?q=' + encodeURIComponent(query.trim()))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.cities) || []; });
-        },
-        offices: function (cityId) {
-            if (!cityId) return Promise.resolve([]);
-            return fetch('/econt/offices/?city_id=' + encodeURIComponent(cityId))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.offices) || []; });
-        },
-        streets: function (cityId, query) {
-            return fetch('/econt/streets/?city_id=' + encodeURIComponent(cityId) + '&q=' + encodeURIComponent(query))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.streets) || []; });
-        },
-        quoteUrl: function (body) {
-            var door = body.delivery_method === 'econt';
-            if (door ? !body.city_id : !body.office_code) return '';
-            var params = new URLSearchParams();
-            if (body.city) params.set('city', body.city);
-            if (body.post_code) params.set('post_code', body.post_code);
-            if (body.address) params.set('address', body.address);
-            if (body.office_code) params.set('office_id', body.office_code);
-            if (body.phone) params.set('phone', body.phone);
-            if (body.name) params.set('name', body.name);
-            if (body.email) params.set('email', body.email);
-            if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-            return '/econt/quote/{{ order.order_id }}/?' + params.toString();
-        },
-        ready: function (body) {
-            if (!body.phone || !body.city_id) return false;
-            if (body.delivery_method === 'econt') return !!(body.street_id && body.street_number);
-            return !!body.office_code;
-        }
-    });
-    bindDeliveryForm({
-        carrier: 'speedy',
-        label: 'Спиди',
-        door: 'speedy',
-        office: 'speedy_office',
-        cityKey: 'site_id',
-        street: false,
-        price: lastSpeedyShipping,
-        saveUrl: '/save-speedy-address/{{ order.order_id }}/',
-        cardUrl,
-        codUrl,
-        cities: function (query) {
-            if (!query || query.trim().length < 2) return Promise.resolve([]);
-            return fetch('/speedy/find-sites/?q=' + encodeURIComponent(query.trim()))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.sites) || []; });
-        },
-        offices: function (cityId) {
-            if (!cityId) return Promise.resolve([]);
-            return fetch('/speedy/find-offices/?site_id=' + encodeURIComponent(cityId))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.offices) || []; });
-        },
-        quoteUrl: function (body) {
-            var office = body.delivery_method === 'speedy_office';
-            if (office ? !body.office_code : !body.address) return '';
-            var params = new URLSearchParams();
-            if (body.site_id) params.set('site_id', body.site_id);
-            if (body.office_code) params.set('office_id', body.office_code);
-            if (body.city) params.set('city', body.city);
-            if (body.address) params.set('address', body.address);
-            if (body.post_code) params.set('post_code', body.post_code);
-            if (body.phone) params.set('phone', body.phone);
-            if (body.name) params.set('name', body.name);
-            if (body.email) params.set('email', body.email);
-            if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-            return '/speedy/quote/{{ order.order_id }}/?' + params.toString();
-        },
-        ready: function (body) {
-            if (!body.phone) return false;
-            return body.delivery_method === 'speedy_office' ? !!body.office_code : !!body.address;
-        }
-    });
-    bindDeliveryForm({
-        carrier: 'pigeon',
-        label: 'Pigeon Express',
-        door: 'pigeon',
-        office: 'pigeon_office',
-        lockerMethod: 'pigeon_locker',
-        cityKey: 'city_id',
-        street: true,
-        price: lastPigeonShipping,
-        saveUrl: '/save-pigeon-address/{{ order.order_id }}/',
-        cardUrl,
-        codUrl,
-        officeText: function (office) {
-            return (office.type === 'locker' ? 'Автомат' : 'Офис') + ': ' + (office.name || '');
-        },
-        cities: function (query) {
-            if (!query || query.trim().length < 2) return Promise.resolve([]);
-            return fetch('/pigeon/cities/?q=' + encodeURIComponent(query.trim()))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.cities) || []; });
-        },
-        offices: function (cityId) {
-            if (!cityId) return Promise.resolve([]);
-            return fetch('/pigeon/offices/?city_id=' + encodeURIComponent(cityId))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.offices) || []; });
-        },
-        streets: function (cityId, query) {
-            return fetch('/pigeon/streets/?city_id=' + encodeURIComponent(cityId) + '&q=' + encodeURIComponent(query))
-                .then(function (response) { return response.json(); })
-                .then(function (data) { return (data && data.streets) || []; });
-        },
-        quoteUrl: function (body) {
-            var door = body.delivery_method === 'pigeon';
-            if (door ? !body.city_id : !body.office_code) return '';
-            var params = new URLSearchParams();
-            params.set('delivery_type', body.delivery_method === 'pigeon_locker' ? 'locker' : (door ? 'address' : 'office'));
-            if (body.city_id) params.set('city_id', body.city_id);
-            if (body.street_id) params.set('street_id', body.street_id);
-            if (body.street_number) params.set('street_number', body.street_number);
-            if (body.office_code) params.set('office_id', body.office_code);
-            if (body.post_code) params.set('postal_code', body.post_code);
-            if (selectedPayment === 'cash_on_delivery') params.set('payment', 'cod');
-            return '/pigeon/quote/{{ order.order_id }}/?' + params.toString();
-        },
-        ready: function (body) {
-            if (!body.phone || !body.city_id) return false;
-            if (body.delivery_method === 'pigeon') return !!(body.street_id && body.street_number);
-            return !!body.office_code;
-        }
-    });
-</script>
+<script src="{% static 'assets/js/delivery_form.js' %}?v=6"></script>
+<script src="{% static 'assets/js/checkout.js' %}"></script>
 {% endblock %}

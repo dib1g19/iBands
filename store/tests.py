@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from django.contrib.auth.models import Permission
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, Client, SimpleTestCase, override_settings
@@ -14,7 +15,7 @@ from ibands_site.images import convert_uploaded_images
 from store.admin import add_gallery_uploads
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
@@ -489,6 +490,148 @@ class StripeCheckoutTests(TestCase):
         page = self.client.get(self._url("stripe_payment_verify"), {"session_id": "cs_legacy"}, follow=True)
         self.assertContains(page, "Ако сумата е изтеглена")
         self.assertNotContains(page, "Опитайте отново")
+
+
+class PickupCheckoutTests(TestCase):
+    contact = {"name": "Иван Петров", "phone": "+359 888 123 456", "email": "buyer@example.com"}
+    address = "ул. „Капитан Райчо Николов“ 56, ТЦ „Гранд“, първи етаж, в дъното вдясно до тоалетните"
+
+    def setUp(self):
+        self.order = store_models.Order.objects.create(
+            sub_total=Decimal("20.00"), shipping=Decimal("5.00"), total=Decimal("25.00"),
+            prize_free_shipping=True, tracking_id="previous-tracking",
+            shipping_service="speedy",
+        )
+        self.order.coupons.add(store_models.Coupon.objects.create(code="PICKUP10", discount=10))
+        session = self.client.session
+        session["checkout_order_ids"] = [str(self.order.order_id)]
+        session.save()
+        self.enterContext(patch("store.views.send_meta_purchase_event"))
+        self.couriers = [
+            self.enterContext(patch(f"store.views.send_order_to_{carrier}"))
+            for carrier in ("econt", "speedy", "pigeon")
+        ]
+
+    def _url(self, name):
+        return reverse(f"store:{name}", args=[self.order.order_id])
+
+    def _save_pickup(self, **extra):
+        return self.client.post(
+            self._url("save_pickup"), {**self.contact, **extra}, content_type="application/json",
+        )
+
+    def test_guest_cash_pickup_clears_shipping_and_sends_pickup_emails(self):
+        response = self._save_pickup(city="София", address="Друг адрес", office_code="123", shipping_price=99)
+        self.assertEqual(response.json(), {"success": True})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.address.city, "Пловдив")
+        self.assertEqual(self.order.address.address, self.address)
+        self.assertEqual(self.order.address.office_code, "")
+        self.assertFalse(self.order.address.saved)
+        self.assertFalse(self.order.prize_free_shipping)
+        self.assertEqual(self.order.shipping, Decimal("0.00"))
+        self.assertEqual(self.order.total, Decimal("18.00"))
+        self.assertEqual(self.order.shipping_service, "pickup")
+        self.assertIsNone(self.order.tracking_id)
+        with translation.override("bg"):
+            checkout = self.client.get(self._url("checkout"))
+        self.assertContains(checkout, 'value="pickup" checked')
+        self.assertContains(checkout, 'id="backend-order-subtotal" data-value="20.00"')
+        self.assertContains(checkout, 'id="backend-order-saved" data-value="2.00"')
+        self.assertContains(checkout, "Събота 11:00 – 18:00", count=2)
+
+        for _ in range(2):
+            self.assertRedirects(self.client.post(self._url("cod_payment")), self._url("payment_status"))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.order_status, "received")
+        self.assertEqual(self.order.payment_method, "cash_at_pickup")
+        self.assertEqual(self.order.payment_status, "cash_at_pickup")
+        for courier in self.couriers:
+            courier.assert_not_called()
+        confirmation = self.client.get(self._url("payment_status"))
+        self.assertContains(confirmation, self.address)
+        self.assertContains(confirmation, "Плащане в брой при вземане")
+        self.assertContains(confirmation, "Понеделник – петък 10:00 – 18:30", count=2)
+        customer_mail = [email for email in mail.outbox if email.to == [self.contact["email"]]]
+        self.assertEqual(len(customer_mail), 1)
+        self.assertIn("Ще получите имейл, когато поръчката е готова.", customer_mail[0].body)
+        self.assertIn("Плащане: В брой на място", customer_mail[0].body)
+        self.assertIn("Понеделник – петък 10:00 – 18:30\nСъбота 11:00 – 18:00", customer_mail[0].body)
+        self.assertIn(self.address, customer_mail[0].alternatives[0].content)
+        self.assertIn("<strong>Плащане:</strong> В брой на място", customer_mail[0].alternatives[0].content)
+        self.assertIn("Събота 11:00 – 18:00", customer_mail[0].alternatives[0].content)
+
+        self.order.order_status = "ready"
+        self.order.save(update_fields=["order_status"])
+        ready_email = mail.outbox[-1]
+        self.assertIn("готова за взимане", ready_email.subject)
+        self.assertIn(self.address, ready_email.body)
+        self.assertIn("посочете номера на поръчката", ready_email.body)
+        self.assertIn("Събота 11:00 – 18:00", ready_email.body)
+
+    @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_pickup"))
+    @patch("store.views.stripe.checkout.Session.retrieve")
+    def test_signed_in_card_pickup_uses_discounted_total_and_stays_out_of_address_book(self, retrieve, create):
+        user = get_user_model().objects.create_user(
+            username="buyer", email=self.contact["email"], full_name=self.contact["name"], mobile=self.contact["phone"],
+        )
+        self.order.customer = user
+        self.order.save(update_fields=["customer"])
+        self.client.force_login(user)
+        checkout = self.client.get(self._url("checkout"))
+        self.assertEqual(checkout.context["checkout_contact"], self.contact)
+        self.assertContains(checkout, self.address)
+        self.assertContains(checkout, 'js/checkout.js')
+        self.assertEqual(checkout.context["checkout_config"]["urls"]["save_pickup"], self._url("save_pickup"))
+        self.assertEqual(self._save_pickup().status_code, 200)
+        self.assertFalse(customer_models.Address.objects.filter(user=user, saved=True).exists())
+
+        self.assertEqual(self.client.post(self._url("stripe_payment")).json(), {"sessionId": "cs_pickup"})
+        self.assertEqual(create.call_args.kwargs["line_items"][0]["price_data"]["unit_amount"], 1800)
+        retrieve.return_value = {
+            "id": "cs_pickup", "client_reference_id": str(self.order.pk), "mode": "payment",
+            "payment_status": "paid", "amount_total": 1800, "currency": "eur", "payment_intent": "pi_pickup",
+        }
+        self.assertRedirects(
+            self.client.get(self._url("stripe_payment_verify"), {"session_id": "cs_pickup"}),
+            self._url("payment_status"),
+        )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, "paid")
+        self.assertEqual(self.order.order_status, "received")
+        for courier in self.couriers:
+            courier.assert_not_called()
+        detail = self.client.get(reverse("customer:order_detail", args=[self.order.order_id]))
+        self.assertContains(detail, self.address)
+        self.assertContains(detail, "Събота 11:00 – 18:00", count=2)
+        self.assertNotContains(detail, "ID за проследяване")
+
+    def test_pickup_requires_owner_and_valid_contact(self):
+        url = self._url("save_pickup")
+        self.assertEqual(Client().post(url, self.contact, content_type="application/json").status_code, 403)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.cookies.update(self.client.cookies)
+        self.assertEqual(csrf_client.post(url, self.contact, content_type="application/json").status_code, 403)
+        for field, invalid in (("name", " "), ("phone", "invalid"), ("email", "invalid")):
+            with self.subTest(field=field):
+                self.assertEqual(self._save_pickup(**{field: invalid}).status_code, 400)
+        self.order.refresh_from_db()
+        self.assertIsNone(self.order.address_id)
+        self.assertEqual(self.order.shipping, Decimal("5.00"))
+
+    def test_switching_from_pickup_to_courier_requires_a_quote(self):
+        self.assertEqual(self._save_pickup().status_code, 200)
+        url = self._url("save_speedy_address")
+        courier = {**self.contact, "city": "София", "address": "ул. Тест 1", "site_id": "68134"}
+        self.assertEqual(self.client.post(url, courier, content_type="application/json").status_code, 400)
+        self.order.refresh_from_db()
+        self.assertTrue(self.order.is_pickup)
+        courier["shipping_price"] = "4.25"
+        self.assertEqual(self.client.post(url, courier, content_type="application/json").json(), {"success": True})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.address.delivery_method, "speedy")
+        self.assertIsNone(self.order.shipping_service)
+        self.assertEqual(self.order.total, Decimal("22.25"))
 
 
 class EcontShipmentPriceTests(TestCase):

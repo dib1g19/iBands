@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load pricing %}
 
 {% block robots %}
     <meta name="robots" content="noindex, nofollow">
@@ -40,6 +41,19 @@
                         <p class="fw-normal fs-md mb-4 mb-sm-5">
                             Вашата поръчка <span class="text-body text-dark fw-bold">#{{ order.order_id }}</span> е успешно завършена.<br /> Изпратихме детайлите на поръчката на вашия имейл.
                         </p>
+                        {% if order.is_pickup %}
+                            <div class="mb-4">
+                                <h3 class="fs-md fw-semibold">Вземане от място</h3>
+                                <p class="mb-1">{{ order.address.city }}, {{ order.address.address }}</p>
+                                <p class="mb-2">{% include "partials/_store_hours.html" %}</p>
+                                {% if order.pickup_instructions %}<p class="mb-1">{{ order.pickup_instructions }}</p>{% endif %}
+                                {% if order.payment_status == 'cash_at_pickup' %}
+                                    <p class="mb-0">Плащане в брой при вземане <strong>{{ order.total|dual_price }}</strong></p>
+                                {% else %}
+                                    <p class="mb-0">{{ order.get_payment_status_display }}</p>
+                                {% endif %}
+                            </div>
+                        {% endif %}
                         <!-- Button -->
                         <a href="{% url 'customer:order_detail' order.order_id %}" class="btn rounded btn-primary">Виж поръчката</a>
 

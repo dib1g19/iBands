@@ -43,6 +43,71 @@
     }
 
     window.deliveryForms = {};
+    var pendingAutosave = Promise.resolve();
+
+    function deliveryError(block, message) {
+        var alertBox = document.createElement('div');
+        alertBox.className = 'alert alert-danger';
+        alertBox.setAttribute('role', 'alert');
+        alertBox.textContent = message;
+        block.replaceChildren(alertBox);
+        block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setContinueLoading(false);
+    }
+
+    async function submitDelivery(config, body, errorBlock, paymentType) {
+        try {
+            await pendingAutosave;
+            var saved = await fetch(config.saveUrl, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            var destination = await saved.json();
+            if (!saved.ok || !destination.success) {
+                deliveryError(errorBlock, destination.message || 'Възникна грешка при запазване на данните за доставка.');
+                return;
+            }
+            var response = await fetch(paymentType === 'card' ? config.cardUrl : config.codUrl, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrftoken }
+            });
+            if (!response.ok) throw new Error('Checkout could not finish');
+            if (paymentType === 'card') {
+                var session = await response.json();
+                if (session.returnUrl) {
+                    window.location.assign(session.returnUrl);
+                    return;
+                }
+                var result = await Stripe(checkoutConfig.stripePublicKey).redirectToCheckout({ sessionId: session.sessionId });
+                if (result && result.error) deliveryError(errorBlock, result.error.message);
+            } else if (response.redirected) {
+                window.location.assign(response.url);
+            } else {
+                throw new Error('Cash checkout did not redirect');
+            }
+        } catch (e) {
+            deliveryError(errorBlock, 'Поръчката не можа да бъде завършена. Моля, проверете данните и опитайте отново.');
+        }
+    }
+
+    window.bindPickupForm = function (config) {
+        var name = el('pickup_name');
+        var phone = el('pickup_phone');
+        var email = el('pickup_email');
+        var errorBlock = el('pickup-error-block');
+        window.fillContactFields('pickup_', window.orderDestination, false);
+        window.deliveryForms.pickup = {
+            pay: function (paymentType) {
+                errorBlock.replaceChildren();
+                if (![name, phone, email].every(function (input) { return input.reportValidity(); })) {
+                    setContinueLoading(false);
+                    return;
+                }
+                submitDelivery(config, { name: text(name), phone: text(phone), email: text(email) }, errorBlock, paymentType);
+            }
+        };
+    };
 
     window.bindDeliveryForm = function (config) {
         var carrier = config.carrier;
@@ -63,6 +128,7 @@
         var modeOffice = el(carrier + '_mode_office');
         var modeAddress = el(carrier + '_mode_address');
         var quoteTimer = null;
+        var quoteRevision = 0;
         var saveTimer = null;
         var cityTimer = null;
         var streetTimer = null;
@@ -109,6 +175,10 @@
         }
         function quote() {
             clearTimeout(quoteTimer);
+            var revision = ++quoteRevision;
+            config.price.shipping_price_cod = null;
+            updateSummaryForPayment();
+            if (!selected()) return;
             quoteTimer = setTimeout(function () {
                 var body = payload(false);
                 var url = config.quoteUrl(body);
@@ -116,7 +186,7 @@
                 fetch(url)
                     .then(function (response) { return response.json(); })
                     .then(function (data) {
-                        if (data && data.quote && data.quote.price != null) {
+                        if (selected() && revision === quoteRevision && data && data.quote && data.quote.price != null) {
                             config.price.shipping_price_cod = parseFloat(data.quote.price).toFixed(2);
                             updateSummaryForPayment();
                         }
@@ -128,14 +198,16 @@
             if (!selected()) return;
             clearTimeout(saveTimer);
             saveTimer = setTimeout(function () {
-                var body = payload(false);
-                var key = JSON.stringify(body);
-                if (key === lastKey) return;
-                fetch(config.saveUrl, {
-                    method: 'POST',
-                    headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                }).then(function (response) { return response.json(); }).then(function (data) {
+                pendingAutosave = pendingAutosave.then(async function () {
+                    if (!selected() || el('continue-payment').disabled) return;
+                    var key = JSON.stringify(payload(false));
+                    if (key === lastKey) return;
+                    var response = await fetch(config.saveUrl, {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
+                        body: key
+                    });
+                    var data = await response.json();
                     if (data && data.success) lastKey = key;
                 }).catch(function () {});
             }, 400);
@@ -286,64 +358,12 @@
         function pay(paymentType) {
             var body = payload(true);
             var errorBlock = el(carrier + '-error-block');
-            if (errorBlock) errorBlock.innerHTML = '';
+            errorBlock.replaceChildren();
             if (!config.ready(body)) {
-                if (errorBlock) {
-                    errorBlock.innerHTML = '<div class="alert alert-danger">Моля, попълнете адреса за доставка за ' + config.label + '!</div>';
-                    errorBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-                setContinueLoading(false);
+                deliveryError(errorBlock, 'Моля, попълнете адреса за доставка за ' + config.label + '!');
                 return;
             }
-            fetch(config.saveUrl, {
-                method: 'POST',
-                headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            }).then(function (response) { return response.json(); }).then(function (data) {
-                if (!data.success) {
-                    if (errorBlock) {
-                        errorBlock.innerHTML = '<div class="alert alert-danger">Възникна неочаквана грешка при запазване на адреса (' + config.label + '). Моля, опитайте отново.</div>';
-                        errorBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }
-                    setContinueLoading(false);
-                    return;
-                }
-                if (paymentType === 'card') {
-                    return fetch(config.cardUrl, {
-                        method: 'POST',
-                        headers: { 'X-CSRFToken': csrftoken }
-                    }).then(function (response) {
-                        if (!response.ok) throw new Error('Card checkout could not start');
-                        return response.json();
-                    }).then(function (session) {
-                        if (session.returnUrl) {
-                            window.location.assign(session.returnUrl);
-                            return;
-                        }
-                        return stripe.redirectToCheckout({ sessionId: session.sessionId });
-                    })
-                        .then(function (result) {
-                            if (result && result.error) {
-                                if (window.Toast) window.Toast.fire({ icon: 'error', title: result.error.message });
-                                else alert(result.error.message);
-                                setContinueLoading(false);
-                            }
-                        });
-                }
-                return fetch(config.codUrl, {
-                    method: 'POST',
-                    headers: { 'X-CSRFToken': csrftoken }
-                }).then(function (response) {
-                    if (!response.ok) throw new Error('Cash on delivery checkout could not finish');
-                    if (response.redirected) window.location.href = response.url;
-                });
-            }).catch(function () {
-                if (errorBlock) {
-                    errorBlock.innerHTML = '<div class="alert alert-danger">Поръчката не можа да бъде завършена. Моля, проверете данните и опитайте отново.</div>';
-                    errorBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-                setContinueLoading(false);
-            });
+            submitDelivery(config, body, errorBlock, paymentType);
         }
 
         if (citySearch) {
@@ -413,8 +433,6 @@
         if (radio) {
             radio.addEventListener('change', function () {
                 if (!radio.checked) return;
-                config.price.shipping_price_cod = null;
-                updateSummaryForPayment();
                 changed();
             });
         }
@@ -439,6 +457,7 @@
 
     function setShippingBlock(block, open) {
         if (!block) return;
+        block.inert = !open;
         var panel = block.querySelector('.shipping-panel');
         if (!panel) return;
         if (panel._anim) {
@@ -495,9 +514,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
-        var carriers = ['econt', 'speedy', 'pigeon'];
-        var blocks = carriers.map(function (carrier) {
-            return { radio: el('shipping-' + carrier), block: el(carrier + '-shipping-block') };
+        var blocks = Array.from(document.querySelectorAll('input[name="shipping_method"]'), function (radio) {
+            return { radio: radio, block: el(radio.value + '-shipping-block') };
         }).filter(function (item) { return item.radio && item.block; });
         function updateShippingBlock() {
             blocks.forEach(function (item) { setShippingBlock(item.block, item.radio.checked); });

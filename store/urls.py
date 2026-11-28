@@ -21,6 +21,8 @@ urlpatterns = [
     path("coupon-remove/<order_id>/", views.coupon_remove, name="coupon_remove"),
     path("payment-status/<order_id>/", views.payment_status, name="payment_status"),
     path("cod-payment/<order_id>/", views.cod_payment, name="cod_payment"),
+    path("save-pickup/<order_id>/", views.save_checkout_address,
+         {"carrier": "pickup", "office_methods": ()}, name="save_pickup"),
     path("save-econt-address/<order_id>/", views.save_checkout_address,
          {"carrier": "econt", "office_methods": ("econt_office",)}, name="save_econt_address"),
     path("econt/cities/", views.econt_find_cities, name="econt_find_cities"),

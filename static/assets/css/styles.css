@@ -2095,6 +2095,19 @@ input[type="number"] {
     .shipping-options { flex-direction: column; }
 }
 
+@media (min-width: 1200px) {
+    .checkout-shipping-options { flex-wrap: wrap; }
+    .checkout-shipping-options .shipping-card { flex-basis: 40%; }
+}
+
+@media (min-width: 992px) {
+    .sticky-order-summary {
+        position: sticky;
+        top: 80px;
+        z-index: 10;
+    }
+}
+
 .shipping-card {
     cursor: pointer;
     flex: 1 1 0;
@@ -2125,14 +2138,33 @@ input[type="number"] {
     background-color: #f8fbff;
 }
 
+.shipping-card input:focus-visible + .shipping-card-inner {
+    outline: 2px solid #0d6efd;
+    outline-offset: 2px;
+}
+
 .shipping-card-logo {
     height: 100%;
 }
 
-.pigeon-card-logo {
+.pickup-card-inner {
+    min-height: 56px;
     height: auto;
-    max-height: 40px;
+    padding-block: 6px;
+}
+
+.pickup-card-copy {
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.25;
+}
+
+.shipping-card-wordmark {
+    height: auto;
+    max-width: 45%;
+    max-height: 32px;
     margin-left: 12px;
+    object-fit: contain;
 }
 
 .shipping-panel {

@@ -44,6 +44,7 @@
                             </div>
                         </div>
 
+                        {% if not order.is_pickup %}
                         <div class="card mb-4">
                             <div class="card-header bg-light">
                                 <h5 class="mb-0">Проследяване на поръчка</h5>
@@ -62,6 +63,7 @@
                                 {% endif %}
                             </div>
                         </div>
+                        {% endif %}
 
                         {% if order.address %}
                         <div class="card mb-4">
@@ -80,15 +82,23 @@
 
                         <div class="card mb-4">
                             <div class="card-header bg-light">
-                                <h5 class="mb-0">Данни за доставка</h5>
+                                <h5 class="mb-0">{% if order.is_pickup %}Вземане от място{% else %}Данни за доставка{% endif %}</h5>
                             </div>
                             <div class="card-body">
-                                <h6 class="fs-sm mb-2"><strong>Метод на доставка:</strong> {{ order.address.get_delivery_method_display }}</h6>
+                                {% if not order.is_pickup %}
+                                    <h6 class="fs-sm mb-2"><strong>Метод на доставка:</strong> {{ order.address.get_delivery_method_display }}</h6>
+                                {% endif %}
                                 <h6 class="fs-sm mb-2"><strong>Населено място:</strong> {{ order.address.city }}</h6>
                                 {% if order.address.office_name %}
                                 <h6 class="fs-sm mb-0"><strong>Офис:</strong> {{ order.address.office_name }}{% if order.address.office_code %} ({{ order.address.office_code }}){% endif %}</h6>
                                 {% else %}
                                 <h6 class="fs-sm mb-0"><strong>Адрес:</strong> {{ order.address.address }}</h6>
+                                {% endif %}
+                                {% if order.is_pickup %}
+                                    <p class="fs-sm mt-2 mb-0">{% include "partials/_store_hours.html" %}</p>
+                                {% endif %}
+                                {% if order.is_pickup and order.pickup_instructions %}
+                                    <p class="fs-sm mt-2 mb-0">{{ order.pickup_instructions }}</p>
                                 {% endif %}
                             </div>
                         </div>

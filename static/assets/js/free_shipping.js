@@ -107,7 +107,6 @@
 
   window.FreeShippingWidget = {
     update: update,
-    goods: getEffectiveSubtotal,
     officeThreshold: officeThreshold,
     prizeApplies: prizeApplies,
   }

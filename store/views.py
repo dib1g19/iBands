@@ -11,6 +11,8 @@ from django.template.loader import render_to_string
 from datetime import date as dt_date, datetime as dt_datetime, timedelta as dt_timedelta
 import calendar as pycal
 from decimal import Decimal, ROUND_HALF_UP
+from math import isfinite
+import re
 from urllib.parse import urlencode
 from uuid import uuid4
 from .models import Category, Product, BandOfTheWeek, CategoryLink, SpinEntry, Coupon, SpinPrize, SpinMilestone, SpinMilestoneAward
@@ -39,6 +41,7 @@ from userauths import forms as userauths_forms
 from userauths import models as userauths_models
 from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import send_contact_notification_email, send_order_notification_email
+from store.location import PICKUP_ADDRESS, PICKUP_CITY
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
     apply_mystery_box_prizes,
@@ -624,6 +627,8 @@ def send_order_to_pigeon(order):
 
 
 def _send_shipment(order):
+    if order.is_pickup:
+        return
     method = (getattr(order.address, "delivery_method", "") or "").split("_", 1)[0]
     if method == "speedy":
         try:
@@ -653,7 +658,8 @@ def _quoted_price(data):
     if "shipping_price" not in data:
         return None
     try:
-        return float(data.get("shipping_price"))
+        price = float(data.get("shipping_price"))
+        return price if isfinite(price) and price >= 0 else None
     except (TypeError, ValueError):
         return None
 
@@ -731,17 +737,46 @@ def _upsert_saved_address(user, fields):
 
 def _persist_destination(request, order, data, delivery_method):
     user = request.user if request.user.is_authenticated else None
+    pickup = delivery_method == "pickup"
+    leaving_pickup = order.is_pickup and not pickup
+    if pickup:
+        data = {
+            "name": data.get("name"),
+            "phone": data.get("phone"),
+            "email": data.get("email"),
+            "city": PICKUP_CITY,
+            "address": PICKUP_ADDRESS,
+        }
+    quote = _quoted_price(data)
+    if leaving_pickup and quote is None:
+        raise ValidationError("Изчакайте да се изчисли цената за доставка и опитайте отново.")
     fields = _destination_fields(data, delivery_method)
+    if pickup:
+        if not fields["name"]:
+            raise ValidationError("Моля, въведете име.")
+        phone = fields["phone"]
+        if not re.fullmatch(r"\+?[\d\s().-]+", phone) or not 8 <= sum(char.isdecimal() for char in phone) <= 15:
+            raise ValidationError("Моля, въведете валиден телефонен номер.")
+        try:
+            validate_email(fields["email"])
+        except ValidationError:
+            raise ValidationError("Моля, въведете валиден имейл.") from None
     if not customer_models.delivery_is_complete(
         fields["phone"], fields["delivery_method"], fields["office_code"], fields["city"], fields["address"]
     ):
         return None
     order.address = _snapshot_address(order, user, fields)
-    if user:
-        _upsert_saved_address(user, fields)
-    apply_quoted_shipping(
-        order, user, _quoted_price(data), delivery_method in customer_models.OFFICE_DELIVERY_METHODS
-    )
+    if pickup:
+        order.shipping = Decimal("0.00")
+        order.prize_free_shipping = False
+        order.shipping_service = "pickup"
+        order.tracking_id = None
+    else:
+        if leaving_pickup:
+            order.shipping_service = None
+        if user:
+            _upsert_saved_address(user, fields)
+        apply_quoted_shipping(order, user, quote, delivery_method in customer_models.OFFICE_DELIVERY_METHODS)
     apply_coupon_discount(order, destination_changed=True)
     return order.address
 
@@ -777,7 +812,7 @@ def save_checkout_address(request, order_id, carrier, office_methods):
         if not _checkout_owned(request, order):
             return JsonResponse({"success": False, "message": "Тази поръчка не е ваша."}, status=403)
         data = json.loads(request.body)
-        method = _chosen_method(data, carrier, office_methods)
+        method = "pickup" if carrier == "pickup" else _chosen_method(data, carrier, office_methods)
         if _persist_destination(request, order, data, method) is None:
             return JsonResponse({"success": False, "message": "Непълен адрес."})
 
@@ -797,6 +832,9 @@ def save_checkout_address(request, order_id, carrier, office_methods):
                 "office_id": data.get("office_code") or None,
             }, timeout=60 * 60 * 24 * 7)
         return JsonResponse({"success": True})
+    except ValidationError as error:
+        transaction.set_rollback(True)
+        return JsonResponse({"success": False, "message": error.message}, status=400)
     except (ValueError, TypeError, AttributeError):
         transaction.set_rollback(True)
         return JsonResponse({"success": False, "message": "Невалидни данни за доставка."}, status=400)
@@ -813,7 +851,7 @@ def apply_coupon_discount(order, *, destination_changed=False):
     order.total = total
     fields = ["saved", "total"]
     if destination_changed:
-        fields.extend(["address", "shipping", "prize_free_shipping"])
+        fields.extend(["address", "shipping", "prize_free_shipping", "shipping_service", "tracking_id"])
     order.save(update_fields=fields)
 
 
@@ -2650,11 +2688,44 @@ def checkout(request, order_id):
         ]
     context = {
         "order": order,
-        "stripe_public_key": settings.STRIPE_PUBLIC_KEY,
+        "checkout_config": {
+            "stripePublicKey": settings.STRIPE_PUBLIC_KEY,
+            "urls": {
+                **{
+                    name: reverse(f"store:{name}", args=[order.order_id])
+                    for name in (
+                        "set_payment_method", "stripe_payment", "cod_payment", "save_pickup",
+                        "save_econt_address", "econt_quote", "save_speedy_address", "speedy_quote",
+                        "save_pigeon_address", "pigeon_quote",
+                    )
+                },
+                **{
+                    name: reverse(f"store:{name}")
+                    for name in (
+                        "econt_find_cities", "econt_find_offices", "econt_find_streets",
+                        "speedy_find_sites", "speedy_find_offices",
+                        "pigeon_find_cities", "pigeon_find_offices", "pigeon_find_streets",
+                    )
+                },
+            },
+            "items": [
+                {
+                    "id": str(item.product_id),
+                    "name": item.product.name,
+                    "category": item.product.category.title if item.product.category else "",
+                    "price": float(item.price),
+                    "quantity": item.qty,
+                }
+                for item in order.order_items.all()
+            ],
+            "value": float(order.total),
+        },
         "breadcrumbs": breadcrumbs,
         "saved_destinations": saved_destinations,
         "order_destination": order_destination,
         "checkout_contact": contact,
+        "pickup_city": PICKUP_CITY,
+        "pickup_address": PICKUP_ADDRESS,
         "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
         "shipping_prize_minimums": json.dumps(free_shipping_minimums(request.user)),
         "mystery_gift_added": order.order_items.filter(note__startswith="prize:spin:").exists(),
@@ -2699,12 +2770,12 @@ def _finish_checkout(request, order):
 def cod_payment(request, order_id):
     with transaction.atomic():
         order = _get_owned_order(request, order_id, store_models.Order.objects.select_for_update())
-        if order.order_status != "initiated" or order.payment_status in ("paid", "cash_on_delivery"):
+        if order.order_status != "initiated" or order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
             return redirect("store:payment_status", order_id)
         if not _order_ready_for_payment(order):
             return JsonResponse({"message": "Попълнете данните за доставка."}, status=400)
-        order.payment_method = "cash_on_delivery"
-        order.payment_status = "cash_on_delivery"
+        order.payment_method = "cash_at_pickup" if order.is_pickup else "cash_on_delivery"
+        order.payment_status = order.payment_method
         order.order_status = "received"
         order.save(update_fields=["payment_method", "payment_status", "order_status"])
     _finish_checkout(request, order)
@@ -3005,7 +3076,7 @@ def stripe_payment(request, order_id):
 
     with transaction.atomic():
         order = _get_owned_order(request, order_id, store_models.Order.objects.select_for_update())
-        if order.payment_status in ("paid", "cash_on_delivery"):
+        if order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
             return JsonResponse({"returnUrl": reverse("store:payment_status", args=[order_id])})
         current_attempt_pk = order.stripe_checkout_attempts.order_by("-pk").values_list("pk", flat=True).first()
         if (
@@ -3035,7 +3106,7 @@ def _stripe_payment_needs_review(order):
 @require_GET
 def stripe_payment_verify(request, order_id):
     order = _get_owned_order(request, order_id)
-    if order.payment_status in ("paid", "cash_on_delivery"):
+    if order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
         return redirect("store:payment_status", order_id)
     if request.GET.get("canceled") == "1":
         if order.payment_status == "failed":
@@ -3099,7 +3170,7 @@ def stripe_payment_verify(request, order_id):
 def payment_status(request, order_id):
     order = _get_owned_order(request, order_id)
     status = order.payment_status
-    if status == "cash_on_delivery":
+    if status in ("cash_on_delivery", "cash_at_pickup"):
         status = "paid"
     elif status == "failed" and (request.GET.get("review") == "1" or order.order_status != "initiated"):
         status = "processing"
@@ -3139,7 +3210,7 @@ def set_payment_method(request, order_id):
     if payment_method not in allowed:
         return JsonResponse({"success": False, "message": "Невалиден метод на плащане."}, status=400)
 
-    if order.order_status != "initiated" or order.payment_status in ("paid", "cash_on_delivery"):
+    if order.order_status != "initiated" or order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
         return JsonResponse({"success": False, "message": "Поръчката вече е завършена."}, status=409)
 
     order.payment_method = payment_method

@@ -1,4 +1,4 @@
-{% load pricing %}
+{% load pricing store_info %}
 {{ email_heading }}
 
 Здравейте {{ order.address.name }},
@@ -28,7 +28,7 @@
 Доставка: {{ order.shipping|dual_price }}
 Общо: {{ order.total|dual_price }}
 
-Адрес за доставка:
+{% if order.is_pickup %}Адрес за вземане:{% else %}Адрес за доставка:{% endif %}
 - Име: {{ order.address.name }}
 - Телефон: {{ order.address.phone }}
 - Начин на доставка: {{ order.address.get_delivery_method_display }}
@@ -37,6 +37,13 @@
 - Офис: {{ order.address.office_name }}{% if order.address.office_code %} ({{ order.address.office_code }}){% endif %}
 {% else %}
 - Адрес: {{ order.address.address }}
+{% endif %}
+{% if order.is_pickup %}
+- Плащане: {% if order.payment_status == "cash_at_pickup" %}В брой на място{% else %}{{ order.get_payment_method_display }} ({{ order.get_payment_status_display }}){% endif %}
+Работно време
+{% store_hours %}
+{% if order.pickup_instructions %}{{ order.pickup_instructions }}
+{% endif %}
 {% endif %}
 {% if order.address.post_code %}
 - Пощенски код: {{ order.address.post_code }}

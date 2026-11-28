@@ -31,6 +31,7 @@ class Address(models.Model):
         ("pigeon_office", "Pigeon офис"),
         ("pigeon_locker", "Pigeon автомат"),
         ("pigeon", "Pigeon адрес"),
+        ("pickup", "Вземане от място"),
     ]
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
     name = models.CharField(max_length=200, null=True, blank=True, default=None)

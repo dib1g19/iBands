@@ -631,7 +631,7 @@
                                                             <table cellpadding="0" cellspacing="0" width="100%" role="presentation" style="mso-table-lspace:0pt;mso-table-rspace:0pt;border-collapse:collapse;border-spacing:0px">
                                                                 <tr>
                                                                     <td align="left" style="padding:0;Margin:0;padding-top:20px">
-                                                                        <p class="es-m-txt-c" style="Margin:0;mso-line-height-rule:exactly;font-family:arial, 'helvetica neue', helvetica, sans-serif;line-height:21px;letter-spacing:0;color:#000000;font-size:14px">Адрес за доставка</p>
+                                                                        <p class="es-m-txt-c" style="Margin:0;mso-line-height-rule:exactly;font-family:arial, 'helvetica neue', helvetica, sans-serif;line-height:21px;letter-spacing:0;color:#000000;font-size:14px">{% if order.is_pickup %}Адрес за вземане{% else %}Адрес за доставка{% endif %}</p>
                                                                     </td>
                                                                 </tr>
                                                                 <tr>
@@ -670,6 +670,15 @@
                                                                             <p style="Margin:0 0 3px 0;font-family:arial, 'helvetica neue', helvetica, sans-serif;font-size:14px;color:#000000;">
                                                                                 <strong>Адрес:</strong> {{ order.address.address }}
                                                                             </p>
+                                                                        {% endif %}
+                                                                        {% if order.is_pickup %}
+                                                                            <p style="Margin:0 0 3px 0;font-family:arial, 'helvetica neue', helvetica, sans-serif;font-size:14px;color:#000000;">{% include "partials/_store_hours.html" %}</p>
+                                                                            <p style="Margin:0 0 3px 0;font-family:arial, 'helvetica neue', helvetica, sans-serif;font-size:14px;color:#000000;">
+                                                                                <strong>Плащане:</strong> {% if order.payment_status == "cash_at_pickup" %}В брой на място{% else %}{{ order.get_payment_method_display }} ({{ order.get_payment_status_display }}){% endif %}
+                                                                            </p>
+                                                                            {% if order.pickup_instructions %}
+                                                                                <p style="Margin:0 0 3px 0;font-family:arial, 'helvetica neue', helvetica, sans-serif;font-size:14px;color:#000000;">{{ order.pickup_instructions }}</p>
+                                                                            {% endif %}
                                                                         {% endif %}
                                                                         {% if order.address.post_code %}
                                                                             <p style="Margin:0 0 3px 0;font-family:arial, 'helvetica neue', helvetica, sans-serif;font-size:14px;color:#000000;">

@@ -9,8 +9,41 @@ from store.catalog.text import search_text
 from store.models import DeviceModel, Product, ProductItem
 
 ALIASES = (
-    ("каишка", "каишки", "kaishka", "strap", "straps", "band", "bands"),
-    ("силикон", "силиконов", "силиконова", "силиконови", "silicone"),
+    # Product types used in listing titles and categories.
+    ("каишка", "каишки", "kaishka", "kaishki", "strap", "straps", "band", "bands"),
+    ("калъф", "калъфи", "калъфче", "калъфчета", "kalaf", "kaluf", "kalfi", "kalafche", "kalfche", "case", "cases"),
+    ("протектор", "протектори", "protektor", "protektori", "protector", "protectors"),
+    ("екран", "екрани", "ekran", "screen", "screens"),
+    ("фолио", "фолиа", "folio", "film", "films"),
+    ("кабел", "кабели", "kabel", "kabeli", "cable", "cables"),
+    ("зарядно", "зарядни", "zaryadno", "zariadno", "zariadni", "charger", "chargers"),
+    ("безжичен", "безжична", "безжично", "безжични", "wireless"),
+    ("портфейл", "портфейли", "portfeil", "wallet", "wallets"),
+    # Materials and finishes are separate from product types.
+    ("силикон", "силиконов", "силиконова", "силиконово", "силиконови", "silikon", "silikonova", "silikonovi", "silicone"),
+    ("кожа", "кожен", "кожена", "кожено", "кожени", "kozha", "kozhena", "kozheni", "leather"),
+    ("найлон", "найлонов", "найлонова", "найлоново", "найлонови", "naylon", "naylonova", "nylon"),
+    ("текстил", "текстилен", "текстилна", "текстилно", "текстилни", "tekstilni", "textile", "textiles"),
+    ("стомана", "стоманен", "стоманена", "стоманено", "стоманени", "stomana", "steel"),
+    ("неръждаем", "неръждаема", "неръждаемо", "неръждаеми", "nerazhdaema", "stainless"),
+    ("титан", "титанов", "титанова", "титаново", "титанови", "titanov", "titanium"),
+    ("стъкло", "стъклен", "стъклена", "стъклено", "стъклени", "staklo", "staklen", "glass"),
+    # Colour words in the catalog's English product names.
+    ("черен", "черна", "черно", "черни", "cheren", "cherna", "black"),
+    ("бял", "бяла", "бяло", "бели", "byal", "byala", "white"),
+    ("син", "синя", "синьо", "сини", "sinya", "sinyo", "blue"),
+    ("сив", "сива", "сиво", "сиви", "siv", "siva", "gray", "grey"),
+    ("червен", "червена", "червено", "червени", "cherven", "chervena", "red"),
+    ("зелен", "зелена", "зелено", "зелени", "zelen", "zelena", "green"),
+    ("розов", "розова", "розово", "розови", "rozov", "rozova", "pink"),
+    ("жълт", "жълта", "жълто", "жълти", "zhalt", "zhalta", "yellow"),
+    ("оранжев", "оранжева", "оранжево", "оранжеви", "oranzhev", "orange"),
+    ("кафяв", "кафява", "кафяво", "кафяви", "kafyav", "brown"),
+    ("лилав", "лилава", "лилаво", "лилави", "lilav", "purple"),
+    ("бежов", "бежова", "бежово", "бежови", "bezhov", "beige"),
+    ("сребрист", "сребриста", "сребристо", "сребристи", "srebrist", "silver"),
+    ("златист", "златиста", "златисто", "златисти", "zlatist", "gold"),
+    ("прозрачен", "прозрачна", "прозрачно", "прозрачни", "prozrachen", "clear", "transparent"),
     ("apple", "aple"),
 )
 UNITS = r"(?<=[0-9])\s*(?:мм|mm)\b"
@@ -52,11 +85,14 @@ def search_terms(words, *, prefix):
     for index, word in enumerate(words):
         variants = next((group for group in ALIASES if word in group), (word,))
         partial = word.isalpha() and index == len(words) - 1 and len(word) >= (2 if prefix else 4)
-        term = SearchQuery(variants[0], config="simple")
-        for variant in variants[1:]:
-            term |= SearchQuery(variant, config="simple")
-        if partial:
-            term |= SearchQuery(f"{word}:*", config="simple", search_type="raw")
+        if len(variants) > 1:
+            # Keep each group of catalog words in one PostgreSQL expression.
+            alternatives = (*variants, f"{word}:*") if partial else variants
+            term = SearchQuery(" | ".join(alternatives), config="simple", search_type="raw")
+        else:
+            term = SearchQuery(word, config="simple")
+            if partial:
+                term |= SearchQuery(f"{word}:*", config="simple", search_type="raw")
         yield word, variants, partial, term
 
 

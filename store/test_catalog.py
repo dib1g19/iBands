@@ -75,6 +75,41 @@ class CatalogTests(TestCase):
                 self.assertEqual(response.context["cards"], products)
                 self.assertEqual(response["X-Robots-Tag"], "noindex, follow")
 
+    def test_bilingual_product_material_and_colour_aliases_work_in_both_endpoints(self):
+        accessories = Category.objects.create(title="Аксесоари", sku="CAT-ACC", slug="accessories")
+        nylon = Category.objects.create(title="Nylon Loop", sku="CAT-NYLON", slug="nylon", parent=self.bands)
+        steel = Category.objects.create(title="Неръждаема стомана", sku="CAT-STEEL", slug="steel", parent=self.bands)
+        examples = (
+            ("Безжично зарядно MagSafe", accessories, "wireless chargers MagSafe"),
+            ("100W кабел USB C", accessories, "kabel 100W"),
+            ("Стъклен протектор за екран", accessories, "glass screen protectors"),
+            ("Кожен портфейл - Pink", accessories, "розови leather wallets"),
+            ("Storm Grey", nylon, "сива naylonova kaishka"),
+            ("Silver Milanese", steel, "сребриста stainless steel strap"),
+            ("Black Silicone", self.silicone, "cherna silikonovi kaishki"),
+        )
+        for i, (name, category, query) in enumerate(examples):
+            product = Product.objects.create(name=name, category=category, sku=f"ALIAS-{i}")
+            with self.subTest(query=query):
+                result = self.client.get("/shop/", {"q": query})
+                self.assertEqual(result.context["cards"], [product])
+                suggestions = self.client.get("/catalog/suggestions/", {"q": query}).json()["suggestions"]
+                self.assertEqual([item["label"] for item in suggestions], [f"{name} · {category.title}"])
+
+    def test_bilingual_aliases_preserve_model_suffixes_and_exact_sku_priority(self):
+        Product.objects.filter(pk=self.case.pk).update(name="Black Case iPhone 15 Pro", sku="KAISHKI")
+        Product.objects.filter(pk=self.max_case.pk).update(name="Black Case iPhone 15 Pro Max")
+        result = self.client.get("/shop/", {"q": "черен kalaf iPhone 15 Pro"})
+        self.assertEqual(result.context["cards"], [self.case])
+        result = self.client.get("/shop/", {"q": "черен kalaf iPhone 15"})
+        self.assertEqual(result.context["cards"], [])
+        suggestions = self.client.get("/catalog/suggestions/", {"q": "черен kalaf iPhone 15 Pro Max"})
+        self.assertEqual(suggestions.json()["suggestions"][0]["label"], "Black Case iPhone 15 Pro Max · Калъфи")
+        exact = self.client.get("/shop/", {"q": "kaishki"})
+        self.assertEqual(exact.context["cards"], [self.case, self.band])
+        suggestions = self.client.get("/catalog/suggestions/", {"q": "kaishki"})
+        self.assertEqual(suggestions.json()["suggestions"][0]["label"], "Black Case iPhone 15 Pro · Калъфи")
+
     def test_cards_and_price_share_positive_sale_rule(self):
         response = self.client.get("/shop/?sort=price-asc")
         self.assertEqual([p.catalog_price for p in response.context["cards"]], [10, 20, 25])
@@ -370,6 +405,8 @@ class CatalogTests(TestCase):
             ("Apple Watch Series 9 45 мм", [self.band]),
             ("Apple Watch Series 10 45 mm", []),
             ("Apple Watch Series 1 46mm", []),
+            ("silikonova kaishka Apple Watch Series 10 46mm", [self.band]),
+            ("silikonova kaishka Apple Watch Series 10 45mm", []),
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.client.get("/shop/", {"q": text}).context["cards"], expected)

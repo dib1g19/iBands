@@ -45,7 +45,6 @@ urlpatterns = [
     path("pigeon/offices/", views.pigeon_find_offices, name="pigeon_find_offices"),
     path("pigeon/quote/<order_id>/", views.courier_quote,
          {"carrier": "pigeon", "office_methods": ("pigeon_office", "pigeon_locker")}, name="pigeon_quote"),
-    path("filter-products/", views.filter_products, name="filter_products"),
     path("add-to-cart/", views.add_to_cart, name="add_to_cart"),
     path("delete-cart-item/", views.delete_cart_item, name="delete_cart_item"),
     path("stripe-payment/<order_id>/", views.stripe_payment, name="stripe_payment"),

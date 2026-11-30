@@ -76,34 +76,21 @@ $(function () {
         }
     });
 
-    $(document).on('click', '.shop-chevron-toggle, .header-chevron-toggle', function (e) {
-        var $clicked = $(this);
-        var $button, $chevron, targetId, $submenu;
-
-        // Shop sidebar chevron - works on all screen sizes
-        if ($clicked.hasClass('shop-chevron-toggle')) {
-            e.preventDefault();
-            $button = $clicked;
-            $chevron = $button.find('.submenu-indicator-chevron');
-            targetId = $button.attr('data-bs-target') || $button.attr('data-target');
-            $submenu = $(targetId);
-        } else {
-            // Header chevron link - only intercept on mobile; on desktop allow normal navigation
-            if (window.innerWidth > 992) {
-                return; // desktop: use hover and native links
-            }
-            e.preventDefault();
-            $button = $clicked;
-            $chevron = $clicked.find('.submenu-indicator');
-            $submenu = $clicked.parent().children('.nav-dropdown');
+    $(document).on('click', '.header-chevron-toggle', function (e) {
+        if (window.innerWidth > 992) {
+            return; // desktop: use hover and native links
         }
+        e.preventDefault();
+        var $button = $(this);
+        var $chevron = $button.find('.submenu-indicator');
+        var $submenu = $button.parent().children('.nav-dropdown');
 
         if ($submenu && $submenu.length) {
             var isOpen = $submenu.is(':visible');
 
             if (isOpen) {
                 // Closing: also collapse descendants and clear indicators
-                $submenu.find('.subcategories, .nav-dropdown').slideUp(300);
+                $submenu.find('.nav-dropdown').slideUp(300);
                 $submenu.find('.submenu-indicator-chevron, .submenu-indicator').closest('button, a').removeClass('submenu-indicator-up');
             }
 
@@ -113,7 +100,7 @@ $(function () {
 
             // Close visible siblings at this level and reset their indicators
             var $parentLi = $button.closest('li');
-            $parentLi.siblings().children('.subcategories:visible, .nav-dropdown:visible').slideUp(300);
+            $parentLi.siblings().children('.nav-dropdown:visible').slideUp(300);
             $parentLi.siblings().find('.submenu-indicator-chevron, .submenu-indicator').closest('button, a').removeClass('submenu-indicator-up');
         }
     });

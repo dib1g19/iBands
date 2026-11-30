@@ -330,7 +330,7 @@ class CatalogTests(TestCase):
         with self.assertRaisesMessage(ValidationError, "A category with this URL"):
             root_loser.full_clean()
 
-    def test_staff_preview_contains_legacy_published_products_and_linked_children(self):
+    def test_staff_preview_includes_published_products_and_linked_children(self):
         CategoryLink.objects.create(parent=self.bands, child=self.cases)
         Category.objects.filter(pk=self.bands.pk).update(status="disabled")
         linked_child = self.cases.get_absolute_url()

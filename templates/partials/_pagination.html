@@ -1,6 +1,6 @@
 {% if products.has_other_pages %}
     <nav aria-label="Page navigation">
-        <ul class="pagination justify-content-center{% if is_shop %} shop-pagination{% endif %}">
+        <ul class="pagination justify-content-center">
             {% if products.has_previous %}
                 <li class="page-item">
                     <a class="page-link" href="?{{ querystring }}{% if querystring %}&{% endif %}page={{ products.previous_page_number }}" aria-label="Previous"><span aria-hidden="true">&laquo;</span></a>

@@ -1,6 +1,6 @@
 {% load i18n %}
 <div id="catalog-region" data-catalog-url="{{ catalog_url }}"
-    {% if catalog_enhanced %}data-suggest-url="{% url 'store:catalog_suggestions' %}" data-scope="{{ scope_key }}" data-suggest-params="{{ suggestion_params }}"{% endif %}>
+    data-suggest-url="{% url 'store:catalog_suggestions' %}" data-scope="{{ scope_key }}" data-suggest-params="{{ suggestion_params }}">
     <form method="get" action="{{ catalog_path }}" class="catalog-layout" id="catalog-form" {% include 'store/catalog/_enhance.html' %}>
         {% if state.sort %}<input type="hidden" name="sort" value="{{ state.sort }}">{% endif %}
         <div class="catalog-search">

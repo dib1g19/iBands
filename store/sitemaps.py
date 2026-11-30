@@ -41,7 +41,7 @@ class CategorySitemap(CatalogSitemap):
             or any(child in taxonomy.paths for child in taxonomy.children.get(pk, ()))
         ]
         approved = set(settings.CATALOG_INDEXABLE_ALL_PATHS)
-        if approved and "category_all_sub" in settings.CATALOG_ROUTES:
+        if approved:
             counts = category_counts(products, taxonomy)
             direct.extend(
                 ("category_all_sub", path) for pk, path in taxonomy.paths.items()

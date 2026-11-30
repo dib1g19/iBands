@@ -18,8 +18,7 @@ from store.sitemaps import ProductSitemap
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 
-@override_settings(CACHES=LOCAL_CACHE, CATALOG_ENHANCED=True,
-                   CATALOG_ROUTES=["shop", "sale", "category", "category_all_sub"])
+@override_settings(CACHES=LOCAL_CACHE)
 class CatalogTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -210,8 +209,7 @@ class CatalogTests(TestCase):
         ) as track:
             self.client.get("/shop/", headers={"HX-Request": "true"})
             self.client.get("/catalog/suggestions/", {"q": "Ap"})
-            with override_settings(CATALOG_ENHANCED=False):
-                self.client.get("/shop/", headers={"HX-Request": "true"})
+            self.client.get("/sale/", headers={"HX-Request": "true"})
             increment.assert_not_called()
             track.assert_not_called()
             self.client.get("/shop/")
@@ -253,14 +251,6 @@ class CatalogTests(TestCase):
         self.assertEqual(self.client.get("/shop/", {"q": "Midnight"}).context["cards"], [])
         self.assertEqual(self.client.get("/catalog/suggestions/", {"q": "Oce"}).json()["suggestions"][0]["label"],
                          "Ocean · Silicone")
-
-    @override_settings(CATALOG_ENHANCED=False)
-    def test_disabling_enhancement_redirects_to_the_requested_ssr_state(self):
-        self.assertEqual(self.client.get("/shop/?q=Midnight&page=1", headers={"HX-Request": "true"})["HX-Redirect"], "/shop/?q=Midnight")
-        response = self.client.get("/shop/", {"q": "Midnight"})
-        self.assertEqual(response.context["cards"], [self.band])
-        self.assertNotContains(response, "htmx-4.0.2")
-        self.assertEqual(self.client.get("/catalog/suggestions/?q=mid").status_code, 404)
 
     def test_tokenless_search_and_exact_item_codes(self):
         self.band.sku = "for"
@@ -316,6 +306,9 @@ class CatalogTests(TestCase):
         index = self.client.get("/sitemap.xml")
         self.assertContains(index, "<sitemapindex")
         self.assertContains(index, "/sitemap-categories.xml")
+        with override_settings(CATALOG_INDEXABLE_ALL_PATHS=[]):
+            self.assertNotContains(self.client.get("/sitemap-categories.xml"), "/categories/bands/all/")
+            self.assertEqual(self.client.get("/categories/bands/all/")["X-Robots-Tag"], "noindex, follow")
         with override_settings(CATALOG_INDEXABLE_ALL_PATHS=["bands", "empty"]):
             entries = self.client.get("/sitemap-categories.xml")
             self.assertContains(entries, "/categories/bands/all/")
@@ -352,12 +345,31 @@ class CatalogTests(TestCase):
         self.assertIn(self.band, self.client.get(f"{url}all/").context["cards"])
         self.assertNotIn(self.band, self.client.get("/shop/").context["cards"])
 
-    @override_settings(CATALOG_ROUTES=["shop"])
-    def test_sale_and_category_stay_on_legacy_until_enrolled(self):
-        self.assertContains(self.client.get("/shop/"), 'id="catalog-region"')
-        self.assertNotContains(self.client.get("/sale/"), 'id="catalog-region"')
-        self.assertNotContains(self.client.get(self.cases.get_absolute_url()), 'id="catalog-region"')
-        self.assertEqual(self.client.get("/catalog/suggestions/?scope=sale&q=mi").status_code, 404)
+    def test_all_listings_render_and_enhance_their_scoped_results_by_default(self):
+        self.band.additional_categories.add(self.bands)
+        watch = DeviceModel.objects.create(name="Watch 6")
+        small = Size.objects.create(name="S/M")
+        ProductItem.objects.create(product=self.band, size=small, quantity=1).device_models.add(watch)
+        for path, scope in (
+            ("/shop/", "shop"),
+            ("/sale/", "sale"),
+            ("/categories/bands/", f"category:{self.bands.pk}"),
+            ("/categories/bands/all/", f"category_all_sub:{self.bands.pk}"),
+        ):
+            with self.subTest(path=path):
+                full = self.client.get(path)
+                self.assertContains(full, "htmx-4.0.2.min.js")
+                self.assertContains(full, f'data-scope="{scope}"')
+                self.assertContains(full, 'hx-boost="true"')
+                self.assertNotContains(full, 'name="device"')
+                self.assertNotContains(full, 'name="size"')
+                fragment = self.client.get(path, {"q": "Midnight"}, headers={"HX-Request": "true"})
+                self.assertContains(fragment, 'id="catalog-region"')
+                self.assertNotContains(fragment, "<!DOCTYPE html>")
+                self.assertEqual(fragment.context["cards"], [self.band])
+                suggestions = self.client.get("/catalog/suggestions/", {"scope": scope, "q": "midn"})
+                self.assertEqual(suggestions.status_code, 200)
+                self.assertEqual(suggestions.json()["suggestions"][0]["label"], "Midnight · Silicone")
 
     def test_sale_price_weekly_priority_and_sort_use_the_purchase_price(self):
         Product.objects.filter(pk=self.band.pk).update(price=Decimal("20.01"), sale_price=-1)

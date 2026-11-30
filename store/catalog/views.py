@@ -142,22 +142,8 @@ def facet_context(products, state, taxonomy, scope, category, path):
 def listing(request, kind="shop", category_path=None):
     started = perf_counter()
     path = reverse(f"store:{kind}", args=[category_path] if category_path else None)
-    enabled = kind in settings.CATALOG_ROUTES
-    enhanced = enabled and settings.CATALOG_ENHANCED
-    history = request.headers.get("HX-History-Restore-Request") == "true"
-    if not enhanced and not history and request.headers.get("HX-Request") == "true":
-        try:
-            destination = CatalogState.parse(request.GET).url(path)
-        except Http404:
-            destination = path
-        return catalog_response(HttpResponse(headers={"HX-Redirect": destination}))
-    if not enabled:
-        from store import views
-
-        legacy = getattr(views, f"legacy_{kind}")
-        return legacy(request, category_path) if category_path else legacy(request)
     taxonomy = Taxonomy()
-    fragment = enhanced and is_fragment(request)
+    fragment = is_fragment(request)
     category = None
     preview = False
     try:
@@ -223,7 +209,6 @@ def listing(request, kind="shop", category_path=None):
         "catalog_share_url": settings.SITE_URL.rstrip("/") + url,
         "clear_filters_url": CatalogState(q=state.q, sort=state.sort).url(path),
         "clear_search_url": state.url(path, q="", page=1),
-        "catalog_enhanced": enhanced,
         "scope_key": scope_key,
         "suggestion_params": state.url("", q="", sort="", page=1),
         "user_wishlist_products": get_user_wishlist_products(request, [p.pk for p in cards]),
@@ -307,13 +292,11 @@ def suggestions(request):
                     status, len(response), (perf_counter() - started) * 1000)
         return catalog_response(JsonResponse({"suggestions": response}, status=status))
 
-    if not settings.CATALOG_ENHANCED:
-        return finish(404)
     try:
         state = CatalogState.parse(request.GET)
         scope_key = request.GET.get("scope", "shop")
         kind, separator, category_id = scope_key.partition(":")
-        if kind not in LISTINGS or kind not in settings.CATALOG_ROUTES or bool(separator) != kind.startswith("category"):
+        if kind not in LISTINGS or bool(separator) != kind.startswith("category"):
             raise Http404
         if len(state.q) < 2:
             return finish()

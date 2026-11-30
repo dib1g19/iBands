@@ -12,7 +12,7 @@ from store.models import Category, Color, ColorGroup, DeviceModel, Product, Prod
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
 
-@override_settings(CACHES=LOCAL_CACHE, CATALOG_ENHANCED=True)
+@override_settings(CACHES=LOCAL_CACHE)
 class CatalogBrowserChecks(StaticLiveServerTestCase):
     def setUp(self):
         category = Category.objects.create(title="Каишки", slug="bands", sku="BANDS")
@@ -236,51 +236,42 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     context.close()
                     browser.close()
 
-    def test_enhancement_rollback_opens_new_requested_url(self):
-        with sync_playwright() as playwright:
-            for name in self.browsers():
-                with self.subTest(browser=name):
-                    browser = getattr(playwright, name).launch()
-                    context = self.open_context(browser)
-                    page = context.new_page()
-                    page.goto(self.live_server_url + "/shop/?q=Midnight&sort=newest")
-                    with override_settings(CATALOG_ENHANCED=False):
-                        field = page.locator("#catalog-query")
-                        field.fill("Sunset")
-                        field.press("Enter")
-                        expect(page).to_have_url(re.compile(r"q=Sunset&sort=newest$"))
-                        expect(page.locator("#catalog-results-heading")).to_have_text("1 продукт")
-                        expect(field).not_to_have_attribute("role", "combobox")
-                    context.close()
-                    browser.close()
-
     def test_no_javascript_catalog_journey(self):
+        blue_group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
+        blue = Color.objects.create(group=blue_group, name_bg="Син", name_en="Blue", hex_code="#001177")
+        bands = Product.objects.filter(sku__startswith="MID-")
+        bands.update(on_sale=True)
+        blue.products.add(*bands)
         with sync_playwright() as playwright:
             for name in self.browsers():
                 with self.subTest(browser=name):
                     browser = getattr(playwright, name).launch()
                     context = self.open_context(browser, java_script_enabled=False)
                     page = context.new_page()
-                    page.goto(self.live_server_url + "/shop/")
-                    page.locator("#catalog-query").fill("Midnight")
-                    page.locator('[data-catalog-action="search"]').click()
-                    expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
-                    filters = page.locator("#catalog-filters")
-                    filters.locator(":scope > summary").click()
-                    filters.get_by_role("checkbox", name=re.compile("Каишки")).check()
-                    filters.locator('[data-catalog-action="apply"]').click()
-                    expect(page).to_have_url(re.compile(r"q=Midnight&category=\d+$"))
-                    page.locator(".catalog-sort > summary").click()
-                    page.locator('[data-catalog-action="sort"]').nth(1).click()
-                    expect(page).to_have_url(re.compile(r"category=\d+&sort=newest$"))
-                    page.locator(".catalog-pagination a").last.click()
-                    expect(page.locator('.catalog-pagination [aria-current="page"]')).to_have_text("2")
-                    expect(page).to_have_url(re.compile(r"sort=newest&page=2$"))
-                    page.locator(".catalog-grid h5 a").first.click()
-                    expect(page).to_have_url(re.compile("/products/bands/midnight-"))
-                    page.go_back()
-                    expect(page.locator('.catalog-pagination [aria-current="page"]')).to_have_text("2")
-                    expect(page.locator("#catalog-query")).to_have_value("Midnight")
+                    for path in ("/shop/", "/sale/", "/categories/bands/", "/categories/bands/all/"):
+                        with self.subTest(path=path):
+                            page.goto(self.live_server_url + path)
+                            page.locator("#catalog-query").fill("Midnight")
+                            page.locator('[data-catalog-action="search"]').click()
+                            expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
+                            filters = page.locator("#catalog-filters")
+                            filters.locator(":scope > summary").click()
+                            filters.locator(".catalog-color > summary").click()
+                            filters.locator('input[name="color"]').check()
+                            filters.locator('[data-catalog-action="apply"]').click()
+                            state = f"{path}?q=Midnight&color={blue_group.pk}"
+                            expect(page).to_have_url(self.live_server_url + state)
+                            page.locator(".catalog-sort > summary").click()
+                            page.locator('[data-catalog-action="sort"]').nth(1).click()
+                            expect(page).to_have_url(self.live_server_url + state + "&sort=newest")
+                            page.locator(".catalog-pagination a").last.click()
+                            expect(page.locator('.catalog-pagination [aria-current="page"]')).to_have_text("2")
+                            expect(page).to_have_url(self.live_server_url + state + "&sort=newest&page=2")
+                            page.locator(".catalog-grid h5 a").first.click()
+                            expect(page).to_have_url(re.compile("/products/bands/midnight-"))
+                            page.go_back()
+                            expect(page.locator('.catalog-pagination [aria-current="page"]')).to_have_text("2")
+                            expect(page.locator("#catalog-query")).to_have_value("Midnight")
                     context.close()
                     browser.close()
 

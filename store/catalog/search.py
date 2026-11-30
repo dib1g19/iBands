@@ -2,10 +2,11 @@ import re
 from unicodedata import normalize
 
 from django.contrib.postgres.search import SearchQuery, SearchVector
-from django.db.models import Case, Exists, F, Func, OuterRef, Q, Subquery, TextField, Value, When
+from django.db.models import BigIntegerField, Case, Exists, F, Func, Min, OuterRef, Q, TextField, Value, When
 
+from store.catalog.queries import ITEM_DEVICES, matching_items
 from store.catalog.text import search_text
-from store.models import Product, ProductItem
+from store.models import DeviceModel, Product, ProductItem
 
 ALIASES = (
     ("каишка", "каишки", "kaishka", "strap", "straps", "band", "bands"),
@@ -47,10 +48,21 @@ def device_tokens(field, *, keep_series=False):
     return SearchVector(words, config="simple")
 
 
-def search_products(products, query, taxonomy, *, prefix=False, rank=False, suggest_devices=False):
+def search_terms(words, *, prefix):
+    for index, word in enumerate(words):
+        variants = next((group for group in ALIASES if word in group), (word,))
+        partial = word.isalpha() and index == len(words) - 1 and len(word) >= (2 if prefix else 4)
+        term = SearchQuery(variants[0], config="simple")
+        for variant in variants[1:]:
+            term |= SearchQuery(variant, config="simple")
+        if partial:
+            term |= SearchQuery(f"{word}:*", config="simple", search_type="raw")
+        yield word, variants, partial, term
+
+
+def search_products(products, query, taxonomy, *, prefix=False, rank=False):
     words = tokens(query)
     sku = sku_lookup(query)
-    products = products.annotate(suggested_device=Value(None, output_field=TextField()))
     if not words:
         return products.filter(sku).annotate(search_rank=Value(0))
     products = products.alias(
@@ -66,21 +78,12 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False, sugg
     }
     matches = Q()
     strong = Q()
-    device_terms = None
-    for index, word in enumerate(words):
-        variants = next((group for group in ALIASES if word in group), (word,))
-        partial = word.isalpha() and index == len(words) - 1 and len(word) >= (2 if prefix else 4)
-        term = SearchQuery(variants[0], config="simple")
-        for variant in variants[1:]:
-            term |= SearchQuery(variant, config="simple")
-        if partial:
-            term |= SearchQuery(f"{word}:*", config="simple", search_type="raw")
+    for word, variants, partial, term in search_terms(words, prefix=prefix):
         category_ids = [
             pk for pk, names in category_words.items()
             if names.intersection(variants) or (partial and any(name.startswith(word) for name in names))
         ]
         direct = Q(search_title=term) | Q(category_id__in=category_ids)
-        device_terms = term if device_terms is None else device_terms & term
         if not prefix:
             direct |= Q(Exists(ProductItem.objects.filter(
                 product_id=OuterRef("pk"),
@@ -119,15 +122,6 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False, sugg
             search_description=SearchQuery(phrase, config="simple", search_type="phrase"),
         )
         matches &= Q(search_name__regex=pattern) | description | Q(category_id__in=category_ids) | Q(Exists(device))
-    if suggest_devices:
-        devices = ProductItem.device_models.through.objects.filter(
-            productitem__product_id=OuterRef("pk"),
-        ).alias(
-            device_tokens=device_tokens("devicemodel__name"),
-            device_label_tokens=device_tokens("devicemodel__name", keep_series=True),
-        ).filter(Q(device_tokens=device_terms) | Q(device_label_tokens=device_terms)).order_by("devicemodel__sort_order", "devicemodel__name")
-        products = products.annotate(suggested_device=Subquery(devices.values("devicemodel__name")[:1]))
-        matches |= Q(suggested_device__isnull=False)
     products = products.filter(sku | matches)
     if rank:
         products = products.annotate(search_rank=Case(
@@ -138,3 +132,30 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False, sugg
             default=4,
         ))
     return products
+
+
+def suggestion_candidates(products, state, taxonomy):
+    # Group repeated product labels before limiting candidates. Query device names
+    # independently so a model shared by many SKUs cannot crowd out other models.
+    results = search_products(products, state.q, taxonomy, prefix=True, rank=True).values_list(
+        "name", "category_id",
+    ).annotate(rank=Min("search_rank"), first_sku=Min("sku")).order_by()
+    device_query = None
+    for _, _, _, term in search_terms(tokens(state.q), prefix=True):
+        device_query = term if device_query is None else device_query & term
+    if device_query is not None:
+        items = matching_items(state).filter(product_id__in=products.values("pk"))
+        devices = DeviceModel.objects.alias(
+            device_text=device_tokens("name"),
+            device_label=device_tokens("name", keep_series=True),
+        ).filter(
+            Q(device_text=device_query) | Q(device_label=device_query),
+            Exists(ITEM_DEVICES.objects.filter(devicemodel_id=OuterRef("pk"), productitem__in=items)),
+        )
+        if state.device:
+            devices = devices.filter(pk__in=state.device)
+        results = results.union(devices.annotate(
+            category_id=Value(None, output_field=BigIntegerField()),
+            rank=Value(3), first_sku=Value(""),
+        ).values_list("name", "category_id", "rank", "first_sku").order_by(), all=True)
+    return results.order_by("rank", "first_sku", "name", "category_id")[:40]

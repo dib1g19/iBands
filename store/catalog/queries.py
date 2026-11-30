@@ -1,7 +1,6 @@
 from collections import defaultdict
 from dataclasses import replace
 
-from django.conf import settings
 from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
 from django.urls import reverse
 
@@ -9,6 +8,7 @@ from store.models import ColorGroup, DeviceModel, Gallery, Product, ProductItem,
 
 PLACEMENTS = Product.additional_categories.through
 COLORS = Product.colors.through
+ITEM_DEVICES = ProductItem.device_models.through
 
 
 def public_products(taxonomy):
@@ -31,25 +31,20 @@ def scope_products(products, category_ids):
     )
 
 
-def compatibility_enabled(state, taxonomy, scope):
-    selected = taxonomy.descendants(*state.category) if state.category else scope
-    approved = taxonomy.descendants(*settings.CATALOG_COMPATIBILITY_ROOTS)
-    return bool(selected and selected <= approved)
-
-
 def matching_items(state):
-    items = ProductItem.objects.filter(product_id=OuterRef("product_id"))
-    matches = ProductItem.objects.alias(
-        requires_size=Exists(items.filter(size_id__isnull=False)),
-        requires_model=Exists(items.filter(device_models__isnull=False)),
-    ).filter(
-        Q(requires_size=False) | Q(size_id__isnull=False),
-        Q(requires_model=False) | Q(device_models__isnull=False),
-    )
+    matches = ProductItem.objects.all()
+    item_devices = ITEM_DEVICES.objects.filter(productitem_id=OuterRef("pk"))
+    # Match the product page's rule for a product that requires a size or model.
     if state.size:
         matches = matches.filter(size_id__in=state.size)
+    else:
+        sized_items = ProductItem.objects.filter(product_id=OuterRef("product_id"), size_id__isnull=False)
+        matches = matches.filter(Q(size_id__isnull=False) | ~Exists(sized_items))
     if state.device:
-        matches = matches.filter(device_models__in=state.device)
+        matches = matches.filter(Exists(item_devices.filter(devicemodel_id__in=state.device)))
+    else:
+        product_devices = ITEM_DEVICES.objects.filter(productitem__product_id=OuterRef("product_id"))
+        matches = matches.filter(Exists(item_devices) | ~Exists(product_devices))
     return matches.order_by()
 
 
@@ -90,11 +85,11 @@ def color_options(products):
 
 def compatibility_options(products, state, taxonomy):
     options = {}
+    candidates = filtered_products(products, replace(state, device=(), size=()), taxonomy)
     for key, model, relation in (
         ("device", DeviceModel, "product_items"), ("size", Size, "items"),
     ):
         other = replace(state, **{key: ()})
-        candidates = filtered_products(products, other, taxonomy)
         matches = matching_items(other).filter(product_id__in=candidates.values("pk"))
         options[key] = list(model.objects.annotate(count=Count(
             f"{relation}__product_id", filter=Q(**{f"{relation}__in": matches}), distinct=True,

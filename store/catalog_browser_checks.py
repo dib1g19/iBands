@@ -71,6 +71,65 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     context.close()
                     browser.close()
 
+    def test_autocomplete_limits_scroll_and_submit_the_typed_query(self):
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    for width, height, limit in ((1280, 1000, 10), (390, 465, 7)):
+                        with self.subTest(width=width):
+                            context = self.open_context(browser, viewport={"width": width, "height": height})
+                            page = context.new_page()
+                            page.goto(self.live_server_url + "/shop/")
+                            page.add_style_tag(content=".header { position: static } #main-wrapper { padding-top: 0 }")
+                            field = page.locator("#catalog-query")
+                            listbox = page.get_by_role("listbox")
+                            footer = page.get_by_role("button", name="Виж всички резултати")
+                            field.fill("Midnight")
+                            expect(listbox.get_by_role("option")).to_have_count(limit)
+                            expect(footer).to_be_in_viewport()
+                            self.assertEqual(listbox.evaluate("(list) => list.scrollHeight > list.clientHeight"), width < 992)
+                            field.press("ArrowUp")
+                            expect(field).to_have_attribute("aria-activedescendant", f"catalog-option-{limit - 1}")
+                            expect(listbox.get_by_role("option").last).to_have_attribute("aria-selected", "true")
+                            expect(field).to_have_value("Midnight")
+                            if width < 992:
+                                self.assertGreater(listbox.evaluate("(list) => list.scrollTop"), 0)
+                                footer.click()
+                            else:
+                                field.press("ArrowDown")
+                                expect(footer).to_be_focused()
+                                footer.press("Enter")
+                            expect(page).to_have_url(self.live_server_url + "/shop/?q=Midnight")
+                            expect(field).to_be_focused()
+                            expect(field).to_have_attribute("aria-expanded", "false")
+                            expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
+                            context.close()
+                    browser.close()
+
+    def test_autocomplete_discards_pending_suggestions_when_query_changes(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser)
+            page = context.new_page()
+            page.goto(self.live_server_url + "/shop/")
+            held = []
+            page.route(re.compile(r"/catalog/suggestions/.*q=Midnight$"), lambda route: held.append(route))
+            field = page.locator("#catalog-query")
+            with page.expect_request(re.compile(r"/catalog/suggestions/.*q=Midnight$")):
+                field.fill("Midnight")
+            field.fill("Sunset")
+            options = page.get_by_role("listbox").get_by_role("option")
+            expect(options).to_have_text(["Sunset · Калъфи"])
+            self.assertEqual(len(held), 1)
+            held[0].fulfill(json={"suggestions": [{"label": "Stale", "query": "Stale"}]})
+            expect(options).to_have_text(["Sunset · Калъфи"])
+            field.press("Escape")
+            expect(page.get_by_role("listbox")).to_be_hidden()
+            expect(field).to_have_value("Sunset")
+            context.close()
+            browser.close()
+
     def test_mobile_apply_errors_and_no_javascript(self):
         blue_group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
         blue = Color.objects.create(group=blue_group, name_bg="Син", name_en="Blue", hex_code="#001177")
@@ -242,6 +301,10 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         bands = Product.objects.filter(sku__startswith="MID-")
         bands.update(on_sale=True)
         blue.products.add(*bands)
+        watch = DeviceModel.objects.create(name="Watch 6")
+        small = Size.objects.create(name="S/M")
+        for item in ProductItem.objects.bulk_create([ProductItem(product=band, size=small) for band in bands]):
+            item.device_models.add(watch)
         with sync_playwright() as playwright:
             for name in self.browsers():
                 with self.subTest(browser=name):
@@ -258,8 +321,12 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                             filters.locator(":scope > summary").click()
                             filters.locator(".catalog-color > summary").click()
                             filters.locator('input[name="color"]').check()
+                            filters.locator(".catalog-device > summary").click()
+                            filters.locator('input[name="device"]').check()
+                            filters.locator(".catalog-size > summary").click()
+                            filters.locator('input[name="size"]').check()
                             filters.locator('[data-catalog-action="apply"]').click()
-                            state = f"{path}?q=Midnight&color={blue_group.pk}"
+                            state = f"{path}?q=Midnight&color={blue_group.pk}&device={watch.pk}&size={small.pk}"
                             expect(page).to_have_url(self.live_server_url + state)
                             page.locator(".catalog-sort > summary").click()
                             page.locator('[data-catalog-action="sort"]').nth(1).click()

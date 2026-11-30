@@ -9,7 +9,10 @@
                 <div class="catalog-search-input">
                     <input type="search" name="q" id="catalog-query" class="form-control"
                            maxlength="100" value="{{ state.q }}" autocomplete="off">
-                    <ul id="catalog-suggestions" class="catalog-suggestions" hidden></ul>
+                    <div id="catalog-suggestion-popup" class="catalog-suggestion-popup" hidden>
+                        <ul id="catalog-suggestions" class="catalog-suggestions" tabindex="-1"></ul>
+                        <button type="button" class="catalog-all-results">{% translate "Виж всички резултати" %}</button>
+                    </div>
                 </div>
                 <button class="btn btn-dark" type="submit" data-catalog-action="search">{% translate "Търси" %}</button>
             </div>
@@ -19,8 +22,8 @@
             <div class="catalog-filters-body">
                 <div class="catalog-filter-options">
                     {% for group in groups %}
-                        {% if group.key == "color" %}
-                            <details class="catalog-color">
+                        {% if group.key != "category" %}
+                            <details class="catalog-facet catalog-{{ group.key }}">
                                 <summary>{{ group.label }} <span class="catalog-chevron" aria-hidden="true"></span></summary>
                                 {% include 'store/catalog/_options.html' with options=group.options key=group.key only %}
                             </details>

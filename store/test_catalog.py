@@ -80,46 +80,69 @@ class CatalogTests(TestCase):
         self.assertEqual([p.catalog_price for p in response.context["cards"]], [10, 20, 25])
         self.assertEqual([p.catalog_sale for p in response.context["cards"]], [True, False, False])
 
-    def test_approved_compatibility_matches_the_same_sku_and_ignores_public_stock_parameter(self):
+    def test_compatibility_counts_distinct_products_and_requires_one_matching_variant(self):
         small = Size.objects.create(name="S/M")
         large = Size.objects.create(name="M/L")
+        incomplete = Size.objects.create(name="XL")
         watch = DeviceModel.objects.create(name="Watch 6")
         other = DeviceModel.objects.create(name="Watch 7")
+        phone = DeviceModel.objects.create(name="iPhone 15 Pro")
         ProductItem.objects.create(product=self.band, size=small, quantity=0).device_models.add(watch)
         ProductItem.objects.create(product=self.band, size=small, quantity=4).device_models.add(other)
-        ProductItem.objects.create(product=self.band, size=large, quantity=2).device_models.add(watch)
-        params = {"category": self.bands.pk, "size": small.pk, "device": watch.pk}
-        self.assertEqual(self.client.get("/shop/", params)["Location"], f"/shop/?category={self.bands.pk}")
-        with override_settings(CATALOG_COMPATIBILITY_ROOTS=[self.bands.pk]):
-            response = self.client.get("/shop/", params)
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.context["cards"], [self.band])
-            self.assertNotContains(response, 'name="in_stock"')
-            self.assertNotContains(response, "Изчерпан")
-            obsolete = self.client.get("/shop/", {**params, "in_stock": 1})
-            self.assertEqual(obsolete.context["cards"], [self.band])
-            self.assertNotIn("in_stock", obsolete.context["catalog_url"])
+        for _ in range(2):
+            ProductItem.objects.create(product=self.band, size=large, quantity=2).device_models.add(watch)
+        ProductItem.objects.create(product=self.band, size=incomplete)
+        ProductItem.objects.create(product=self.case).device_models.add(phone)
 
-    def test_removing_a_category_clears_now_unavailable_dependent_filters(self):
+        def counts(response, key):
+            return {
+                option["name"]: option["count"]
+                for group in response.context["groups"] if group["key"] == key
+                for option in group["options"]
+            }
+
+        path = self.silicone.get_absolute_url()
+        scoped = self.client.get(path)
+        self.assertEqual(counts(scoped, "device"), {watch.name: 1, other.name: 1})
+        self.assertEqual(counts(scoped, "size"), {small.name: 1, large.name: 1})
+        shop = self.client.get("/shop/")
+        self.assertEqual(counts(shop, "device"), {watch.name: 1, other.name: 1, phone.name: 1})
+        self.assertEqual(counts(self.client.get("/shop/", {"q": "Midnight"}), "device"), counts(scoped, "device"))
+        self.assertEqual(counts(self.client.get("/shop/", {"size": large.pk}), "device"), {watch.name: 1})
+        self.assertEqual(counts(self.client.get("/shop/", {"device": other.pk}), "size"), {small.name: 1})
+        self.assertEqual(
+            self.client.get("/shop/", {"device": [watch.pk, other.pk], "size": large.pk}).context["cards"],
+            [self.band],
+        )
+        incompatible = self.client.get("/shop/", {"device": other.pk, "size": large.pk})
+        self.assertEqual(incompatible.context["cards"], [])
+        self.assertEqual(counts(incompatible, "device"), {other.name: 0, watch.name: 1})
+
+        params = {"size": small.pk, "device": watch.pk, "in_stock": 1}
+        response = self.client.get("/shop/", params)
+        self.assertEqual(response.context["cards"], [self.band])
+        self.assertEqual(response["X-Robots-Tag"], "noindex, follow")
+        self.assertNotContains(response, 'name="in_stock"')
+        self.assertNotContains(response, "Изчерпан")
+        self.assertNotIn("in_stock", response.context["catalog_url"])
+
+    def test_clearing_category_preserves_device_selection(self):
         watch = DeviceModel.objects.create(name="Watch 6")
         ProductItem.objects.create(product=self.band).device_models.add(watch)
         url = "/shop/"
         params = {"category": self.bands.pk, "device": watch.pk}
-        with override_settings(CATALOG_COMPATIBILITY_ROOTS=[self.bands.pk]):
-            response = self.client.get(url, params)
-            self.assertEqual(response.context["chips"][0]["url"], url)
-            self.assertEqual(self.client.get(url, {"device": watch.pk})["Location"], url)
-        disabled = self.client.get(url, params)
-        self.assertEqual(disabled["Location"], f"/shop/?category={self.bands.pk}")
+        response = self.client.get(url, params)
+        self.assertEqual(response.context["chips"][0]["url"], f"{url}?device={watch.pk}")
+        self.assertEqual(self.client.get(url, {"device": watch.pk}).context["cards"], [self.band])
 
     def test_fragments_history_indexing_and_suggestions_query_budgets(self):
         with CaptureQueriesContext(connection) as full_queries:
             full = self.client.get("/shop/?page=01&utm_source=test")
-        self.assertLessEqual(len(full_queries), 10)
+        self.assertLessEqual(len(full_queries), 12)
         self.assertContains(full, '<link rel="canonical" href="https://ibands.online/shop/">')
         with CaptureQueriesContext(connection) as fragment_queries:
             fragment = self.client.get("/shop/?q=midnight", headers={"HX-Request": "true"})
-        self.assertLessEqual(len(fragment_queries), 8)
+        self.assertLessEqual(len(fragment_queries), 10)
         self.assertContains(fragment, 'id="catalog-region"')
         self.assertNotContains(fragment, '<!DOCTYPE html>')
         self.assertEqual(fragment["HX-Push-Url"], "/shop/?q=midnight")
@@ -133,7 +156,7 @@ class CatalogTests(TestCase):
             suggestions = self.client.get("/catalog/suggestions/?q=midn").json()["suggestions"]
         self.assertLessEqual(len(suggestion_queries), 3)
         self.assertEqual(suggestions, [{"label": "Midnight · Silicone", "query": "Midnight Silicone"}])
-        for query in ("page=99", "page=0", "color=99999", "q=a&q=b"):
+        for query in ("page=99", "page=0", "color=99999", "device=99999", "size=99999", "q=a&q=b"):
             self.assertContains(self.client.get(f"/shop/?{query}"), "Към продуктите", status_code=404)
 
     def test_gallery_is_batched_across_many_cards_and_pagination_is_stable(self):
@@ -143,7 +166,7 @@ class CatalogTests(TestCase):
             Gallery.objects.create(product=product, image="test.avif")
         with CaptureQueriesContext(connection) as captured:
             first = self.client.get("/shop/?q=Midnight", headers={"HX-Request": "true"})
-        self.assertLessEqual(len(captured), 8)
+        self.assertLessEqual(len(captured), 10)
         self.assertEqual(sum('FROM "store_gallery"' in item["sql"] for item in captured), 1)
         self.assertLessEqual(len(first.content), 96 * 1024)
         second = self.client.get("/shop/?q=Midnight&page=2")
@@ -234,16 +257,53 @@ class CatalogTests(TestCase):
         self.assertLessEqual(options["SOCKET_CONNECT_TIMEOUT"], 0.25)
         self.assertLessEqual(options["SOCKET_TIMEOUT"], 0.25)
 
-    def test_verified_device_name_is_suggested_in_approved_family(self):
+    def test_device_suggestions_match_the_current_size_and_category(self):
         watch = DeviceModel.objects.create(name="Apple Watch Series 6")
-        ProductItem.objects.create(product=self.band, quantity=1).device_models.add(watch)
-        with override_settings(CATALOG_COMPATIBILITY_ROOTS=[self.bands.pk]):
-            response = self.client.get("/catalog/suggestions/", {
-                "scope": f"category_all_sub:{self.bands.pk}", "q": "Apple Watch Ser",
-            })
-        self.assertEqual(response.json()["suggestions"][0], {
-            "label": watch.name, "query": watch.name,
-        })
+        other = DeviceModel.objects.create(name="Apple Watch Series 7")
+        small = Size.objects.create(name="S/M")
+        large = Size.objects.create(name="M/L")
+        ProductItem.objects.create(product=self.band, size=small).device_models.add(watch)
+        ProductItem.objects.create(product=self.band, size=large).device_models.add(other)
+        for scope in ("shop", f"category_all_sub:{self.bands.pk}"):
+            for filters, models in (({}, [watch, other]), ({"size": large.pk}, [other])):
+                with self.subTest(scope=scope, filters=filters):
+                    response = self.client.get("/catalog/suggestions/", {
+                        "scope": scope, "q": "Apple Watch Ser", **filters,
+                    })
+                    self.assertEqual(response.json()["suggestions"], [
+                        {"label": model.name, "query": model.name} for model in models
+                    ])
+
+    def test_suggestions_deduplicate_before_limiting_and_prioritize_exact_sku(self):
+        products = [Product(name="Cover", category=self.cases, sku=f"A-{i:02}", slug=f"cover-{i}")
+                    for i in range(45)]
+        products.extend(
+            Product(name=f"Cover {i}", category=self.cases, sku=f"B-{i:02}", slug=f"other-cover-{i}")
+            for i in range(11)
+        )
+        products.append(Product(name="Exact match", category=self.cases, sku="COVER", slug="exact-cover"))
+        Product.objects.bulk_create(products)
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get("/catalog/suggestions/", {"q": "Cover"})
+        self.assertLessEqual(len(captured), 3)
+        self.assertLessEqual(len(response.content), 4 * 1024)
+        suggestions = response.json()["suggestions"]
+        self.assertEqual(len(suggestions), 10)
+        self.assertEqual(suggestions[0]["label"], "Exact match · Калъфи")
+        self.assertEqual(len({item["query"] for item in suggestions}), 10)
+
+    def test_suggestions_fit_the_byte_budget_with_long_multibyte_names(self):
+        category = Category.objects.create(title="Колекция " + "к" * 70, sku="LONG-CAT", slug="long-cat")
+        Product.objects.bulk_create([
+            Product(name=f"Аксесоар {'ч' * 80} {i}", category=category, sku=f"LONG-{i}", slug=f"long-{i}")
+            for i in range(10)
+        ])
+        response = self.client.get("/catalog/suggestions/", {"q": "Аксесоар"})
+        self.assertLessEqual(len(response.content), 4 * 1024)
+        suggestions = response.json()["suggestions"]
+        self.assertGreaterEqual(len(suggestions), 6)
+        self.assertLess(len(suggestions), 10)
+        self.assertTrue(all(item["query"].startswith("Аксесоар") for item in suggestions))
 
     def test_search_tokens_follow_bulk_product_updates(self):
         Product.objects.filter(pk=self.band.pk).update(description="ТЕКСТ умален", name="Ocean")
@@ -361,8 +421,8 @@ class CatalogTests(TestCase):
                 self.assertContains(full, "htmx-4.0.2.min.js")
                 self.assertContains(full, f'data-scope="{scope}"')
                 self.assertContains(full, 'hx-boost="true"')
-                self.assertNotContains(full, 'name="device"')
-                self.assertNotContains(full, 'name="size"')
+                self.assertContains(full, f'name="device" value="{watch.pk}"')
+                self.assertContains(full, f'name="size" value="{small.pk}"')
                 fragment = self.client.get(path, {"q": "Midnight"}, headers={"HX-Request": "true"})
                 self.assertContains(fragment, 'id="catalog-region"')
                 self.assertNotContains(fragment, "<!DOCTYPE html>")

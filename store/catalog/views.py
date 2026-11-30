@@ -6,8 +6,8 @@ from time import perf_counter
 from django.conf import settings
 from django.core.paginator import EmptyPage, Paginator
 from django.db.models import Value
-from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.http import Http404, JsonResponse
+from django.shortcuts import render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
 from django.utils.translation import gettext_lazy as _
@@ -15,13 +15,15 @@ from django.views.decorators.http import require_safe
 
 from customer.utils import get_user_wishlist_products
 from store.catalog import queries
-from store.catalog.search import folded, search_products, sku_lookup
+from store.catalog.search import folded, search_products, sku_lookup, suggestion_candidates
 from store.catalog.state import CatalogState, FACETS, SORTS, positive_int, valid_query
 from store.catalog.taxonomy import Taxonomy
 from store.models import Category, StoreThemeSettings
 
 logger = logging.getLogger(__name__)
 LISTINGS = {"shop", "sale", "category", "category_all_sub"}
+SUGGESTION_LIMIT = 10
+SUGGESTION_BYTES = 4 * 1024
 LABELS = {
     "category": _("Категории"),
     "color": _("Цвят"),
@@ -35,12 +37,6 @@ def is_fragment(request):
             and request.headers.get("HX-History-Restore-Request") != "true")
 
 
-def compatible_state(state, taxonomy, scope):
-    if (state.device or state.size) and not queries.compatibility_enabled(state, taxonomy, scope):
-        return replace(state, device=(), size=(), page=1)
-    return state
-
-
 def catalog_response(response, *, indexable=False):
     response["Cache-Control"] = "private, no-store"
     if not indexable:
@@ -52,22 +48,20 @@ def catalog_response(response, *, indexable=False):
 def scoped_products(taxonomy, kind, category):
     products = queries.public_products(taxonomy)
     if kind == "sale":
-        return products.filter(on_sale=True), set()
+        return products.filter(on_sale=True)
     if category is not None:
         ids = taxonomy.descendants(category.pk) if kind == "category_all_sub" else {category.pk}
-        return queries.scope_products(products, ids or {category.pk}), ids
-    return products, set()
+        return queries.scope_products(products, ids or {category.pk})
+    return products
 
 
-def check_category_choices(state, taxonomy, scope, category):
+def check_category_choices(state, taxonomy, category):
     allowed = taxonomy.descendants(category.pk) if category else set(taxonomy.paths)
     if not set(state.category) <= allowed:
         raise Http404
-    if (state.device or state.size) and not queries.compatibility_enabled(state, taxonomy, scope):
-        raise Http404
 
 
-def facet_context(products, state, taxonomy, scope, category, path):
+def facet_context(products, state, taxonomy, category, path):
     counts = queries.category_counts(
         queries.filtered_products(products, replace(state, category=()), taxonomy), taxonomy,
     )
@@ -101,14 +95,13 @@ def facet_context(products, state, taxonomy, scope, category, path):
     options = {
         "category": category_options(category.pk if category else None),
         "color": colors,
+        **queries.compatibility_options(products, state, taxonomy),
     }
     if category and category.pk in taxonomy.paths and category.pk in state.category:
         options["category"].insert(0, {
             "id": category.pk, "name": category.title, "count": counts.get(category.pk, 0),
             "checked": True,
         })
-    if queries.compatibility_enabled(state, taxonomy, scope):
-        options.update(queries.compatibility_options(products, state, taxonomy))
     names = {
         "category": {pk: item.title for pk, item in taxonomy.categories.items() if pk in taxonomy.paths},
         "color": {item["id"]: item["name"] for item in colors},
@@ -133,7 +126,7 @@ def facet_context(products, state, taxonomy, scope, category, path):
             remaining = replace(state, page=1, **{key: tuple(value for value in selected if value != pk)})
             chips.append({
                 "label": names[key][pk],
-                "url": compatible_state(remaining, taxonomy, scope).url(path),
+                "url": remaining.url(path),
             })
     return groups, chips
 
@@ -158,13 +151,8 @@ def listing(request, kind="shop", category_path=None):
                 preview = True
                 taxonomy = Taxonomy(preview_category=category)
         state = CatalogState.parse(request.GET)
-        products, scope = scoped_products(taxonomy, kind, category)
-        normalized = compatible_state(state, taxonomy, scope)
-        if normalized != state:
-            if fragment:
-                return catalog_response(HttpResponse(headers={"HX-Redirect": normalized.url(path)}))
-            return catalog_response(redirect(normalized.url(path)))
-        check_category_choices(state, taxonomy, scope, category)
+        products = scoped_products(taxonomy, kind, category)
+        check_category_choices(state, taxonomy, category)
         if state.q:
             exact = products.filter(sku_lookup(state.q))
             # Formatted item codes can skip the broad text search when they match this scope.
@@ -180,7 +168,7 @@ def listing(request, kind="shop", category_path=None):
         if state.page > 1 and not cards:
             raise Http404
         queries.prepare_cards(cards, taxonomy)
-        groups, chips = facet_context(products, state, taxonomy, scope, category, path)
+        groups, chips = facet_context(products, state, taxonomy, category, path)
     except (EmptyPage, Http404):
         request.catalog_menu = taxonomy.menu()
         return catalog_response(render(request, "store/catalog/invalid.html", {
@@ -285,12 +273,19 @@ def full_listing(request, kind, category, taxonomy, context, preview):
 @require_safe
 def suggestions(request):
     started = perf_counter()
-    response = []
+    options = []
 
     def finish(status=200):
+        while True:
+            response = JsonResponse({"suggestions": options}, status=status, json_dumps_params={
+                "ensure_ascii": False, "separators": (",", ":"),
+            })
+            if len(response.content) <= SUGGESTION_BYTES:
+                break
+            options.pop()
         logger.info("catalog_suggestions status=%s results=%s elapsed_ms=%.1f",
-                    status, len(response), (perf_counter() - started) * 1000)
-        return catalog_response(JsonResponse({"suggestions": response}, status=status))
+                    status, len(options), (perf_counter() - started) * 1000)
+        return catalog_response(response)
 
     try:
         state = CatalogState.parse(request.GET)
@@ -304,25 +299,21 @@ def suggestions(request):
         category = taxonomy.categories.get(positive_int(category_id)) if separator else None
         if separator and (category is None or category.pk not in taxonomy.paths):
             raise Http404
-        products, scope = scoped_products(taxonomy, kind, category)
-        check_category_choices(state, taxonomy, scope, category)
+        products = scoped_products(taxonomy, kind, category)
+        check_category_choices(state, taxonomy, category)
         products = queries.filtered_products(products, state, taxonomy)
-        results = search_products(
-            products, state.q, taxonomy, prefix=True, rank=True,
-            suggest_devices=queries.compatibility_enabled(state, taxonomy, scope),
-        ).order_by("search_rank", "sku", "pk").values_list("name", "category_id", "suggested_device")[:24]
         seen = set()
-        for title, pk, device in results:
-            category_label = taxonomy.categories[pk].title
-            label = device or f"{title} · {category_label}"
-            query = device or f"{title} {category_label}"
+        for title, pk, _, _ in suggestion_candidates(products, state, taxonomy):
+            category_title = taxonomy.categories[pk].title if pk is not None else ""
+            label = f"{title} · {category_title}" if category_title else title
+            query = f"{title} {category_title}" if category_title else title
             if not valid_query(query):
                 query = title if valid_query(title) else state.q
             key = folded(query)
             if key not in seen:
                 seen.add(key)
-                response.append({"label": label[:150], "query": query})
-                if len(response) == 6:
+                options.append({"label": label[:150], "query": query})
+                if len(options) == SUGGESTION_LIMIT:
                     break
     except Http404:
         return finish(404)

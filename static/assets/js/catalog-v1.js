@@ -2,6 +2,7 @@
     const shell = () => document.querySelector("#catalog-shell");
     const region = () => document.querySelector("#catalog-region");
     const filters = () => document.querySelector("#catalog-filters");
+    const suggestionPopup = () => document.querySelector("#catalog-suggestion-popup");
     const desktop = matchMedia("(min-width: 992px)");
     let timer;
     let request;
@@ -33,13 +34,28 @@
         clearTimeout(timer);
         request?.abort();
         activeOption = -1;
-        const list = document.querySelector("#catalog-suggestions");
-        if (!list) return;
-        list.hidden = true;
-        list.replaceChildren();
+        const popup = suggestionPopup();
+        if (!popup) return;
+        popup.hidden = true;
+        popup.querySelector("ul").replaceChildren();
         const input = document.querySelector("#catalog-query");
         input?.setAttribute("aria-expanded", "false");
         input?.removeAttribute("aria-activedescendant");
+    }
+
+    function fitSuggestions() {
+        const popup = suggestionPopup();
+        if (!popup || popup.hidden) return;
+        const viewport = window.visualViewport;
+        const height = viewport?.height ?? window.innerHeight;
+        const top = viewport?.offsetTop ?? 0;
+        const input = document.querySelector("#catalog-query").getBoundingClientRect();
+        const below = top + height - input.bottom;
+        const above = input.top - top;
+        const openAbove = below < 160 && above > below;
+        const available = (openAbove ? above : below) - 8;
+        popup.classList.toggle("catalog-suggestions-above", openAbove);
+        popup.style.maxHeight = `${Math.max(0, Math.min(height * .65, available))}px`;
     }
 
     function schedule(input) {
@@ -59,8 +75,9 @@
                 if (!response.ok) return;
                 const data = await response.json();
                 if (controller.signal.aborted || input !== document.activeElement || region() !== currentRegion) return;
-                const list = document.querySelector("#catalog-suggestions");
-                data.suggestions.forEach((item, index) => {
+                const popup = suggestionPopup();
+                const list = popup.querySelector("ul");
+                data.suggestions.slice(0, desktop.matches ? 10 : 7).forEach((item, index) => {
                     const option = document.createElement("li");
                     option.id = `catalog-option-${index}`;
                     option.setAttribute("role", "option");
@@ -69,17 +86,18 @@
                     option.dataset.query = item.query;
                     list.append(option);
                 });
-                list.hidden = !list.children.length;
-                input.setAttribute("aria-expanded", String(!list.hidden));
+                popup.hidden = !list.children.length;
+                input.setAttribute("aria-expanded", String(!popup.hidden));
+                fitSuggestions();
             } catch {
                 // The ordinary search form is still available.
             }
         }, 250);
     }
 
-    function choose(option) {
+    function submitSearch(query) {
         const input = document.querySelector("#catalog-query");
-        input.value = option.dataset.query;
+        if (query !== undefined) input.value = query;
         closeSuggestions();
         input.form.requestSubmit(input.form.querySelector('[data-catalog-action="search"]'));
     }
@@ -101,36 +119,48 @@
             panel.querySelector("summary").focus();
             return;
         }
+        const popup = suggestionPopup();
+        if (popup?.contains(event.target) && ["Escape", "ArrowUp"].includes(event.key)) {
+            event.preventDefault();
+            document.querySelector("#catalog-query").focus();
+            if (event.key === "Escape") closeSuggestions();
+            return;
+        }
         if (event.target.id !== "catalog-query" || event.isComposing) return;
         const list = document.querySelector("#catalog-suggestions");
         if (event.key === "Escape") {
-            if (!list.hidden) event.preventDefault();
+            if (!popup.hidden) event.preventDefault();
             closeSuggestions();
-        } else if (!list.hidden && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+        } else if (!popup.hidden && ["ArrowDown", "ArrowUp"].includes(event.key)) {
             event.preventDefault();
             const options = [...list.children];
+            if (event.key === "ArrowDown" && activeOption === options.length - 1) {
+                popup.querySelector("button").focus();
+                return;
+            }
             const previous = activeOption === -1 && event.key === "ArrowUp" ? 0 : activeOption;
             activeOption = (previous + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
             options.forEach((option, index) => option.setAttribute("aria-selected", String(index === activeOption)));
             event.target.setAttribute("aria-activedescendant", options[activeOption].id);
             options[activeOption].scrollIntoView({block: "nearest"});
-        } else if (event.key === "Enter" && activeOption >= 0 && !list.hidden) {
+        } else if (event.key === "Enter" && activeOption >= 0 && !popup.hidden) {
             event.preventDefault();
-            choose(list.children[activeOption]);
+            submitSearch(list.children[activeOption].dataset.query);
         }
     });
     document.addEventListener("pointerdown", event => {
-        if (event.target.closest("#catalog-suggestions [role=option]")) event.preventDefault();
+        if (event.target.closest("#catalog-suggestions [role=option], .catalog-all-results")) event.preventDefault();
         else if (!event.target.closest(".catalog-search")) closeSuggestions();
     });
     document.addEventListener("click", event => {
         const option = event.target.closest("#catalog-suggestions [role=option]");
-        if (option) choose(option);
+        if (option || event.target.closest(".catalog-all-results")) submitSearch(option?.dataset.query);
         const panel = openMobileFilters();
         if (panel && !panel.contains(event.target)) panel.open = false;
     });
     document.addEventListener("focusout", event => {
-        if (event.target.id === "catalog-query") closeSuggestions();
+        const search = event.target.closest(".catalog-search-input");
+        if (search && !search.contains(event.relatedTarget)) closeSuggestions();
     });
     document.addEventListener("submit", event => {
         if (event.target.id === "catalog-form") {
@@ -193,6 +223,14 @@
         }
         closeSuggestions();
         const ctx = event.detail.ctx;
+        const source = event.target;
+        // HTMX 4 reads the response before swapping and can detach the request source.
+        const onFinished = event => {
+            if (event.detail.ctx !== ctx) return;
+            source.removeEventListener("htmx:finally:request", onFinished);
+            if (listing?.ctx === ctx) finish();
+        };
+        source.addEventListener("htmx:finally:request", onFinished);
         listing = {
             ctx, source: event.target, region: region(),
             query: document.querySelector("#catalog-query").value,
@@ -208,12 +246,6 @@
         if (listing?.ctx !== event.detail.ctx) return;
         const input = document.querySelector("#catalog-query");
         if (document.activeElement === input && input.value !== listing.query) listing.draft = input.value;
-    });
-    document.addEventListener("htmx:after:request", event => {
-        const ctx = event.detail.ctx;
-        if (listing?.ctx === ctx) setTimeout(() => {
-            if (listing?.ctx === ctx) finish();
-        }, 0);
     });
     document.addEventListener("htmx:response:error", event => showError(event.detail.ctx));
     document.addEventListener("htmx:error", event => showError(event.detail.ctx));
@@ -233,6 +265,11 @@
     desktop.addEventListener("change", () => {
         const panel = filters();
         if (panel) panel.open = desktop.matches;
+        closeSuggestions();
     });
+    window.addEventListener("resize", fitSuggestions);
+    window.addEventListener("scroll", fitSuggestions, {passive: true});
+    window.visualViewport?.addEventListener("resize", fitSuggestions);
+    window.visualViewport?.addEventListener("scroll", fitSuggestions);
     setup();
 })();

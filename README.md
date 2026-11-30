@@ -4,9 +4,11 @@
 
 ### Architecture
 
-Shop, sale, category, and category `/all/` listings share the Django views in `store/catalog/` and the templates in `templates/store/catalog/`. The listing URLs serve full pages for ordinary GET requests and result fragments for HTMX requests. Search, filters, sorting, and pagination work through GET forms and links with JavaScript disabled. Autocomplete uses the scoped `/catalog/suggestions/` JSON endpoint. Public product cards have no stock label or availability filter. Old `in_stock` query parameters are ignored. Variant availability and pricing remain visible on product pages and are validated in the cart and checkout.
+Shop, sale, category, and category `/all/` listings share the Django views in `store/catalog/` and the templates in `templates/store/catalog/`. The listing URLs serve full pages for ordinary GET requests and result fragments for HTMX requests. Search, filters, sorting, and pagination work through GET forms and links with JavaScript disabled. Autocomplete uses the scoped `/catalog/suggestions/` JSON endpoint, displays up to 10 suggestions on desktop and 7 on mobile, and lets shoppers submit their typed search from the dropdown.
 
-Keep `CATALOG_COMPATIBILITY_ROOTS` empty until the catalog owner verifies the device, size, inventory and price-delta data for the families to be enabled. Enter the verified root IDs as a comma-separated list. Keep `CATALOG_INDEXABLE_ALL_PATHS` empty until the existing organic landing pages are confirmed. Enter the approved category paths as a comma-separated list.
+Device and size facets use existing `ProductItem` combinations. Each facet counts distinct products matching the listing, search, and other selected filters. A combined device and size selection must match one variant. Stock quantity does not affect compatibility. Public product cards have no stock label or availability filter, and old `in_stock` parameters are ignored. Variant availability and pricing remain visible on product pages and are validated in the cart and checkout.
+
+Keep `CATALOG_INDEXABLE_ALL_PATHS` empty until the existing organic landing pages are confirmed. Enter the approved category paths as a comma-separated list.
 
 The release checks cover publication and staff previews, category placements and counts, search and suggestion relevance, canonical URLs, pricing and promotions, private session state, and the complete journey with JavaScript disabled. When changing search relevance, judge at least 40 real catalog searches. Require an accepted result in the top three for at least 90% of positive searches, exact SKU matches first, and all generation and model-suffix exclusions to pass.
 
@@ -27,7 +29,7 @@ CATALOG_TEST_BROWSERS=chromium,webkit,firefox python manage.py test store.catalo
 | Catalog fragment | 8 / 11 | 200 ms | 0 |
 | Suggestion JSON | 3 | 100 ms | 0 |
 
-Allow one additional query for category editorial content and two for enabled compatibility counts. Keep uncompressed fragments within 96 KiB and suggestion JSON within 4 KiB. Rehearse traffic on representative staging data at 10 requests per second for five minutes. Include signed-in and guest sessions, broad and exact searches, combinations, deep pages, cold cache and Redis failure. Check Upstash metering separately from app-issued commands. Verify the published assets and real iPhone Safari.
+The listing SQL budgets allow two additional queries for device and size counts and one for category editorial content. Keep uncompressed fragments within 96 KiB and suggestion JSON within 4 KiB. Rehearse traffic on representative staging data at 10 requests per second for five minutes. Include signed-in and guest sessions, broad and exact searches, combinations, deep pages, cold cache and Redis failure. Check Upstash metering separately from app-issued commands. Verify the published assets and real iPhone Safari.
 
 ### Schema and rollout
 

@@ -174,6 +174,35 @@ class CatalogTests(TestCase):
         self.assertEqual(len(second.context["cards"]), 4)
         self.assertFalse(set(first.context["cards"]) & set(second.context["cards"]))
 
+    def test_fragment_budget_with_production_scale_facet_options(self):
+        branches = Category.objects.bulk_create([
+            Category(title=f"Колекция аксесоари {i}", sku=f"BRANCH-{i}", slug=f"branch-{i}", parent=self.bands)
+            for i in range(20)
+        ])
+        leaves = Category.objects.bulk_create([
+            Category(title=f"Текстилни и силиконови каишки {i}", sku=f"LEAF-{i}", slug=f"leaf-{i}",
+                     parent=branches[i % len(branches)])
+            for i in range(120)
+        ])
+        self.band.additional_categories.add(*leaves)
+        devices = DeviceModel.objects.bulk_create([
+            DeviceModel(name=f"Модел смарт часовник Series {i} 45 mm") for i in range(147)
+        ])
+        sizes = Size.objects.bulk_create([Size(name=f"Размер {i}") for i in range(16)])
+        items = ProductItem.objects.bulk_create([ProductItem(product=self.band, size=size) for size in sizes])
+        items[0].device_models.add(*devices)
+        for item in items[1:]:
+            item.device_models.add(devices[0])
+        Product.objects.bulk_create([
+            Product(name=f"Дълго име на продукт {i}", category=leaves[i], sku=f"BUDGET-{i}", slug=f"budget-{i}")
+            for i in range(20)
+        ])
+        fragment = self.client.get("/shop/", headers={"HX-Request": "true"})
+        self.assertIn(b'name="device"', fragment.content)
+        self.assertEqual(fragment.content.count(b'name="device"'), len(devices))
+        self.assertEqual(fragment.content.count(b'name="size"'), len(sizes))
+        self.assertLessEqual(len(fragment.content), 96 * 1024)
+
     def test_broken_primary_path_is_excluded_from_catalog_and_sitemap(self):
         Category.objects.filter(pk=self.bands.pk).update(status="disabled")
         Product.objects.filter(pk=self.band.pk).update(featured=True)

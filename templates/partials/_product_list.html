@@ -33,7 +33,7 @@
             <div class="border-0 p-0 pt-2 d-flex align-items-end justify-content-between">
                 <div class="text-left">
                     {% if catalog_card %}
-                        {% if product.catalog_root %}<span class="small text-muted">{{ product.catalog_root }}</span>{% endif %}
+                        {% if product.catalog_root %}<span class="small text-muted">{{ product.catalog_root }} </span>{% endif %}
                         <span class="small">{{ product.catalog_category }}</span>
                     {% else %}
                         {% if product.category.root != product.category %}
@@ -46,13 +46,13 @@
                         <!-- Price -->
                         <div class="elis_rty mb-2">
                             {% if product.catalog_weekly %}
-                                <span class="fw-medium text-decoration-line-through fs-xs">{{ product.price|dual_price }}</span>
+                                <span class="fw-medium text-decoration-line-through fs-xs">{{ product.price|dual_price }} </span>
                                 <span class="fw-semibold text-danger fs-xs">{{ product.catalog_price|dual_price }}</span>
                             {% elif band_discount_percent and band_of_the_week and product.id == band_of_the_week.id %}
                                 <span class="fw-medium text-decoration-line-through fs-xs">{{ product.price|dual_price }}</span>
                                 <span class="fw-semibold text-danger fs-xs">{{ band_price|dual_price }}</span>
                             {% elif product.catalog_sale or not catalog_card and product.has_sale_price %}
-                                <span class="fw-medium text-decoration-line-through fs-xs me-1">{{ product.price|dual_price }}</span>
+                                <span class="fw-medium text-decoration-line-through fs-xs me-1">{{ product.price|dual_price }}{% if catalog_card %} {% endif %}</span>
                                 <span class="fw-semibold text-danger fs-xs">{% if catalog_card %}{{ product.catalog_price|dual_price }}{% else %}{{ product.sale_price|dual_price }}{% endif %}</span>
                             {% elif catalog_card %}
                                 {% if product.catalog_price is not None %}<span class="fw-semibold fs-xs">{{ product.catalog_price|dual_price }}</span>{% endif %}

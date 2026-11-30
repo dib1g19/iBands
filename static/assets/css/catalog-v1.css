@@ -39,9 +39,9 @@
     padding-left: .65rem;
     border-left: 1px solid #e2e2e2;
 }
-.catalog-option { display: flex; gap: .55rem; min-height: 40px; align-items: center; cursor: pointer; }
-.catalog-option input { flex: none; }
-.catalog-option-count { color: #5f6368; font-size: .85em; white-space: nowrap; }
+.catalog-options > li > label { display: flex; gap: .55rem; min-height: 40px; align-items: center; cursor: pointer; }
+.catalog-options > li > label input { flex: none; }
+.catalog-options > li > label small { color: #5f6368; font-size: .85em; white-space: nowrap; }
 .catalog-option-parent { padding-right: 42px; }
 .catalog-branch > summary, .catalog-facet > summary {
     border-radius: .4rem;

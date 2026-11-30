@@ -1,4 +1,5 @@
 {% load i18n %}
+{% spaceless %}
 <div id="catalog-region" data-catalog-url="{{ catalog_url }}"
     data-suggest-url="{% url 'store:catalog_suggestions' %}" data-scope="{{ scope_key }}" data-suggest-params="{{ suggestion_params }}">
     <form method="get" action="{{ catalog_path }}" class="catalog-layout" id="catalog-form" {% include 'store/catalog/_enhance.html' %}>
@@ -101,3 +102,4 @@
         </div>
     </form>
 </div>
+{% endspaceless %}

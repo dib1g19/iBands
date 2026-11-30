@@ -2,10 +2,10 @@
 <ul class="catalog-options">
     {% for option in options %}
         <li>
-            <label class="catalog-option{% if option.children %} catalog-option-parent{% endif %}">
+            <label{% if option.children %} class="catalog-option-parent"{% endif %}>
                 <input type="checkbox" name="{{ key }}" value="{{ option.id }}"{% if option.checked %} checked{% endif %}>
                 {% if option.hex %}<span class="catalog-swatch" style="--swatch: {{ option.hex }}" aria-hidden="true"></span>{% endif %}
-                <span>{{ option.name }} <span class="catalog-option-count">({{ option.count }})</span></span>
+                <span>{{ option.name }} <small>({{ option.count }})</small></span>
             </label>
             {% if option.children %}
                 <details class="catalog-branch"{% if option.open %} open{% endif %}>

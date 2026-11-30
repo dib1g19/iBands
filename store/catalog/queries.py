@@ -113,7 +113,6 @@ def product_cards(products, state):
 
 def prepare_cards(cards, taxonomy):
     for product in cards:
-        branch = taxonomy.ancestors[product.category_id]
-        product.catalog_category = taxonomy.categories[product.category_id].title
-        product.catalog_root = taxonomy.categories[branch[0]].title if len(branch) > 1 else ""
+        root_id = taxonomy.ancestors[product.category_id][0]
+        product.catalog_root = taxonomy.categories[root_id].title
         product.catalog_url = reverse("store:product_detail", args=[taxonomy.paths[product.category_id], product.slug])

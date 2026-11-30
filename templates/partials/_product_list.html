@@ -32,15 +32,9 @@
             <!-- Product Info -->
             <div class="border-0 p-0 pt-2 d-flex align-items-end justify-content-between">
                 <div class="text-left">
-                    {% if catalog_card %}
-                        {% if product.catalog_root %}<span class="small text-muted">{{ product.catalog_root }} </span>{% endif %}
-                        <span class="small">{{ product.catalog_category }}</span>
-                    {% else %}
-                        {% if product.category.root != product.category %}
-                            <span class="small text-muted">{{ product.category.root.title }}</span>
-                        {% endif %}
-                        <span class="small">{{ product.category.title }}</span>
-                    {% endif %}
+                    <span class="small text-muted">
+                        {% if catalog_card %}{{ product.catalog_root }}{% else %}{{ product.category.root.title }}{% endif %}
+                    </span>
                     <h5 class="fs-md mb-0"><a href="{% if catalog_card %}{{ product.catalog_url }}{% else %}{{ product_url|default:product.get_absolute_url }}{% endif %}">{{ product.name }}</a></h5>
                     <div class="d-flex align-items-center justify-content-start gap-2">
                         <!-- Price -->

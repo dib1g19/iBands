@@ -7,7 +7,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 from playwright.sync_api import expect, sync_playwright
 
-from store.models import Category, Color, ColorGroup, DeviceModel, Product, ProductItem, Size
+from store.models import Category, Color, ColorGroup, DeviceModel, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -36,6 +36,68 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             route.continue_() if route.request.url.startswith(self.live_server_url + "/") else route.abort()
         ))
         return context
+
+    def test_sale_filters_have_readable_contrast_in_every_campaign(self):
+        product = Product.objects.get(sku="MID-00")
+        product.on_sale = True
+        product.save(update_fields=["on_sale"])
+        group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
+        Color.objects.create(group=group, name_bg="Син", name_en="Blue").products.add(product)
+        theme = StoreThemeSettings.objects.create()
+        self.addCleanup(StoreThemeSettings.invalidate_active_campaign_cache)
+
+        def check_contrast(text):
+            for label, foreground, background in text.evaluate_all("""elements => elements.map(element => {
+                let surface = element;
+                let background = "rgb(255, 255, 255)";
+                while (surface) {
+                    const color = getComputedStyle(surface).backgroundColor;
+                    if (color.startsWith("rgb(")) {
+                        background = color;
+                        break;
+                    }
+                    surface = surface.parentElement;
+                }
+                return [element.textContent.trim(), getComputedStyle(element).color, background];
+            })"""):
+                levels = []
+                for color in (foreground, background):
+                    channels = [int(channel) / 255 for channel in re.findall(r"\d+", color)[:3]]
+                    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                              for value in channels]
+                    levels.append(sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722))))
+                self.assertGreaterEqual(
+                    (max(levels) + 0.05) / (min(levels) + 0.05), 4.5, (label, foreground, background),
+                )
+
+        for campaign, _ in StoreThemeSettings.CAMPAIGN_CHOICES:
+            theme.active_campaign = campaign
+            theme.save(update_fields=["active_campaign"])
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch()
+                for width in (390, 1280):
+                    with self.subTest(campaign=campaign, width=width):
+                        context = self.open_context(browser, viewport={"width": width, "height": 844})
+                        try:
+                            page = context.new_page()
+                            page.goto(f"{self.live_server_url}/sale/?color={group.pk}")
+                            page.add_style_tag(content=".header { position: static } #main-wrapper { padding-top: 0 }")
+                            panel = page.locator("#catalog-filters")
+                            sort = page.locator(".catalog-sort")
+                            if width < 992:
+                                panel.locator(":scope > summary").click()
+                            panel.locator(".catalog-color > summary").click()
+                            if campaign != StoreThemeSettings.CAMPAIGN_DEFAULT:
+                                expect(panel).to_have_css("background-color", "rgb(255, 255, 255)")
+                                expect(sort.locator("summary")).to_have_css("background-color", "rgb(255, 255, 255)")
+                            expect(panel.locator(".catalog-color label")).to_be_visible()
+                            check_contrast(panel.locator("summary, legend, label, small, .catalog-apply button, .catalog-apply a"))
+                            sort.locator("summary").click()
+                            check_contrast(sort.locator("summary, a"))
+                            check_contrast(page.locator(".catalog-chips a"))
+                        finally:
+                            context.close()
+                browser.close()
 
     def test_search_and_paging_restore_the_url_and_controls(self):
         with sync_playwright() as playwright:

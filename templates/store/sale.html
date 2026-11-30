@@ -11,7 +11,7 @@
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <section class="middle {{ campaign.section_class|default:'' }}">
+    <section class="middle{% if campaign.section_class %} {{ campaign.section_class }} catalog-seasonal{% endif %}">
         <div class="container">
             <h1 class="fw-bold text-center mb-2">{{ campaign.home_sale_title|default:'Намалени продукти' }}</h1>
             {% if campaign.key == 'halloween' %}

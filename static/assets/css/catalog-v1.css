@@ -141,6 +141,16 @@
 #catalog-shell[aria-busy="true"]::before { opacity: 1; transition: opacity .15s .15s; }
 #catalog-shell :focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
 
+.catalog-seasonal :is(.catalog-filters, .catalog-sort > summary) {
+    background: #fff;
+    border-radius: .65rem;
+    color: #262626;
+}
+.catalog-seasonal :is(.catalog-apply a, .catalog-sort a, .catalog-chips a, .catalog-empty a) { color: #262626; }
+.catalog-seasonal :is(.catalog-search label, .catalog-toolbar h2) { color: #f7f7f7; }
+.catalog-seasonal #catalog-shell :is(.catalog-filters, .catalog-sort) > summary:focus-visible { outline-offset: -4px; }
+.valentine-section .catalog-layout .btn-dark { color: #0a0a0a; }
+
 @media (max-width: 359px) { .catalog-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 768px) { .catalog-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 991px) {

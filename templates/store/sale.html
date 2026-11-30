@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'store/catalog/base.html' %}
 
 {% block title %}
     {{ campaign.sale_title|default:'Намалени продукти' }}
@@ -23,13 +23,7 @@
                 <div class="valentine-divider mb-2"></div>
                 {% include 'partials/_valentine_swarm.html' with hearts=valentine_hearts_top %}
             {% endif %}
-            <div class="row align-items-center rows-products" id="products-list">
-                {% for product in products %}
-                    {% include 'partials/_product_list.html' with product=product %}
-                {% empty %}
-                    <p>В момента няма продукти в разпродажба.</p>
-                {% endfor %}
-            </div>
+            {% include 'store/catalog/_shell.html' %}
             {% if campaign.key == 'halloween' %}
                 {% include 'partials/_halloween_swarm.html' with bats=halloween_bats_bottom %}
                 <div class="halloween-divider mb-2"></div>
@@ -39,7 +33,6 @@
                 {% include 'partials/_valentine_swarm.html' with hearts=valentine_hearts_bottom %}
                 <div class="valentine-divider mb-2"></div>
             {% endif %}
-            {% include 'partials/_pagination.html' with is_shop=False %}
         </div>
     </section>
 {% endblock %}

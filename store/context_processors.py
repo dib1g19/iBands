@@ -2,94 +2,40 @@ import time
 
 from django.core.cache import cache
 from django.conf import settings
-from .models import Category, Cart, CategoryLink, StoreThemeSettings
-from customer.models import Wishlist
+from customer.utils import wishlist_owner
+from store.catalog.taxonomy import Taxonomy
+from store.utils import session_cart
+from .models import StoreThemeSettings
 
-# Per-worker cache to avoid a Redis read on every page view.
+_CATEGORY_CACHE_KEY = "category-tree:v2:bg:BG"
 _category_tree_local = {"tree": None, "expires_at": 0.0}
-_CATEGORY_TREE_LOCAL_TTL = 300
 
 
 def invalidate_category_tree_cache():
-    _category_tree_local["tree"] = None
-    _category_tree_local["expires_at"] = 0.0
-    cache.delete("category_tree")
+    _category_tree_local.update(tree=None, expires_at=0.0)
+    cache.delete(_CATEGORY_CACHE_KEY)
 
-
-def build_category_tree(categories):
-    """Recursively build a category tree from a flat list."""
-    category_dict = {cat.id: cat for cat in categories}
-    # Add an empty children list to each category
-    for cat in categories:
-        cat.children = []
-        cat.url = None
-    tree = []
-    for cat in categories:
-        if cat.parent_id:
-            parent = category_dict.get(cat.parent_id)
-            if parent:
-                parent.children.append(cat)
-        else:
-            tree.append(cat)
-    # Include virtual placements (CategoryLink) as additional children
-    try:
-        links = CategoryLink.objects.select_related("parent", "child").all()
-        for link in links:
-            parent = category_dict.get(link.parent_id)
-            child = category_dict.get(link.child_id)
-            if parent and child and child not in parent.children:
-                parent.children.append(child)
-    except Exception:
-        pass
-    # Attach absolute url to each category (while parent is loaded)
-    for cat in categories:
-        cat.url = cat.get_absolute_url()
-    return tree
 
 def get_category_tree():
     now = time.monotonic()
     if _category_tree_local["tree"] is not None and now < _category_tree_local["expires_at"]:
         return _category_tree_local["tree"]
-    category_tree = cache.get("category_tree")
-    if not category_tree:
-        categories = list(Category.objects.filter(status="published").select_related("parent"))
-        category_tree = build_category_tree(categories)
-        cache.set("category_tree", category_tree, timeout=None)
-    _category_tree_local["tree"] = category_tree
-    _category_tree_local["expires_at"] = now + _CATEGORY_TREE_LOCAL_TTL
-    return category_tree
+    tree = cache.get(_CATEGORY_CACHE_KEY)
+    if tree is None:
+        tree = Taxonomy().menu()
+        cache.set(_CATEGORY_CACHE_KEY, tree, timeout=60)
+    _category_tree_local.update(tree=tree, expires_at=now + 30)
+    return tree
 
 
 def navigation_context(request):
-    category_tree = get_category_tree()
-
-    try:
-        cart_id = request.session.get("cart_id")
-        total_cart_items = Cart.objects.filter(cart_id=cart_id).count()
-    except Exception:
-        total_cart_items = 0
-
-    try:
-        if request.user.is_authenticated:
-            wishlist_count = Wishlist.objects.filter(
-                user=request.user, product__status="published"
-            ).count()
-        else:
-            cart_id = request.session.get("cart_id")
-            wishlist_count = (
-                Wishlist.objects.filter(
-                    wishlist_id=cart_id, product__status="published"
-                ).count()
-                if cart_id
-                else 0
-            )
-    except Exception:
-        wishlist_count = 0
-
+    category_tree = getattr(request, "catalog_menu", None)
+    if category_tree is None:
+        category_tree = get_category_tree()
     return {
         "category_tree": category_tree,
-        "total_cart_items": total_cart_items,
-        "wishlist_count": wishlist_count,
+        "total_cart_items": session_cart(request).count(),
+        "wishlist_count": wishlist_owner(request).filter(product__status="published").count(),
     }
 
 

@@ -1,0 +1,12 @@
+{% extends 'store/catalog/base.html' %}
+{% load i18n %}
+{% block title %}{% translate "Страницата не е намерена" %} | iBands{% endblock %}
+{% block content %}
+    <section class="middle">
+        <div class="container">
+            <h1>{% translate "Страницата не е намерена" %}</h1>
+            <p>{% translate "Избраната страница или филтър вече не е достъпен." %}</p>
+            <a class="btn btn-dark" href="{{ recovery_url }}">{% translate "Към продуктите" %}</a>
+        </div>
+    </section>
+{% endblock %}

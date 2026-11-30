@@ -47,9 +47,9 @@
                     <div class="mb-3">
                         <h2 class="fw-semibold mb-2">{{ product.category.title }} - {{ product.name }}</h2>
                         <div class="mb-3">
-                            {% if product.sale_price and product.sale_price < product.price %}
+                            {% if display_sale is not None %}
                                 <span class="fw-medium text-decoration-line-through fs-md me-1 price-regular">{{ product.price|dual_price }}</span>
-                                <span class="fw-semibold text-danger fs-lg me-3 price-sale">{{ product.sale_price|dual_price }}</span>
+                                <span class="fw-semibold text-danger fs-lg me-3 price-sale">{{ display_sale|dual_price }}</span>
                             {% else %}
                                 <span class="fw-semibold fs-lg me-3 price-regular">{{ product.price|dual_price }}</span>
                             {% endif %}
@@ -152,17 +152,21 @@
 {% endblock %}
 
 {% block extra_scripts %}
+    {{ sku_data|json_script:'sku-data' }}
 {{ block.super }}
 <script>
   window.SkuPriceConfig = {
-    baseRegular: {{ product.price|default:0|floatformat:2 }},
-    baseSale: {{ product.sale_price|default:0|floatformat:2 }},
-    hasSale: {% if product.sale_price and product.sale_price < product.price %}true{% else %}false{% endif %},
-    skuData: {{ sku_data_json|safe }},
-    fallbackMaxQty: {{ product.stock|default:0|floatformat:0 }}
+    baseRegular: {{ product.price|default:0|floatformat:"2u" }},
+    baseSale: {{ display_sale|default:0|floatformat:"2u" }},
+    hasSale: {% if display_sale is not None %}true{% else %}false{% endif %},
+    skuData: JSON.parse(document.getElementById("sku-data").textContent),
+        hasSkus: {{ has_skus|yesno:"true,false" }},
+        requiresSize: {{ sizes|yesno:"true,false" }},
+        requiresModel: {{ device_models|yesno:"true,false" }},
+    fallbackMaxQty: {{ product.stock|default:0|floatformat:"0u" }}
   };
 </script>
-<script src="{% static 'assets/js/sku_price_stock.js' %}"></script>
+<script src="{% static 'assets/js/sku_price_stock-v2.js' %}?v=2"></script>
 <script src="{% static 'assets/js/botw_countdown.js' %}"></script>
 <script src="{% static 'assets/js/botw_history.js' %}"></script>
 {% endblock %}

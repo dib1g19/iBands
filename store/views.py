@@ -9,10 +9,11 @@ from django.db import IntegrityError, models, transaction
 from django.conf import settings
 from django.urls import reverse
 from django.template.loader import render_to_string
-from datetime import date as dt_date, datetime as dt_datetime, timedelta as dt_timedelta
+from datetime import datetime as dt_datetime, timedelta as dt_timedelta
 import calendar as pycal
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
+from secrets import token_hex
 import re
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -24,7 +25,7 @@ import logging
 import stripe
 from store.utils import (
     paginate_queryset,
-    floor_to_cent,
+    session_cart,
     econt_request,
     speedy_v1_find_sites,
     speedy_v1_find_offices,
@@ -42,6 +43,9 @@ from userauths import forms as userauths_forms
 from userauths import models as userauths_models
 from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import send_contact_notification_email, send_order_notification_email
+from store.catalog.queries import public_products
+from store.catalog.taxonomy import Taxonomy
+from store.inventory import PurchaseOptions, UnavailableSelection, product_items, validate_order_stock, validate_purchase
 from store.location import PICKUP_ADDRESS, PICKUP_CITY
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -69,31 +73,6 @@ logger = logging.getLogger(__name__)
 STRIPE_CURRENCY = "eur"
 SHIPPING_QUOTE_SALT = "store.shipping-quote"
 SHIPPING_QUOTE_MAX_AGE = 15 * 60
-
-def _hex_to_rgb(hex_code):
-    """Convert #RRGGBB or #RGB to integer RGB tuple."""
-    if not isinstance(hex_code, str):
-        return (0, 0, 0)
-    s = hex_code.strip().lstrip('#')
-    if len(s) == 3:
-        try:
-            r, g, b = (int(s[0]*2, 16), int(s[1]*2, 16), int(s[2]*2, 16))
-            return (r, g, b)
-        except Exception:
-            return (0, 0, 0)
-    if len(s) == 6:
-        try:
-            r, g, b = (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
-            return (r, g, b)
-        except Exception:
-            return (0, 0, 0)
-    return (0, 0, 0)
-
-def _perceived_brightness(hex_code):
-    """Return perceived brightness (0-255) using ITU-R BT.601 weights."""
-    r, g, b = _hex_to_rgb(hex_code)
-    return 0.299 * r + 0.587 * g + 0.114 * b
-
 
 def _generate_halloween_bats(count: int):
     paths = ["", "bat-path-b", "bat-path-c", "bat-path-d", "bat-path-e"]
@@ -1326,18 +1305,14 @@ def get_category_ancestors(category):
 
 
 def clear_cart_items(request):
-    try:
-        cart_id = request.session["cart_id"]
-        store_models.Cart.objects.filter(cart_id=cart_id).delete()
-    except:
-        pass
-    return
+    session_cart(request).delete()
 
 
 def index(request):
+    public = public_products(Taxonomy()).with_catalog_price().order_by("sku", "pk")
     # Featured products
     products_list = (
-        store_models.Product.objects.filter(status="published", featured=True)
+        public.filter(featured=True)
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')
     )
@@ -1345,7 +1320,7 @@ def index(request):
 
     # Sale products (manually marked)
     sale_products = (
-        store_models.Product.objects.filter(status="published", on_sale=True)
+        public.filter(on_sale=True)
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')[:12]
     )
@@ -1360,25 +1335,13 @@ def index(request):
 
     # Band of the Week (50% off)
     band_of_the_week = BandOfTheWeek.get_current_week()
-    band_product = getattr(band_of_the_week, "product", None)
-    if band_product and band_product.status != "published":
-        band_product = None
-    # Ensure gallery_images are prefetched for band product (homepage card)
-    if band_product:
-        try:
-            band_product = (
-                Product.objects
-                .select_related('category', 'category__parent', 'category__parent__parent')
-                .prefetch_related('gallery_images')
-                .get(pk=band_product.pk)
-            )
-        except Exception:
-            pass
+    band_product = public.filter(pk=band_of_the_week.product_id).select_related(
+        "category__parent__parent",
+    ).prefetch_related("gallery_images").first() if band_of_the_week else None
     band_override_price = None
     band_discount_percent = None
-    if band_product and band_product.price:
-        half = band_product.price * Decimal("0.5")
-        band_override_price = floor_to_cent(half)
+    if band_product and band_product.catalog_weekly:
+        band_override_price = band_product.catalog_price
         band_discount_percent = 50
 
     band_of_the_week_url = reverse("store:band_of_the_week") if band_product else None
@@ -1516,29 +1479,25 @@ def index(request):
 
 def band_of_the_week(request):
     # Parse selected date from query (?date=YYYY-MM-DD). Default to today.
+    today = timezone.localdate()
     date_str = request.GET.get("date")
     try:
-        selected_date = dt_datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else dt_date.today()
+        selected_date = dt_datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else today
     except Exception:
-        selected_date = dt_date.today()
+        selected_date = today
 
     # Get deal for the week of selected date; fallback to current week's if requested week has no deal
     deal = BandOfTheWeek.get_for_date(selected_date)
     if not deal:
         deal = BandOfTheWeek.get_current_week()
         # Keep selected_date unchanged; we still need it for calendar positioning
-    product = getattr(deal, "product", None) if deal else None
-    if not product or product.status != "published":
+    public = public_products(Taxonomy()).with_catalog_price()
+    product = public.filter(pk=deal.product_id).select_related(
+        "category__parent__parent",
+    ).prefetch_related("gallery_images", "colors").first() if deal else None
+    if not product:
         messages.info(request, "Няма избрана каишка за тази дата.")
         return redirect("store:index")
-
-    # Refetch product with related data for efficient template rendering
-    product = (
-        Product.objects
-        .select_related('category', 'category__parent', 'category__parent__parent')
-        .prefetch_related('gallery_images', 'colors')
-        .get(pk=product.pk)
-    )
 
     # Prepare breadcrumbs
     breadcrumbs = [
@@ -1546,69 +1505,17 @@ def band_of_the_week(request):
         {"label": "Каишка на седмицата", "url": ""},
     ]
 
-    # Explicit price values for display and override sale display to -50% (only for current week)
-    original_price = product.price
-    half = product.price * Decimal("0.5") if product and product.price else None
-    discounted_price = floor_to_cent(half) if half is not None else product.effective_price
-    # For current week's deal: show discounted price. For previous/future weeks: show regular price
-    if deal:
-        today = dt_date.today()
-        current_week_start = today - dt_timedelta(days=today.weekday())
-        if getattr(deal, 'week_start', None) == current_week_start:
-            product.sale_price = discounted_price
-        else:
-            product.sale_price = None
+    future = deal.week_start > BandOfTheWeek._to_week_start(today)
+    display_sale = product.catalog_price if not future and (product.catalog_weekly or product.catalog_sale) else None
 
-    # Build SKU options similar to product_detail
-    sku_items = (
-        store_models.ProductItem.objects.filter(product=product)
-        .select_related("size")
-        .prefetch_related("device_models")
-    )
-    size_list = []
-    seen_sizes = set()
-    for it in sku_items:
-        if it.size and it.size.id not in seen_sizes:
-            size_list.append(it.size)
-            seen_sizes.add(it.size.id)
-    size_list.sort(key=lambda s: (s.sort_order, s.name.lower()))
-
-    model_list = []
-    seen_models = set()
-    for it in sku_items:
-        for dm in it.device_models.all():
-            if dm.id not in seen_models:
-                model_list.append(dm)
-                seen_models.add(dm.id)
-    model_list.sort(key=lambda m: (getattr(m, "sort_order", 0), m.name.lower()))
-
-    sku_data = []
-    try:
-        for it in sku_items:
-            size_name = getattr(it.size, "name", None)
-            delta_val = float(getattr(it, "price_delta", 0) or 0)
-            qty_val = int(getattr(it, "quantity", 0) or 0)
-            dms = list(it.device_models.all())
-            if dms:
-                for dm in dms:
-                    sku_data.append({"size": size_name, "model": dm.name, "delta": delta_val, "qty": qty_val})
-            else:
-                sku_data.append({"size": size_name, "model": None, "delta": delta_val, "qty": qty_val})
-    except Exception:
-        sku_data = []
-
-    try:
-        total_stock = max([max(0, int(getattr(it, "quantity", 0))) for it in sku_items] or [int(product.stock or 0)])
-    except Exception:
-        total_stock = int(product.stock or 0)
-    product_stock_range = range(1, (total_stock or 0) + 1)
+    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context()
+    product_stock_range = range(1, variant_context["total_stock"] + 1)
 
     has_length_variant = any(v.variant_type == "length" for v in product.variants.all())
 
     # Weekly history: show last N weeks (e.g., 4) as cards, independent of selected week
     history_weeks_count = 4
     # Compute current (this) Monday; allow future weeks to be shown
-    today = dt_date.today()
     current_week_start = today - dt_timedelta(days=today.weekday())
     # Anchor to the most recent existing (can be future)
     latest_week_start = (
@@ -1630,7 +1537,7 @@ def band_of_the_week(request):
     history_starts = [start_base - dt_timedelta(weeks=i) for i in range(history_weeks_count)]
     weekly_history = (
         BandOfTheWeek.objects
-        .filter(week_start__in=history_starts, product__status="published")
+        .filter(week_start__in=history_starts, product_id__in=public.values("pk"))
         .select_related("product__category")
         .prefetch_related("product__gallery_images")
         .order_by("-week_start")
@@ -1647,7 +1554,7 @@ def band_of_the_week(request):
     # Determine if we can paginate further back/forward
     min_week_start = (
         BandOfTheWeek.objects
-        .filter(product__status="published")
+        .filter(product_id__in=public.values("pk"))
         .order_by("week_start")
         .values_list("week_start", flat=True)
         .first()
@@ -1659,8 +1566,7 @@ def band_of_the_week(request):
 
     context = {
         "product": product,
-        "original_price": original_price,
-        "discounted_price": discounted_price,
+        "display_sale": display_sale,
         "product_stock_range": product_stock_range,
         "has_length_variant": has_length_variant,
         "breadcrumbs": breadcrumbs,
@@ -1668,8 +1574,8 @@ def band_of_the_week(request):
         "deal_week_start": getattr(deal, 'week_start', None),
         "deal_week_end": (getattr(deal, 'week_start', None) + dt_timedelta(days=6)) if getattr(deal, 'week_start', None) else None,
         # Week state helpers
-        "is_current_week": (getattr(deal, 'week_start', None) == (dt_date.today() - dt_timedelta(days=dt_date.today().weekday()))),
-        "is_future_week": (getattr(deal, 'week_start', None) and getattr(deal, 'week_start', None) > (dt_date.today() - dt_timedelta(days=dt_date.today().weekday()))),
+        "is_current_week": (getattr(deal, 'week_start', None) == (today - dt_timedelta(days=today.weekday()))),
+        "is_future_week": future,
         # Weekly history context (last 4 weeks)
         "history": history,
         "history_offset": history_offset,
@@ -1679,11 +1585,7 @@ def band_of_the_week(request):
         "selected_week_start": (selected_date - dt_timedelta(days=selected_date.weekday())),
         "current_week_start": current_week_start,
         "selected_date": selected_date,
-        "total_stock": total_stock,
-        # SKU context
-        "sizes": size_list,
-        "device_models": model_list,
-        "sku_data_json": json.dumps(sku_data),
+        **variant_context,
     }
     return render(request, "store/band_of_the_week.html", context)
 
@@ -1698,6 +1600,8 @@ def band_of_the_week_history(request):
     except Exception:
         history_offset = 0
 
+    public = public_products(Taxonomy()).values("pk")
+
     # Determine anchor: the latest available (can be future)
     latest_week_start = (
         BandOfTheWeek.objects
@@ -1706,7 +1610,7 @@ def band_of_the_week_history(request):
         .first()
     )
     if not latest_week_start:
-        latest_week_start = dt_date.today() - dt_timedelta(days=dt_date.today().weekday())
+        latest_week_start = BandOfTheWeek._to_week_start(timezone.localdate())
 
     history_weeks_count = 4
     start_base = latest_week_start - dt_timedelta(weeks=history_offset * history_weeks_count)
@@ -1714,7 +1618,7 @@ def band_of_the_week_history(request):
 
     weekly_history = (
         BandOfTheWeek.objects
-        .filter(week_start__in=history_starts, product__status="published")
+        .filter(week_start__in=history_starts, product_id__in=public)
         .select_related("product__category")
         .order_by("-week_start")
     )
@@ -1729,7 +1633,7 @@ def band_of_the_week_history(request):
 
     min_week_start = (
         BandOfTheWeek.objects
-        .filter(product__status="published")
+        .filter(product_id__in=public)
         .order_by("week_start")
         .values_list("week_start", flat=True)
         .first()
@@ -1748,6 +1652,31 @@ def band_of_the_week_history(request):
     })
 
 
+def _hex_to_rgb(hex_code):
+    """Convert #RRGGBB or #RGB to integer RGB tuple."""
+    if not isinstance(hex_code, str):
+        return (0, 0, 0)
+    s = hex_code.strip().lstrip('#')
+    if len(s) == 3:
+        try:
+            r, g, b = (int(s[0]*2, 16), int(s[1]*2, 16), int(s[2]*2, 16))
+            return (r, g, b)
+        except Exception:
+            return (0, 0, 0)
+    if len(s) == 6:
+        try:
+            r, g, b = (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+            return (r, g, b)
+        except Exception:
+            return (0, 0, 0)
+    return (0, 0, 0)
+
+def _perceived_brightness(hex_code):
+    """Return perceived brightness (0-255) using ITU-R BT.601 weights."""
+    r, g, b = _hex_to_rgb(hex_code)
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
 def published_shop_categories():
     leaves = store_models.Category.objects.filter(status="published")
     children = store_models.Category.objects.filter(status="published").prefetch_related(
@@ -1758,9 +1687,9 @@ def published_shop_categories():
     )
 
 
-def shop(request):
+def legacy_shop(request):
     products_list = (
-        store_models.Product.objects.filter(status="published")
+        public_products(Taxonomy()).with_catalog_price().order_by("sku", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
     )
     products = paginate_queryset(request, products_list, 20)
@@ -1799,32 +1728,15 @@ def shop(request):
         "breadcrumbs": breadcrumbs,
     }
     context["is_shop"] = True
-    return render(request, "store/shop.html", context)
+    return render(request, "store/shop_legacy.html", context)
 
 
-def sale(request):
+def legacy_sale(request):
     products_list = (
-        store_models.Product.objects.filter(status="published", on_sale=True)
+        public_products(Taxonomy()).filter(on_sale=True).with_catalog_price().order_by("sku", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
     )
     products = paginate_queryset(request, products_list, 20)
-
-    categories = published_shop_categories()
-    color_groups = list(store_models.ColorGroup.objects.all())
-    color_groups.sort(key=lambda cg: _perceived_brightness(getattr(cg, "hex_code", "")), reverse=True)
-
-    item_display = [
-        {"id": "12", "value": 12},
-        {"id": "20", "value": 20},
-        {"id": "40", "value": 40},
-        {"id": "60", "value": 60},
-        {"id": "100", "value": 100},
-    ]
-
-    prices = [
-        {"id": "lowest", "value": "Най-висока към най-ниска"},
-        {"id": "highest", "value": "Най-ниска към най-висока"},
-    ]
 
     breadcrumbs = [
         {"label": "Начална Страница", "url": reverse("store:index")},
@@ -1852,35 +1764,18 @@ def sale(request):
     context = {
         "products": products,
         "products_list": products_list,
-        "categories": categories,
-        "color_groups": color_groups,
-        "item_display": item_display,
-        "prices": prices,
         "user_wishlist_products": get_user_wishlist_products(request),
         "breadcrumbs": breadcrumbs,
     }
-    context["is_shop"] = True
     context["halloween_bats_top"] = halloween_bats_top
     context["halloween_bats_bottom"] = halloween_bats_bottom
     context["valentine_hearts_top"] = valentine_hearts_top
     context["valentine_hearts_bottom"] = valentine_hearts_bottom
-    return render(request, "store/sale.html", context)
+    return render(request, "store/sale_legacy.html", context)
 
 
-def category_from_path(request, category_path):
-    # Staff can open a disabled category from the admin "View" link.
-    category = None
-    parent = None
-    for slug in category_path.strip("/").split("/"):
-        lookup = {"slug": slug, "parent": parent}
-        if not request.user.is_staff:
-            lookup["status"] = "published"
-        category = get_object_or_404(Category, **lookup)
-        parent = category
-    return category
 
-
-def category(request, category_path):
+def legacy_category(request, category_path):
     category = category_from_path(request, category_path)
 
     category = Category.objects.select_related('parent', 'parent__parent').get(pk=category.pk)
@@ -1900,9 +1795,10 @@ def category(request, category_path):
     all_sub.is_all = True
     subcategories_with_all = [all_sub] + child_categories
 
+    taxonomy = listing_taxonomy(request, category)
     # Products in this category including additional placements
     products_list = (
-        Product.objects.filter(status="published")
+        public_products(taxonomy).with_catalog_price().order_by("sku", "pk")
         .filter(models.Q(category=category) | models.Q(additional_categories=category))
         .select_related('category', 'category__parent', 'category__parent__parent')
         .distinct()
@@ -1926,51 +1822,26 @@ def category(request, category_path):
         "breadcrumbs": breadcrumbs,
     }
     querydict = request.GET.copy()
-    if "page" in querydict:
-        del querydict["page"]
+    querydict.pop("page", None)
+    querydict.pop("in_stock", None)
     querystring = querydict.urlencode()
     context["querystring"] = querystring
-    return render(request, "store/category.html", context)
+    response = render(request, "store/category_legacy.html", context)
+    if request.user.is_staff and any(node.status != "published" for node in [*ancestors, category]):
+        response["X-Robots-Tag"] = "noindex, follow"
+        response["Cache-Control"] = "private, no-store"
+    return response
 
 
-# Utility functions for category tree traversal (for zero-query descendant lookup)
-def find_category_node(tree, cat_id):
-    """Find a node in the tree by ID."""
-    if not tree:
-        return None
-    for node in tree:
-        if node.id == cat_id:
-            return node
-        found = find_category_node(getattr(node, "children", []), cat_id)
-        if found:
-            return found
-    return None
-
-
-def collect_descendant_ids(node):
-    """Recursively collect all descendant IDs from a tree node."""
-    ids = []
-    for child in getattr(node, "children", []):
-        ids.append(child.id)
-        ids += collect_descendant_ids(child)
-    return ids
-
-
-def category_all_sub(request, category_path):
+def legacy_category_all_sub(request, category_path):
     category = category_from_path(request, category_path)
 
-    # Get descendant ids from the cached category tree (zero queries once warm)
-    from .context_processors import get_category_tree
-    category_tree = get_category_tree()
-    node = find_category_node(category_tree, category.id)
-    if node:
-        descendant_ids = [node.id] + collect_descendant_ids(node)
-    else:
-        descendant_ids = [category.id]
+    taxonomy = listing_taxonomy(request, category)
+    descendant_ids = taxonomy.descendants(category.pk)
 
     # Include products whose primary or additional categories are within descendant ids
     products_list = (
-        Product.objects.filter(status="published")
+        public_products(taxonomy).with_catalog_price().order_by("sku", "pk")
         .filter(models.Q(category_id__in=descendant_ids) | models.Q(additional_categories__in=descendant_ids))
         .select_related('category', 'category__parent', 'category__parent__parent')
         .distinct()
@@ -2002,89 +1873,64 @@ def category_all_sub(request, category_path):
         "all_sub_mode": True,
     }
     querydict = request.GET.copy()
-    if "page" in querydict:
-        del querydict["page"]
+    querydict.pop("page", None)
+    querydict.pop("in_stock", None)
     querystring = querydict.urlencode()
     context["querystring"] = querystring
-    return render(request, "store/category.html", context)
+    response = render(request, "store/category_legacy.html", context)
+    if request.user.is_staff and any(node.status != "published" for node in [*ancestors, category]):
+        response["X-Robots-Tag"] = "noindex, follow"
+        response["Cache-Control"] = "private, no-store"
+    return response
+
+
+
+def category_from_path(request, category_path):
+    # Staff can open a disabled category from the admin "View" link.
+    category = None
+    parent = None
+    for slug in category_path.strip("/").split("/"):
+        candidates = Category.objects.filter(slug=slug, parent=parent).order_by("sku", "pk")
+        category = candidates.filter(status="published").first()
+        if category is None and request.user.is_staff:
+            category = candidates.first()
+        if category is None or (parent is not None and slug == "all" and not request.user.is_staff):
+            raise Http404
+        parent = category
+    return category
+
+
+
+
+def listing_taxonomy(request, category):
+    taxonomy = Taxonomy()
+    if request.user.is_staff and category.pk not in taxonomy.paths:
+        return Taxonomy(preview_category=category)
+    return taxonomy
 
 
 def product_detail(request, category_path, product_slug):
     # Traverse the category path to resolve the correct category
-    slugs = category_path.strip("/").split("/")
-    category = None
-    parent = None
-    for slug in slugs:
-        category = get_object_or_404(Category, slug=slug, parent=parent)
-        parent = category
-
-    # Fetch the product with all related data to minimize queries.
-    # Staff can open a disabled product from the admin "View" link.
-    lookup = {"slug": product_slug, "category": category}
-    if not request.user.is_staff:
-        lookup["status"] = "published"
-    product = get_object_or_404(
-        Product.objects
-            .select_related('category', 'category__parent', 'category__parent__parent')
-            .prefetch_related('gallery_images', 'colors', 'variants__variant_items'),
-        **lookup,
+    category = category_from_path(request, category_path)
+    candidates = (
+        Product.objects.filter(slug=product_slug, category=category).with_catalog_price()
+        .select_related("category", "category__parent", "category__parent__parent")
+        .prefetch_related("gallery_images", "colors", "variants__variant_items")
+        .order_by("sku", "pk")
     )
+    product = candidates.filter(status="published").first()
+    if product is None and request.user.is_staff:
+        product = candidates.first()
+    if product is None:
+        raise Http404
 
-    # Load SKU items for size/model options
-    sku_items = (
-        store_models.ProductItem.objects.filter(product=product)
-        .select_related("size")
-        .prefetch_related("device_models")
-    )
-    # Distinct sizes ordered by sort_order
-    size_list = []
-    seen_sizes = set()
-    for it in sku_items:
-        if it.size and it.size.id not in seen_sizes:
-            size_list.append(it.size)
-            seen_sizes.add(it.size.id)
-    size_list.sort(key=lambda s: (s.sort_order, s.name.lower()))
-
-    # Distinct device models ordered by sort_order then name
-    model_list = []
-    seen_models = set()
-    for it in sku_items:
-        for dm in it.device_models.all():
-            if dm.id not in seen_models:
-                model_list.append(dm)
-                seen_models.add(dm.id)
-    model_list.sort(key=lambda m: (getattr(m, "sort_order", 0), m.name.lower()))
-
-    # Build SKU price delta map for front-end (also include qty per exact SKU)
-    sku_data = []
-    try:
-        for it in sku_items:
-            size_name = getattr(it.size, "name", None)
-            delta_val = float(getattr(it, "price_delta", 0) or 0)
-            qty_val = int(getattr(it, "quantity", 0) or 0)
-            dms = list(it.device_models.all())
-            if dms:
-                for dm in dms:
-                    sku_data.append({
-                        "size": size_name,
-                        "model": dm.name,
-                        "delta": delta_val,
-                        "qty": qty_val,
-                    })
-            else:
-                sku_data.append({
-                    "size": size_name,
-                    "model": None,
-                    "delta": delta_val,
-                    "qty": qty_val,
-                })
-    except Exception:
-        sku_data = []
+    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context()
 
     # Prepare related products (from the same category, exclude self)
     related_products_list = (
-        Product.objects.filter(category=category, status="published")
+        public_products(listing_taxonomy(request, category)).filter(category=category).with_catalog_price()
         .exclude(id=product.id)
+        .order_by("sku", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')
     )
@@ -2097,12 +1943,7 @@ def product_detail(request, category_path, product_slug):
     has_specification_variant = any(
         v.variant_type == "specification" for v in product.variants.all()
     )
-    # Total stock across SKUs (fallback to product.stock if no items yet)
-    try:
-        total_stock = max([max(0, int(getattr(it, "quantity", 0))) for it in sku_items] or [int(product.stock or 0)])
-    except Exception:
-        total_stock = int(product.stock or 0)
-    product_stock_range = range(1, (total_stock or 0) + 1)
+    product_stock_range = range(1, variant_context["total_stock"] + 1)
 
     # Breadcrumbs (use full path, using select_related category for zero extra queries)
     ancestors = get_category_ancestors(product.category)
@@ -2120,10 +1961,8 @@ def product_detail(request, category_path, product_slug):
         "breadcrumbs": breadcrumbs,
         "has_length_variant": has_length_variant,
         "has_specification_variant": has_specification_variant,
-        "sizes": size_list,
-        "device_models": model_list,
-        "sku_data_json": json.dumps(sku_data),
-        "total_stock": total_stock,
+        **variant_context,
+        "display_sale": product.catalog_price if product.catalog_weekly or product.catalog_sale else None,
         "staff_preview": request.user.is_staff and product.status != "published",
     }
     # For mystery box, provide only the product's model groups as-is
@@ -2148,291 +1987,97 @@ def product_detail(request, category_path, product_slug):
             if devices_list:
                 groups_for_ui.append({"group": g, "devices": devices_list})
         context["mystery_groups"] = groups_for_ui
-    return render(request, "store/product_detail.html", context)
+    response = render(request, "store/product_detail.html", context)
+    if context["staff_preview"] or any(node.status != "published" for node in [*ancestors, category]):
+        response["X-Robots-Tag"] = "noindex, follow"
+        response["Cache-Control"] = "private, no-store"
+    return response
 
 
+@require_POST
+@transaction.atomic
 def add_to_cart(request):
-    # Get parameters from the request (ID, model, size, quantity, cart_id)
-    id = request.GET.get("id")
-    qty = request.GET.get("qty")
-    model = request.GET.get("model")  # device model name
-    size = request.GET.get("size")    # size name
-    cart_id = request.GET.get("cart_id")
-    item_id = request.GET.get("item_id")
-    note = request.GET.get("note")
-    # Support both mystery_devices and mystery_devices[] param keys
-    devices_list = request.GET.getlist("mystery_devices") or request.GET.getlist("mystery_devices[]")
-    request.session["cart_id"] = cart_id
-
-    # If item_id is provided, update cart item directly (from cart page +/- buttons)
-    if item_id:
-        cart_item = store_models.Cart.objects.filter(
-            id=item_id, cart_id=cart_id
-        ).first()
-        if not cart_item:
-            return JsonResponse({"error": "Cart item not found"}, status=404)
-        new_qty = cart_item.qty + int(qty)
-        if new_qty < 1:
-            cart_item.delete()
-            message = "Продуктът е изтрит от количката"
-            total_cart_items = store_models.Cart.objects.filter(cart_id=cart_id)
-            cart_sub_total = (
-                store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-                    sub_total=models.Sum("sub_total")
-                )["sub_total"]
-                or 0.00
-            )
-            return JsonResponse(
-                {
-                    "message": message,
-                    "total_cart_items": total_cart_items.count(),
-                    "cart_sub_total": "{:,.2f}".format(cart_sub_total),
-                    "item_sub_total": "0.00",
-                    "current_qty": 0,
-                }
-            )
-        cart_item.qty = new_qty
-        cart_item.price = cart_item.product.effective_price
-        # Apply product-level promo: charge only for paid units
-        try:
-            paid_units = cart_item.product.compute_promo_paid_units(cart_item.qty)
-        except Exception:
-            paid_units = cart_item.qty
-        cart_item.sub_total = Decimal(cart_item.product.effective_price) * Decimal(paid_units)
-        cart_item.user = request.user if request.user.is_authenticated else None
-        cart_item.cart_id = cart_id
-        cart_item.save()
-        # After saving the change, normalize promos across product variants in this cart
-        try:
-            recalc_cart_group_promos(store_models.Cart.objects.filter(cart_id=cart_id))
-        except Exception:
-            pass
-        message = "Koличката е обновена"
-        total_cart_items = store_models.Cart.objects.filter(cart_id=cart_id)
-        cart_sub_total = store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-            sub_total=models.Sum("sub_total")
-        )["sub_total"]
-        # Build promo map for dynamic UI update
-        promo_map = {}
-        try:
-            for ci in store_models.Cart.objects.filter(cart_id=cart_id):
-                promo_map[str(ci.id)] = int(getattr(ci, "promo_free_units", 0) or 0)
-        except Exception:
-            pass
-        return JsonResponse(
-            {
-                "message": message,
-                "total_cart_items": total_cart_items.count(),
-                "cart_sub_total": "{:,.2f}".format(cart_sub_total),
-                "item_sub_total": "{:,.2f}".format(cart_item.sub_total),
-                "current_qty": cart_item.qty,
-                "promo_free_units_by_item": promo_map,
-            }
-        )
-
-    # Validate required fields for product detail add-to-cart
-    if not id or not qty or not cart_id:
+    item_id = request.POST.get("item_id")
+    product_id = request.POST.get("id")
+    size = request.POST.get("size") or None
+    model = request.POST.get("model") or None
+    try:
+        change = int(request.POST.get("qty", ""))
+    except ValueError:
+        return JsonResponse({"error": "Невалидно количество."}, status=400)
+    if not change or abs(change) > 2_147_483_647 or max(len(size or ""), len(model or "")) > 100:
         return JsonResponse({"error": "Невалидна заявка."}, status=400)
-
-    # Try to fetch the product, return an error if it doesn't exist
-    try:
-        product = store_models.Product.objects.get(status="published", id=id)
-    except store_models.Product.DoesNotExist:
-        return JsonResponse({"error": "Product not found"}, status=404)
-
-    # For mystery box, device selection is optional
-
-    # Check if product has any SKU items at all
-    has_any_skus = store_models.ProductItem.objects.filter(product=product).exists()
-
-    sku = None
-    unit_price = None
-
-    if has_any_skus:
-        # If product has ProductItems with size/model, require corresponding selection when relevant
-        has_size_dimension = store_models.ProductItem.objects.filter(product=product, size__isnull=False).exists()
-        has_model_dimension = store_models.ProductItem.objects.filter(product=product, device_models__isnull=False).exists()
-        if has_size_dimension and not (request.GET.get("size")):
-            return JsonResponse({"error": "Моля, изберете размер."}, status=400)
-        if has_model_dimension and not (request.GET.get("model")):
-            return JsonResponse({"error": "Моля, изберете модел."}, status=400)
-
-        # Resolve SKU by size/model selection and validate stock per SKU
-        selected_size = None
-        if size:
-            selected_size = store_models.Size.objects.filter(name=size).first()
-            if not selected_size:
-                return JsonResponse({"error": "Невалиден размер."}, status=400)
-
-        selected_model = None
-        if model:
-            selected_model = store_models.DeviceModel.objects.filter(name=model).first()
-            if not selected_model:
-                return JsonResponse({"error": "Невалиден модел."}, status=400)
-
-        # Find SKU candidates
-        sku_qs = store_models.ProductItem.objects.filter(product=product)
-        if selected_size:
-            sku_qs = sku_qs.filter(size=selected_size)
-        if selected_model:
-            sku_qs = sku_qs.filter(device_models=selected_model)
-
-        sku = sku_qs.first()
-        if not sku:
-            return JsonResponse({"error": "Избраната комбинация не е налична."}, status=400)
-
-        if int(qty) > int(getattr(sku, "quantity", 0)):
-            return JsonResponse({"error": "Недостатъчна наличност."}, status=404)
-        unit_price = sku.effective_price
+    if any(value and (len(value) > 10 or not value.isascii() or not value.isdecimal()
+                      or int(value) > 2_147_483_647) for value in (item_id, product_id)):
+        return JsonResponse({"error": "Невалидна заявка."}, status=400)
+    user = request.user if request.user.is_authenticated else None
+    lines = session_cart(request)
+    if item_id:
+        line = lines.filter(pk=item_id).first()
+        if line is None:
+            return JsonResponse({"error": "Артикулът не е намерен."}, status=404)
+        product_id = line.product_id
     else:
-        # No SKU items: use product-level stock and price
-        if int(qty) > int(product.stock or 0):
-            return JsonResponse({"error": "Недостатъчна наличност."}, status=404)
-        unit_price = product.effective_price
+        if not product_id or change < 1:
+            return JsonResponse({"error": "Невалидна заявка."}, status=400)
+        line = None
 
-    cart_item = store_models.Cart.objects.filter(
-        cart_id=cart_id,
-        product=product,
-        model=model,
-        size=size,
-    ).first()
-    # Do not merge mystery box lines (custom selections should be separate)
-    if getattr(product, "is_mystery_box", False):
-        cart_item = None
+    product = Product.objects.select_for_update(no_key=True).filter(pk=product_id).first()
+    if product is None:
+        return JsonResponse({"error": "Продуктът не е намерен."}, status=404)
+    # Serialize updates to the same inventory pool within a cart.
+    siblings = list(lines.filter(product=product).select_for_update().order_by("pk"))
+    if item_id:
+        line = next((item for item in siblings if item.pk == line.pk), None)
+        if line is None:
+            return JsonResponse({"error": "Артикулът не е намерен."}, status=404)
+    elif not product.is_mystery_box:
+        line = next((item for item in siblings if (item.size or None, item.model or None) == (size, model)), None)
 
-    if cart_item:
-        new_qty = cart_item.qty + int(qty)
-        if new_qty < 1:
-            cart_item.delete()
-            message = "Продуктът е изтрит от количката"
-            # recalculate cart_sub_total after deletion
-            total_cart_items = store_models.Cart.objects.filter(cart_id=cart_id)
-            cart_sub_total = (
-                store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-                    sub_total=models.Sum("sub_total")
-                )["sub_total"]
-                or 0.00
-            )
-            return JsonResponse(
-                {
-                    "message": message,
-                    "total_cart_items": total_cart_items.count(),
-                    "cart_sub_total": "{:,.2f}".format(cart_sub_total),
-                    "item_sub_total": "0.00",
-                    "current_qty": 0,
-                }
-            )
-        cart_item.qty = new_qty
-        # Resolve price from current cart line selection when possible
-        if not sku:
-            # Try to resolve SKU based on stored size/model on cart item
-            try:
-                sku_try = store_models.ProductItem.objects.filter(product=cart_item.product)
-                if cart_item.size:
-                    sku_try = sku_try.filter(size__name=cart_item.size)
-                else:
-                    sku_try = sku_try.filter(size__isnull=True)
-                if cart_item.model:
-                    sku_try = sku_try.filter(device_models__name=cart_item.model)
-                sku_resolved = sku_try.first()
-                line_price = sku_resolved.effective_price if sku_resolved else cart_item.product.effective_price
-            except Exception:
-                line_price = cart_item.product.effective_price
-        else:
-            line_price = sku.effective_price
-        cart_item.price = line_price
-        try:
-            paid_units = cart_item.product.compute_promo_paid_units(cart_item.qty)
-        except Exception:
-            paid_units = cart_item.qty
-        cart_item.sub_total = Decimal(line_price) * Decimal(paid_units)
-        cart_item.user = request.user if request.user.is_authenticated else None
-        cart_item.cart_id = cart_id
-        cart_item.size = size
-        cart_item.model = model
-        cart_item.save()
-        message = "Koличката е обновена"
+    if line is None:
+        line = store_models.Cart(product=product, size=size, model=model, user=user)
+        if product.is_mystery_box:
+            note = request.POST.get("note") or ""
+            line.note = note if not note.startswith(("prize:spin:", "prize:milestone:")) else ""
+            line.mystery_device_models = request.POST.getlist("mystery_devices") or request.POST.getlist("mystery_devices[]")
+    line.qty = (line.qty or 0) + change
+    if line.qty < 1:
+        line.delete()
+        line.sub_total = 0
+        message = "Продуктът е изтрит от количката"
     else:
-        if int(qty) < 1:
-            return JsonResponse(
-                {"error": "Cannot add less than 1 item to cart"}, status=400
-            )
-        cart = store_models.Cart()
-        cart.product = product
-        cart.qty = qty
-        cart.price = unit_price
-        cart.model = model
-        cart.size = size
         try:
-            paid_units = product.compute_promo_paid_units(int(qty))
-        except Exception:
-            paid_units = int(qty)
-        cart.sub_total = Decimal(unit_price) * Decimal(paid_units)
-        cart.user = request.user if request.user.is_authenticated else None
-        cart.cart_id = cart_id
-        # Attach mystery box customizations when applicable
-        if getattr(product, "is_mystery_box", False):
-            cart.note = note
-            # Store names for easy rendering; ensure it's a list of strings
-            try:
-                cart.mystery_device_models = [str(x) for x in (devices_list or [])]
-            except Exception:
-                cart.mystery_device_models = devices_list or []
-        cart.save()
-        # After adding a new line, normalize promos across product variants in this cart
-        try:
-            recalc_cart_group_promos(store_models.Cart.objects.filter(cart_id=cart_id))
-        except Exception:
-            pass
-        cart_item = cart
-        message = "Продуктът е добавен в количката"
+            # A stale sibling must be removable. Validate only the selected product's lines on addition.
+            matching = [item for item in siblings if item.pk != line.pk]
+            price = validate_purchase([line, *matching])[0]
+        except UnavailableSelection as exc:
+            return JsonResponse({"error": str(exc)}, status=409)
+        if not request.session.get("cart_id"):
+            request.session["cart_id"] = token_hex(16)
+            lines = session_cart(request)
+        line.cart_id = request.session["cart_id"]
+        line.price = price
+        line.sub_total = price * line.qty
+        message = "Koличката е обновена" if line.pk else "Продуктът е добавен в количката"
+        line.save()
 
-    # Count the total number of items in the cart
-    total_cart_items = store_models.Cart.objects.filter(cart_id=cart_id)
-    cart_sub_total = store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-        sub_total=models.Sum("sub_total")
-    )["sub_total"]
-
-    # Return the response with the cart update message and total cart items
-    promo_map = {}
-    try:
-        for ci in store_models.Cart.objects.filter(cart_id=cart_id):
-            promo_map[str(ci.id)] = int(getattr(ci, "promo_free_units", 0) or 0)
-    except Exception:
-        pass
-    return JsonResponse(
-        {
-            "message": message,
-            "total_cart_items": total_cart_items.count(),
-            "cart_sub_total": "{:,.2f}".format(cart_sub_total),
-            "item_sub_total": "{:,.2f}".format(cart_item.sub_total),
-            "current_qty": cart_item.qty,
-            "promo_free_units_by_item": promo_map,
-        }
-    )
+    recalc_cart_group_promos(lines.filter(product=product))
+    current = list(lines)
+    if line.pk:
+        line = next(item for item in current if item.pk == line.pk)
+    return JsonResponse({
+        "message": message,
+        "item_sub_total": "{:,.2f}".format(line.sub_total),
+        "current_qty": max(line.qty, 0),
+        **cart_totals(current),
+    })
 
 
 def cart(request):
-    if "cart_id" in request.session:
-        cart_id = request.session["cart_id"]
-    else:
-        cart_id = None
-
-    # Normalize promos across variants before rendering
-    try:
-        recalc_cart_group_promos(store_models.Cart.objects.filter(cart_id=cart_id))
-    except Exception:
-        pass
-
-    items = store_models.Cart.objects.filter(cart_id=cart_id).select_related(
-        "product",
-        "product__category",
-        "product__category__parent",
-        "product__category__parent__parent"
-    )
-    cart_sub_total = store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-        sub_total=models.Sum("sub_total")
-    )["sub_total"]
+    lines = session_cart(request)
+    recalc_cart_group_promos(lines)
+    items = lines.select_related("product__category__parent__parent")
+    cart_sub_total = lines.aggregate(sub_total=models.Sum("sub_total"))["sub_total"]
 
     if not items:
         messages.warning(request, "Количката е празна")
@@ -2454,84 +2099,65 @@ def cart(request):
     return render(request, "store/cart.html", context)
 
 
+def cart_totals(lines):
+    return {
+        "total_cart_items": len(lines),
+        "cart_sub_total": "{:,.2f}".format(sum(item.sub_total or 0 for item in lines)),
+        "lines": {str(item.pk): {
+            "qty": item.qty,
+            "unit_price": str(item.price),
+            "sub_total": str(item.sub_total),
+            "free_units": item.promo_free_units,
+        } for item in lines},
+    }
+
+
+@require_POST
+@transaction.atomic
 def delete_cart_item(request):
-    id = request.GET.get("id")
-    item_id = request.GET.get("item_id")
-    cart_id = request.GET.get("cart_id")
-
-    # Validate required fields
-    if not id and not item_id and not cart_id:
-        return JsonResponse({"error": "Item or Product id not found"}, status=400)
-
-    try:
-        product = store_models.Product.objects.get(status="published", id=id)
-    except store_models.Product.DoesNotExist:
-        return JsonResponse({"error": "Product not found"}, status=404)
-
-    # Check if the item is already in the cart
-    item = store_models.Cart.objects.get(product=product, id=item_id)
+    item_id = request.POST.get("item_id", "")
+    if not re.fullmatch(r"[0-9]{1,10}", item_id) or int(item_id) > 2_147_483_647:
+        return JsonResponse({"error": "Невалиден артикул."}, status=400)
+    lines = session_cart(request)
+    item = lines.filter(pk=item_id).first()
+    if item is None:
+        return JsonResponse({"error": "Артикулът не е намерен."}, status=404)
     item.delete()
-    # Normalize promos after deletion
-    try:
-        recalc_cart_group_promos(store_models.Cart.objects.filter(cart_id=cart_id))
-    except Exception:
-        pass
-
-    # Count the total number of items in the cart
-    total_cart_items = store_models.Cart.objects.filter(cart_id=cart_id)
-    cart_sub_total = store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-        sub_total=models.Sum("sub_total")
-    )["sub_total"]
-
-    promo_map = {}
-    try:
-        for ci in store_models.Cart.objects.filter(cart_id=cart_id):
-            promo_map[str(ci.id)] = int(getattr(ci, "promo_free_units", 0) or 0)
-    except Exception:
-        pass
-    return JsonResponse(
-        {
-            "message": "Продуктът е изтрит",
-            "total_cart_items": total_cart_items.count(),
-            "cart_sub_total": (
-                "{:,.2f}".format(cart_sub_total) if cart_sub_total else 0.00
-            ),
-            "promo_free_units_by_item": promo_map,
-        }
-    )
+    recalc_cart_group_promos(lines.filter(product_id=item.product_id))
+    return JsonResponse({
+        "message": "Продуктът е изтрит",
+        **cart_totals(list(lines)),
+    })
 
 
+@transaction.atomic
 def create_order(request):
     # Only allow POST; on GET direct the user back to the cart
     if request.method != "POST":
         messages.warning(request, "Моля, направете поръчка от количката.")
         return redirect("store:cart")
 
-    cart_id = request.session.get("cart_id")
-    items = store_models.Cart.objects.filter(cart_id=cart_id)
-
-    # Guard: empty cart
-    if not items.exists():
+    user = request.user if request.user.is_authenticated else None
+    cart_lines = session_cart(request)
+    items = list(cart_lines.select_for_update().order_by("pk"))
+    if not items:
         messages.error(request, "Количката е празна.")
         return redirect("store:cart")
 
-    cart_sub_total = store_models.Cart.objects.filter(cart_id=cart_id).aggregate(
-        sub_total=models.Sum("sub_total")
-    )["sub_total"] or 0
-
-    shipping = 0.00
-    order = store_models.Order()
-    order.sub_total = cart_sub_total
-    order.customer = request.user if request.user.is_authenticated else None
-    order.shipping = shipping
-    order.total = (order.sub_total or 0) + (order.shipping or 0)
-    order.save()
-
-    # Before snapshotting items to the order, recalc promos at cart level to ensure correct sub_totals
     try:
-        recalc_cart_group_promos(items)
-    except Exception:
-        pass
+        prices = validate_purchase(items)
+    except UnavailableSelection as exc:
+        messages.error(request, str(exc))
+        return redirect("store:cart")
+    for line, price in zip(items, prices):
+        line.price = price
+    store_models.Cart.objects.bulk_update(items, ["price"])
+    recalc_cart_group_promos(cart_lines)
+    items = list(cart_lines)
+    cart_sub_total = sum(item.sub_total or 0 for item in items)
+    order = store_models.Order.objects.create(
+        customer=user, sub_total=cart_sub_total, shipping=0, total=cart_sub_total,
+    )
 
     for i in items:
         # Snapshot price and sub_total exactly as in cart to avoid rounding/alloc mismatch
@@ -2859,6 +2485,10 @@ def cod_payment(request, order_id):
             action = _resolve_stripe_checkout(order, latest_attempt)
             if action is not None:
                 return redirect(action["returnUrl"])
+        try:
+            validate_order_stock(order)
+        except UnavailableSelection as exc:
+            return JsonResponse({"message": str(exc)}, status=409)
         order.payment_method = "cash_at_pickup" if order.is_pickup else "cash_on_delivery"
         order.payment_status = order.payment_method
         order.order_status = "received"
@@ -3125,11 +2755,20 @@ def stripe_payment(request, order_id):
     if amount_minor <= 0:
         return JsonResponse({"message": "Сумата за плащане трябва да е положителна."}, status=400)
 
+    stock_error = None
+    try:
+        validate_order_stock(order)
+    except UnavailableSelection as exc:
+        stock_error = str(exc)
+
     latest_attempt = order.stripe_checkout_attempts.order_by("-pk").first()
     if latest_attempt:
-        action = _resolve_stripe_checkout(order, latest_attempt, amount_minor)
+        action = _resolve_stripe_checkout(order, latest_attempt, None if stock_error else amount_minor)
         if action is not None:
             return JsonResponse(action)
+
+    if stock_error:
+        return JsonResponse({"message": stock_error}, status=409)
 
     reference = uuid4()
     try:
@@ -3308,7 +2947,13 @@ def set_payment_method(request, order_id):
 
 
 def filter_products(request):
-    products = store_models.Product.objects.filter(status="published")
+    from store.catalog.state import positive_int
+    from store.catalog.views import catalog_response
+
+    taxonomy = Taxonomy()
+    products = public_products(taxonomy).with_catalog_price().order_by("sku").select_related(
+        "category", "category__parent", "category__parent__parent",
+    ).prefetch_related("gallery_images")
 
     # Get filters from the AJAX request
     categories = request.GET.getlist("categories[]")
@@ -3321,19 +2966,10 @@ def filter_products(request):
 
     # Apply category filtering
     if categories:
-        # Use the cached category tree for descendant lookup
-        from .context_processors import get_category_tree
-        category_tree = get_category_tree()
-        all_category_ids = []
-        for cid in categories:
-            try:
-                cid_int = int(cid)
-                node = find_category_node(category_tree, cid_int)
-                if node:
-                    all_category_ids.append(node.id)
-                    all_category_ids.extend(collect_descendant_ids(node))
-            except Exception:
-                continue
+        try:
+            all_category_ids = taxonomy.descendants(*(positive_int(cid) for cid in categories[:24]))
+        except Http404:
+            all_category_ids = set()
         products = products.filter(
             models.Q(category__id__in=all_category_ids) |
             models.Q(additional_categories__id__in=all_category_ids)
@@ -3354,22 +2990,12 @@ def filter_products(request):
                 colors__group__id__in=color_group_ids
             ).distinct()
 
-    # Apply price ordering (by effective price: sale_price if lower, else price)
+    # Match the price shown on the cards.
     if price_order in {"lowest", "highest"}:
-        products = products.annotate(
-            sort_price=models.Case(
-                models.When(
-                    models.Q(sale_price__isnull=False) & models.Q(sale_price__lt=models.F("price")),
-                    then=models.F("sale_price"),
-                ),
-                default=models.F("price"),
-                output_field=models.DecimalField(max_digits=12, decimal_places=2),
-            )
-        )
         if price_order == "lowest":
-            products = products.order_by("-sort_price")
+            products = products.order_by(models.F("catalog_price").desc(nulls_last=True), "sku")
         else:
-            products = products.order_by("sort_price")
+            products = products.order_by(models.F("catalog_price").asc(nulls_last=True), "sku")
 
     # Apply search filter
     if search_filter:
@@ -3382,6 +3008,8 @@ def filter_products(request):
     # Determine items per page
     try:
         per_page = int(display) if display else 20
+        if per_page not in (12, 20, 40, 60, 100):
+            per_page = 20
     except Exception:
         per_page = 20
 
@@ -3412,13 +3040,13 @@ def filter_products(request):
         "partials/_pagination.html", {"products": products_page, "is_shop": True}
     )
 
-    return JsonResponse(
+    return catalog_response(JsonResponse(
         {
             "html": html,
             "pagination_html": pagination_html,
             "product_count": paginator.count,
         }
-    )
+    ))
 
 
 def order_tracker_page(request):

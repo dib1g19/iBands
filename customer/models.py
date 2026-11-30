@@ -9,11 +9,18 @@ class Wishlist(models.Model):
     product = models.ForeignKey(
         Product, on_delete=models.CASCADE, related_name="wishlist"
     )
-    # Anonymous session identifier (mirrors cart_id usage for Cart)
+    # Server-issued anonymous wishlist identifier.
     wishlist_id = models.CharField(max_length=1000, null=True, blank=True)
 
     class Meta:
         verbose_name_plural = "Wishlist"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "product"], name="wishlist_user_product_uniq"),
+            models.UniqueConstraint(
+                fields=["wishlist_id", "product"], condition=models.Q(user__isnull=True),
+                name="wishlist_guest_product_uniq",
+            ),
+        ]
 
     def __str__(self):
         if self.product.name:

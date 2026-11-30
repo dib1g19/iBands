@@ -1,4 +1,7 @@
+from django.contrib.postgres.search import SearchVector, SearchVectorField
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Floor, Upper
 from django.core.cache import cache
 from shortuuid.django_fields import ShortUUIDField
 from django.utils import timezone
@@ -8,6 +11,7 @@ from userauths import models as user_models
 from django.urls import reverse
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from ibands_site.images import convert_uploaded_images
+from store.catalog.text import search_text
 from store.utils import floor_to_cent
 
 STATUS = (
@@ -128,6 +132,14 @@ class Category(models.Model):
     def get_absolute_url(self):
         return reverse("store:category", args=[self.get_full_path()])
 
+    def clean(self):
+        super().clean()
+        slug = self.slug or slugify(self.title)
+        if self.parent_id and slug == "all":
+            raise ValidationError({"slug": "This slug is reserved for the all-products category page."})
+        if Category.objects.filter(parent_id=self.parent_id, slug=slug).exclude(pk=self.pk).exists():
+            raise ValidationError({"slug": "A category with this URL already exists under this parent."})
+
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = slugify(self.title)
@@ -197,7 +209,33 @@ class CategoryLink(models.Model):
         return f"{self.parent.title} → {self.child.title}"
 
 
+VALID_SALE = models.Q(sale_price__gt=0, sale_price__lt=models.F("price"))
+
+
+class ProductQuerySet(models.QuerySet):
+    def with_catalog_price(self):
+        current_deal = BandOfTheWeek.objects.filter(
+            week_start=BandOfTheWeek._to_week_start(timezone.localdate()),
+            product_id=models.OuterRef("pk"),
+        )
+        return self.alias(weekly_deal=models.Exists(current_deal)).annotate(
+            catalog_weekly=models.Case(
+                models.When(weekly_deal=True, price__gt=0, then=True), default=False,
+            ),
+            catalog_sale=models.Case(
+                models.When(VALID_SALE, then=True), default=False,
+            ),
+            catalog_price=models.Case(
+                models.When(catalog_weekly=True, then=Floor(models.F("price") * 50) / Decimal("100")),
+                models.When(VALID_SALE, then=models.F("sale_price")),
+                default=models.F("price"),
+                output_field=models.DecimalField(max_digits=12, decimal_places=2),
+            ),
+        )
+
+
 class Product(models.Model):
+    objects = ProductQuerySet.as_manager()
     name = models.CharField(max_length=255)
     # Optional override for the H1 title on the product detail page
     h1_override = models.CharField(
@@ -210,6 +248,14 @@ class Product(models.Model):
         upload_to="images", blank=True, null=True, default="default/default-image.avif"
     )
     description = CKEditor5Field(config_name="extends")
+    catalog_title_tokens = models.GeneratedField(
+        expression=SearchVector(search_text("name"), config="simple"),
+        output_field=SearchVectorField(), db_persist=True,
+    )
+    catalog_description_tokens = models.GeneratedField(
+        expression=SearchVector(search_text("description"), config="simple"),
+        output_field=SearchVectorField(), db_persist=True,
+    )
     meta_description = models.CharField(
         max_length=300, blank=True, null=True, help_text="Meta description for SEO"
     )
@@ -304,6 +350,13 @@ class Product(models.Model):
     class Meta:
         ordering = ["sku"]
         verbose_name_plural = "Products"
+        indexes = [
+            models.Index(Upper("sku"), name="product_upper_sku_idx"),
+            models.Index(
+                fields=["category", "slug", "sku"], condition=models.Q(status="published"),
+                name="product_public_path_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.name} ({self.sku})" if self.sku else self.name
@@ -312,13 +365,19 @@ class Product(models.Model):
         return Gallery.objects.filter(product=self)
 
     @property
+    def has_sale_price(self):
+        return self.sale_price is not None and self.price is not None and 0 < self.sale_price < self.price
+
+    @property
     def effective_price(self):
         """Price used for purchase: applies Band of the Week 50% discount if active,
         otherwise uses sale_price if valid, otherwise price.
         """
+        if "catalog_price" in self.__dict__:
+            return self.catalog_price
         # Apply Band of the Week discount (50% of base price) if this product is this week's band
         BandOfTheWeek = globals().get("BandOfTheWeek")
-        if BandOfTheWeek and self.price:
+        if BandOfTheWeek and self.price and self.price > 0:
             try:
                 current_week_deal = BandOfTheWeek.get_current_week()
                 if current_week_deal and current_week_deal.product_id == self.id:
@@ -328,16 +387,31 @@ class Product(models.Model):
                 pass
 
         # Fallback to regular sale logic
-        if self.sale_price and self.price and self.sale_price < self.price:
+        if self.has_sale_price:
             return self.sale_price
         return self.price
 
     @property
     def discount_percent(self):
-        if self.price and self.sale_price and self.sale_price < self.price:
+        if self.has_sale_price:
             discount = ((self.price - self.sale_price) / self.price) * 100
             return int(discount)
         return 0
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        slug = self.slug or slugify(self.name)
+        if self.category_id and Product.objects.filter(
+            category_id=self.category_id, slug=slug,
+        ).exclude(pk=self.pk).exists():
+            errors["slug"] = "A product with this URL already exists in the category."
+        for name in ("price", "sale_price"):
+            value = getattr(self, name)
+            if value is not None and value < 0:
+                errors[name] = "Price cannot be negative."
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         if not self.slug:
@@ -946,6 +1020,7 @@ class ProductItem(models.Model):
         indexes = [
             models.Index(fields=["product"]),
             models.Index(fields=["product", "size"]),
+            models.Index(Upper("sku"), name="productitem_upper_sku_idx"),
         ]
 
     def __str__(self):
@@ -1144,14 +1219,6 @@ class StoreThemeSettings(models.Model):
     def __str__(self) -> str:
         return f"Active: {self.active_campaign}"
 
-    @classmethod
-    def get_solo(cls):
-        """Return the single settings row, creating one with defaults if missing."""
-        obj = cls.objects.first()
-        if obj:
-            return obj
-        return cls.objects.create(active_campaign=cls.CAMPAIGN_DEFAULT)
-
     # Cached getter for active campaign (single DB hit, then cache)
     CACHE_KEY = "store.active_campaign"
     _local_active_campaign = None
@@ -1165,8 +1232,7 @@ class StoreThemeSettings(models.Model):
             cls._local_active_campaign = cached
             return cached
         try:
-            obj = cls.get_solo()
-            value = getattr(obj, "active_campaign", cls.CAMPAIGN_DEFAULT)
+            value = cls.objects.values_list("active_campaign", flat=True).first() or cls.CAMPAIGN_DEFAULT
         except Exception:
             value = cls.CAMPAIGN_DEFAULT
         cls._local_active_campaign = value

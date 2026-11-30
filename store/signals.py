@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models.signals import pre_save, post_save, post_delete
 from django.dispatch import receiver
 from .models import Order, Category, CategoryLink
@@ -44,9 +45,9 @@ def order_cancel_rewards(sender, instance, **kwargs):
 
 @receiver([post_save, post_delete], sender=Category)
 def clear_category_cache(sender, **kwargs):
-    invalidate_category_tree_cache()
+    transaction.on_commit(invalidate_category_tree_cache)
 
 
 @receiver([post_save, post_delete], sender=CategoryLink)
 def clear_category_link_cache(sender, **kwargs):
-    invalidate_category_tree_cache()
+    transaction.on_commit(invalidate_category_tree_cache)

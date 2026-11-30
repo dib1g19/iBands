@@ -1,6 +1,7 @@
 {% extends 'admin/base_site.html' %}
 {% block content %}
     <h1>{{ title }}</h1>
+    <p>Броячите изключват обновяванията на каталога и предложенията при търсене.</p>
     <ul>
         <li>Заявки от потребители: {{ stats.user_request_count }}</li>
         <li>Уникални потребители (по IP): {{ stats.user_request_unique_count }}</li>

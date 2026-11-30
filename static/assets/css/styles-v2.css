@@ -1351,6 +1351,11 @@ h6 {
     color: #121212;
 }
 
+.form-option .form-check-input:focus-visible ~ .form-option-label {
+    outline: 2px solid #121212;
+    outline-offset: 2px;
+}
+
 /*---------------- Ecommerce Detail Design --------------------*/
 
 .product-image {

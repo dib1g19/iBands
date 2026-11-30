@@ -3,7 +3,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib.auth import views as auth_views
-from django.contrib.sitemaps.views import sitemap
+from django.contrib.sitemaps.views import index as sitemap_index, sitemap
 from store.sitemaps import ProductSitemap, CategorySitemap, StaticViewSitemap
 from django.views.generic import TemplateView
 from store.views import custom_server_error
@@ -20,7 +20,8 @@ urlpatterns = [
     path("admin/stats/", admin.site.admin_view(stats_view), name="admin-stats"),
     path("admin/undo/<int:entry_id>/", admin.site.admin_view(undo_admin_change), name="admin-undo"),
     path("admin/", admin.site.urls),
-    path("sitemap.xml", sitemap, {"sitemaps": sitemaps}, name="django.contrib.sitemaps.views.sitemap"),
+    path("sitemap.xml", sitemap_index, {"sitemaps": sitemaps}, name="catalog-sitemap-index"),
+    path("sitemap-<section>.xml", sitemap, {"sitemaps": sitemaps}, name="django.contrib.sitemaps.views.sitemap"),
     path("", include("store.urls")),
     path("auth/", include("userauths.urls")),
     path("customer/", include("customer.urls")),

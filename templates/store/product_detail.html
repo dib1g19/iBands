@@ -53,9 +53,9 @@
                             </div>
                         {% endif %}
                         <div class="mb-3">
-                            {% if product.sale_price and product.sale_price < product.price %}
+                            {% if display_sale is not None %}
                                 <span class="fw-medium text-decoration-line-through fs-md me-1 price-regular">{{ product.price|dual_price }}</span>
-                                <span class="fw-semibold text-danger fs-lg me-3 price-sale">{{ product.sale_price|dual_price }}</span>
+                                <span class="fw-semibold text-danger fs-lg me-3 price-sale">{{ display_sale|dual_price }}</span>
                             {% else %}
                                 <span class="fw-semibold fs-lg me-3 price-regular">{{ product.price|dual_price }}</span>
                             {% endif %}
@@ -87,7 +87,7 @@
                             </div>
                         </div>
                     {% endif %}
-                    {% if device_models and not product.is_mystery_box %}
+                    {% if device_models %}
                         <div class="mb-3">
                             <p class="d-flex align-items-center mb-0 text-dark fw-medium">Модел:</p>
                             <div class="pt-2">
@@ -254,6 +254,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+    {{ sku_data|json_script:'sku-data' }}
     {{ block.super }}
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -262,7 +263,7 @@
           "id": "{{ product.id }}",
           "name": "{{ product.name|escapejs }}",
           "category": "{{ product.category.title|escapejs }}",
-          "price": {{ product.effective_price|floatformat:2 }},
+          "price": {{ product.effective_price|floatformat:"2u" }},
           "currency": "EUR"
         }]
       });
@@ -273,20 +274,23 @@
           content_ids: ['{{ product.id }}'],
           content_name: "{{ product.name|escapejs }}",
           content_category: "{{ product.category.title|escapejs }}",
-          value: {{ product.effective_price|floatformat:2 }},
+          value: {{ product.effective_price|floatformat:"2u" }},
           currency: "EUR"
         });
       }
     </script>
     <script>
       window.SkuPriceConfig = {
-        baseRegular: {{ product.price|default:0|floatformat:2 }},
-        baseSale: {{ product.sale_price|default:0|floatformat:2 }},
-        hasSale: {% if product.sale_price and product.sale_price < product.price %}true{% else %}false{% endif %},
-        skuData: {{ sku_data_json|safe }},
+        baseRegular: {{ product.price|default:0|floatformat:"2u" }},
+        baseSale: {{ display_sale|default:0|floatformat:"2u" }},
+        hasSale: {% if display_sale is not None %}true{% else %}false{% endif %},
+        skuData: JSON.parse(document.getElementById("sku-data").textContent),
+        hasSkus: {{ has_skus|yesno:"true,false" }},
+        requiresSize: {{ sizes|yesno:"true,false" }},
+        requiresModel: {{ device_models|yesno:"true,false" }},
         // Fallback for products without SKUs: use product.stock
-        fallbackMaxQty: {{ product.stock|default:0|floatformat:0 }}
+        fallbackMaxQty: {{ product.stock|default:0|floatformat:"0u" }}
       };
     </script>
-    <script src="{% static 'assets/js/sku_price_stock.js' %}"></script>
+    <script src="{% static 'assets/js/sku_price_stock-v2.js' %}?v=2"></script>
 {% endblock %}

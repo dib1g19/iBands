@@ -1,5 +1,5 @@
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
 from django.db import models
 from django.views.decorators.http import require_POST
@@ -9,8 +9,10 @@ from django.urls import reverse
 from store.prizes import customer_rewards, order_ladder, sync_order_milestones
 from store.utils import paginate_queryset
 from store import models as store_models
+from store.catalog.queries import public_products
+from store.catalog.taxonomy import Taxonomy
 from customer import models as customer_models
-from customer.utils import get_order_for_customer
+from customer.utils import get_order_for_customer, wishlist_owner
 
 
 def _account_orders():
@@ -80,16 +82,8 @@ def order_detail(request, order_id):
 
 
 def wishlist(request):
-    # Show wishlist for both authenticated and anonymous users
-    if request.user.is_authenticated:
-        wishlist_qs = customer_models.Wishlist.objects.filter(user=request.user)
-    else:
-        # Use session cart_id as anonymous wishlist identifier; do not create if not present
-        cart_id = request.session.get("cart_id")
-        wishlist_qs = customer_models.Wishlist.objects.filter(wishlist_id=cart_id)
-
-    wishlist_list = wishlist_qs.filter(
-        product__status="published"
+    wishlist_list = wishlist_owner(request).filter(
+        product__in=public_products(Taxonomy()).values("pk"),
     ).select_related(
         "product__category", "product__category__parent", "product__category__parent__parent"
     )
@@ -109,84 +103,34 @@ def wishlist(request):
     return render(request, "customer/wishlist.html", context)
 
 
+@require_POST
 def toggle_wishlist(request, id):
-    # Allow guests to toggle wishlist by binding to session cart_id
-    product = store_models.Product.objects.get(id=id)
-
-    # Ensure we have a session identifier similar to cart
-    cart_id = request.session.get("cart_id")
-    if not cart_id:
-        import random
-        cart_id = "".join(str(random.randint(0, 9)) for _ in range(10))
-        request.session["cart_id"] = cart_id
-
-    if request.user.is_authenticated:
-        wishlist_item, created = customer_models.Wishlist.objects.get_or_create(
-            product=product, user=request.user
-        )
-        if not created:
-            wishlist_item.delete()
-            total_wishlist_items = customer_models.Wishlist.objects.filter(
-                user=request.user, product__status="published"
-            ).count()
-            return JsonResponse(
-                {
-                    "status": "removed",
-                    "message": "Продуктът е премахнат от любими",
-                    "total_wishlist_items": total_wishlist_items,
-                }
-            )
+    action = request.POST.get("action")
+    if action not in ("add", "remove"):
+        return JsonResponse({"error": "Невалидна заявка."}, status=400)
+    if action == "add":
+        get_object_or_404(public_products(Taxonomy()), id=id)
+        if request.user.is_authenticated:
+            customer_models.Wishlist.objects.get_or_create(user=request.user, product_id=id)
         else:
-            # Optionally mark current session id for consistency (useful for header count if session is used elsewhere)
-            wishlist_item.wishlist_id = cart_id
-            wishlist_item.save(update_fields=["wishlist_id"])
-            total_wishlist_items = customer_models.Wishlist.objects.filter(
-                user=request.user, product__status="published"
-            ).count()
-            return JsonResponse(
-                {
-                    "status": "added",
-                    "message": "Продуктът е добавен в любими",
-                    "total_wishlist_items": total_wishlist_items,
-                }
+            wishlist_owner(request, create=True).get_or_create(
+                user=None, wishlist_id=request.session["guest_wishlist_id"], product_id=id,
             )
     else:
-        wishlist_item, created = customer_models.Wishlist.objects.get_or_create(
-            product=product, wishlist_id=cart_id
-        )
-        if not created:
-            wishlist_item.delete()
-            total_wishlist_items = customer_models.Wishlist.objects.filter(
-                wishlist_id=cart_id, product__status="published"
-            ).count()
-            return JsonResponse(
-                {
-                    "status": "removed",
-                    "message": "Продуктът е премахнат от любими",
-                    "total_wishlist_items": total_wishlist_items,
-                }
-            )
-        else:
-            total_wishlist_items = customer_models.Wishlist.objects.filter(
-                wishlist_id=cart_id, product__status="published"
-            ).count()
-            return JsonResponse(
-                {
-                    "status": "added",
-                    "message": "Продуктът е добавен в любими",
-                    "total_wishlist_items": total_wishlist_items,
-                }
-            )
+        wishlist_owner(request).filter(product_id=id).delete()
+    return JsonResponse({
+        "status": "added" if action == "add" else "removed",
+        "message": (
+            "Продуктът е добавен в любими" if action == "add" else "Продуктът е премахнат от любими"
+        ),
+        "total_wishlist_items": wishlist_owner(request).filter(product__status="published").count(),
+    })
 
 
+@require_POST
 def remove_from_wishlist(request, id):
-    # Remove wishlist item for both authenticated and anonymous users
     try:
-        if request.user.is_authenticated:
-            wishlist = customer_models.Wishlist.objects.get(user=request.user, id=id)
-        else:
-            cart_id = request.session.get("cart_id")
-            wishlist = customer_models.Wishlist.objects.get(wishlist_id=cart_id, id=id)
+        wishlist = wishlist_owner(request).get(id=id)
         wishlist.delete()
         messages.success(request, "Продуктът е премахнат от любими.")
     except customer_models.Wishlist.DoesNotExist:

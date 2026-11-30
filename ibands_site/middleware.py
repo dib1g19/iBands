@@ -30,6 +30,12 @@ class RequestCounterMiddleware:
             logger.debug("Request counter sadd failed for %s", key, exc_info=True)
 
     def __call__(self, request):
+        from store.catalog.views import is_fragment, listing, suggestions
+
+        response = self.get_response(request)
+        view = request.resolver_match.func if request.resolver_match else None
+        if view is suggestions or (view is listing and is_fragment(request)):
+            return response
         ip = self.get_client_ip(request)
         is_bot = self.is_bot_request(request)
 
@@ -40,7 +46,7 @@ class RequestCounterMiddleware:
             self._incr("user_request_count")
             self._track_ip("user_ips", ip)
 
-        return self.get_response(request)
+        return response
 
     @staticmethod
     def get_bot_request_count():

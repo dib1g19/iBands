@@ -1,3 +1,8 @@
+from secrets import token_hex
+
+from django.db import transaction
+from django.utils.crypto import salted_hmac
+
 from customer import models as customer_models
 from store import models as store_models
 from store.prizes import sync_order_milestones
@@ -27,23 +32,38 @@ def get_order_for_customer(user, order_id, queryset=None):
     return None
 
 
-def get_user_wishlist_products(request):
-    try:
-        published = {"product__status": "published"}
-        if request.user.is_authenticated:
-            return set(
-                customer_models.Wishlist.objects.filter(
-                    user=request.user, **published
-                ).values_list("product_id", flat=True)
-            )
-        # Anonymous: use session cart_id as the anonymous wishlist identifier
-        cart_id = request.session.get("cart_id")
-        if not cart_id:
-            return set()
-        return set(
-            customer_models.Wishlist.objects.filter(
-                wishlist_id=cart_id, **published
-            ).values_list("product_id", flat=True)
-        )
-    except Exception:
-        return set()
+def wishlist_owner(request, *, create=False):
+    if request.user.is_authenticated:
+        return customer_models.Wishlist.objects.filter(user=request.user)
+    guest_id = request.session.get("guest_wishlist_id")
+    if not guest_id and create:
+        session_key = request.session.session_key
+        if session_key:
+            guest_id = salted_hmac("customer.guest-wishlist", session_key, algorithm="sha256").hexdigest()
+        else:
+            guest_id = token_hex(32)
+        request.session["guest_wishlist_id"] = guest_id
+    if not guest_id:
+        return customer_models.Wishlist.objects.none()
+    return customer_models.Wishlist.objects.filter(wishlist_id=guest_id, user=None)
+
+
+def claim_guest_wishlist(request, user):
+    guest_id = request.session.get("guest_wishlist_id")
+    if not guest_id:
+        return
+    with transaction.atomic():
+        guest = customer_models.Wishlist.objects.filter(wishlist_id=guest_id, user=None)
+        customer_models.Wishlist.objects.bulk_create([
+            customer_models.Wishlist(user=user, product_id=product_id)
+            for product_id in guest.values_list("product_id", flat=True)
+        ], ignore_conflicts=True)
+        guest.delete()
+    request.session.pop("guest_wishlist_id", None)
+
+
+def get_user_wishlist_products(request, product_ids=None):
+    products = wishlist_owner(request).filter(product__status="published")
+    if product_ids is not None:
+        products = products.filter(product_id__in=product_ids)
+    return set(products.values_list("product_id", flat=True))

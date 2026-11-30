@@ -90,6 +90,8 @@ CACHES = {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
             # Keep the site up when Redis is unavailable or over quota.
             "IGNORE_EXCEPTIONS": True,
+            "SOCKET_CONNECT_TIMEOUT": 0.25,
+            "SOCKET_TIMEOUT": 0.25,
         },
     }
 }
@@ -428,3 +430,9 @@ LOGGING = {
         "level": "INFO",
     },
 }
+
+# Enable in production once the catalog browser and load checks pass.
+CATALOG_ENHANCED = env.bool("CATALOG_ENHANCED", default=False)
+CATALOG_ROUTES = env.list("CATALOG_ROUTES", default=[])
+CATALOG_COMPATIBILITY_ROOTS = env.list("CATALOG_COMPATIBILITY_ROOTS", cast=int, default=[])
+CATALOG_INDEXABLE_ALL_PATHS = env.list("CATALOG_INDEXABLE_ALL_PATHS", default=[])

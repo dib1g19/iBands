@@ -1,0 +1,20 @@
+{% load i18n %}
+<ul class="catalog-options">
+    {% for option in options %}
+        <li>
+            <label class="catalog-option{% if option.children %} catalog-option-parent{% endif %}">
+                <input type="checkbox" name="{{ key }}" value="{{ option.id }}"{% if option.checked %} checked{% endif %}>
+                {% if option.hex %}<span class="catalog-swatch" style="--swatch: {{ option.hex }}" aria-hidden="true"></span>{% endif %}
+                <span>{{ option.name }} <span class="catalog-option-count">({{ option.count }})</span></span>
+            </label>
+            {% if option.children %}
+                <details class="catalog-branch"{% if option.open %} open{% endif %}>
+                    <summary aria-label="{% blocktranslate with name=option.name %}Подкатегории на {{ name }}{% endblocktranslate %}">
+                        <span class="catalog-chevron" aria-hidden="true"></span>
+                    </summary>
+                    {% include 'store/catalog/_options.html' with options=option.children key=key only %}
+                </details>
+            {% endif %}
+        </li>
+    {% endfor %}
+</ul>

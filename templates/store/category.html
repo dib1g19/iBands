@@ -1,9 +1,9 @@
-{% extends 'base.html' %}
+{% extends 'store/catalog/base.html' %}
 {% load static %}
 {% load humanize %}
 
 {% block title %}
-    {{ category.get_full_name_path }}{% if category.meta_title %}
+    {{ category_title_path }}{% if category.meta_title %}
         - {{ category.meta_title }}
     {% endif %}
 {% endblock %}
@@ -25,7 +25,7 @@
             <h1 class="fw-bold mb-4">{{ category.title }}</h1>
             <!-- Subcategories Section -->
             {% if category.description %}
-                <div class="mb-3 fs-sm">{{ category.description|safe }}</div>
+                <div class="mb-3 fs-sm" hx-ignore>{{ category.description|safe }}</div>
             {% endif %}
             {% if subcategories|length > 1 and not all_sub_mode %}
                 <div class="mb-5">
@@ -33,18 +33,14 @@
                     <div class="row g-3 g-md-4">
                         {% for sub in subcategories %}
                             <div class="col-6 col-md-4 col-lg-3">
-                                <a class="subcategory-card" href="{% if sub.is_all %}{% url 'store:category_all_sub' category.get_full_path %}{% else %}{{ sub.get_absolute_url }}{% endif %}">
+                                <a class="subcategory-card" href="{{ sub.url }}">
                                     <div class="subcategory-card-media">
                                         {% if sub.marketing_image %}
                                             {% include 'store/_hover_image.html' with image=sub.marketing_image hover_image=sub.hover_image alt=sub.title %}
                                         {% endif %}
                                         <div class="subcategory-card-overlay">
                                             <div class="subcategory-card-title">
-                                                {% if sub.is_all %}
-                                                    Всички {{ category.title }}
-                                                {% else %}
-                                                    {{ sub.title }}
-                                                {% endif %}
+                                                {{ sub.title }}
                                             </div>
                                         </div>
                                     </div>
@@ -60,9 +56,9 @@
                     <div class="category-page row mb-5 gx-4">
                         <div class="col-12 col-md-6">
                             <div class="category-img-wrapper w-100">
-                                <img src="{{ category.marketing_image.url }}" class="img-fluid main-img" alt="{{ category.title }}" />
+                                {% if category.marketing_image %}<img src="{{ category.marketing_image.url }}" class="img-fluid main-img" alt="{{ category.title }}" />{% endif %}
                                 {% if category.hover_image %}
-                                    <img src="{{ category.hover_image.url }}" class="img-fluid hover-img d-md-none" alt="{{ category.title }}" />
+                                    <img src="{{ category.hover_image.url }}" class="img-fluid {% if category.marketing_image %}hover-img {% endif %}d-md-none" alt="{{ category.title }}" />
                                 {% endif %}
                             </div>
                         </div>
@@ -78,14 +74,7 @@
                 {% endif %}
             {% endif %}
 
-            <!-- Product List -->
-            <div class="row align-items-center rows-products" id="products-list">
-                {% for product in products %}
-                    {% include 'partials/_product_list.html' with product=product %}
-                {% endfor %}
-            </div>
-
-            {% include 'partials/_pagination.html' %}
+            {% include 'store/catalog/_shell.html' %}
         </div>
     </section>
 {% endblock %}

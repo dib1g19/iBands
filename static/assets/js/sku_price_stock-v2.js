@@ -14,21 +14,14 @@
     var selModel = document.querySelector('input[name="model"]:checked');
     var sizeVal = selSize ? selSize.value : null;
     var modelVal = selModel ? selModel.value : null;
-    var delta = 0;
-    var qty = null;
-
-    if (sizeVal && modelVal) {
-      var hitBoth = cfg.skuData.find(function (r) { return r.size === sizeVal && r.model === modelVal; });
-      if (hitBoth) { delta = hitBoth.delta || 0; qty = hitBoth.qty; }
-    }
-    if (qty === null && sizeVal) {
-      var hitSize = cfg.skuData.find(function (r) { return r.size === sizeVal && r.model === null; });
-      if (hitSize) { delta = hitSize.delta || 0; qty = hitSize.qty; }
-    }
-    if (qty === null && modelVal) {
-      var hitModel = cfg.skuData.find(function (r) { return r.size === null && r.model === modelVal; });
-      if (hitModel) { delta = hitModel.delta || 0; qty = hitModel.qty; }
-    }
+    var incomplete = (cfg.requiresSize && !sizeVal) || (cfg.requiresModel && !modelVal);
+    var selected = cfg.skuData.find(function (row) {
+      return row.size === sizeVal && row.model === modelVal;
+    });
+    var delta = selected ? selected.delta : 0;
+    var qty = cfg.hasSkus ? (selected ? selected.qty : 0) : cfg.fallbackMaxQty;
+    var price = (cfg.hasSale ? cfg.baseSale : cfg.baseRegular) + delta;
+    if (price < 0) qty = 0;
 
     var newRegular = cfg.baseRegular + delta;
     if (cfg.hasSale) {
@@ -39,20 +32,14 @@
       regEls.forEach(function (el) { el.textContent = formatDualCurrency(newRegular); });
     }
 
-    if (stockEl && qty !== null) {
-      if (qty > 0) {
-        stockEl.textContent = 'В наличност';
-        stockEl.classList.remove('bg-danger');
-        stockEl.classList.add('bg-success');
-      } else {
-        stockEl.textContent = 'Няма наличност';
-        stockEl.classList.remove('bg-success');
-        stockEl.classList.add('bg-danger');
-      }
+    if (stockEl) {
+      stockEl.textContent = incomplete ? 'Изберете вариант' : (qty > 0 ? 'В наличност' : 'Няма наличност');
+      stockEl.classList.toggle('bg-success', !incomplete && qty > 0);
+      stockEl.classList.toggle('bg-danger', !incomplete && qty <= 0);
+      stockEl.classList.toggle('bg-secondary', incomplete);
     }
 
-    // Update quantity selector to max available for current selection (or max across all)
-    var maxForSelection = (qty !== null) ? Math.max(0, parseInt(qty, 10) || 0) : (cfg.maxQty || 0);
+    var maxForSelection = incomplete ? 0 : qty;
     var qtySelect = document.querySelector('select.quantity');
     if (qtySelect) {
       var prev = parseInt(qtySelect.value, 10) || 1;
@@ -87,21 +74,6 @@
   function init() {
     var cfg = (window.SkuPriceConfig || {});
     if (!cfg || !Array.isArray(cfg.skuData)) return;
-    // Precompute max available across all SKUs for initial quantity selector,
-    // but honor an explicit maxQty provided by server (e.g., product.stock when no SKUs)
-    var computedMax = 0;
-    try {
-      computedMax = cfg.skuData.reduce(function (acc, r) {
-        var q = parseInt(r.qty, 10) || 0; return Math.max(acc, q);
-      }, 0);
-    } catch (e) { computedMax = 0; }
-    if (typeof cfg.maxQty === 'number') {
-      cfg.maxQty = Math.max(cfg.maxQty, computedMax);
-    } else if (typeof cfg.fallbackMaxQty === 'number') {
-      cfg.maxQty = Math.max(cfg.fallbackMaxQty || 0, computedMax);
-    } else {
-      cfg.maxQty = computedMax;
-    }
     var handler = function () { recompute(cfg); };
     document.addEventListener('change', function (ev) {
       if (ev.target && (ev.target.name === 'size' || ev.target.name === 'model')) {

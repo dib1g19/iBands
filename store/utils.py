@@ -7,6 +7,16 @@ import hashlib
 import time
 
 
+def session_cart(request):
+    from store.models import Cart
+
+    cart_id = request.session.get("cart_id")
+    if not cart_id:
+        return Cart.objects.none()
+    user = request.user if request.user.is_authenticated else None
+    return Cart.objects.filter(cart_id=cart_id, user=user)
+
+
 def paginate_queryset(request, queryset, per_page):
     paginator = Paginator(queryset, per_page)
     page_number = request.GET.get("page")

@@ -1,0 +1,100 @@
+{% load i18n %}
+<div id="catalog-region" data-catalog-url="{{ catalog_url }}"
+    {% if catalog_enhanced %}data-suggest-url="{% url 'store:catalog_suggestions' %}" data-scope="{{ scope_key }}" data-suggest-params="{{ suggestion_params }}"{% endif %}>
+    <form method="get" action="{{ catalog_path }}" class="catalog-layout" id="catalog-form" {% include 'store/catalog/_enhance.html' %}>
+        {% if state.sort %}<input type="hidden" name="sort" value="{{ state.sort }}">{% endif %}
+        <div class="catalog-search">
+            <label for="catalog-query">{% translate "Търси продукти" %}</label>
+            <div class="catalog-search-row">
+                <div class="catalog-search-input">
+                    <input type="search" name="q" id="catalog-query" class="form-control"
+                           maxlength="100" value="{{ state.q }}" autocomplete="off">
+                    <ul id="catalog-suggestions" class="catalog-suggestions" hidden></ul>
+                </div>
+                <button class="btn btn-dark" type="submit" data-catalog-action="search">{% translate "Търси" %}</button>
+            </div>
+        </div>
+        <details id="catalog-filters" class="catalog-filters">
+            <summary>{% translate "Филтри" %}{% if chips %} ({{ chips|length }}){% endif %}</summary>
+            <div class="catalog-filters-body">
+                <div class="catalog-filter-options">
+                    {% for group in groups %}
+                        {% if group.key == "color" %}
+                            <details class="catalog-color">
+                                <summary>{{ group.label }} <span class="catalog-chevron" aria-hidden="true"></span></summary>
+                                {% include 'store/catalog/_options.html' with options=group.options key=group.key only %}
+                            </details>
+                        {% else %}
+                            <fieldset>
+                                <legend>{{ group.label }}</legend>
+                                {% include 'store/catalog/_options.html' with options=group.options key=group.key only %}
+                            </fieldset>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                <div class="catalog-apply">
+                    <button class="btn btn-dark" type="submit" data-catalog-action="apply">{% translate "Приложи" %}</button>
+                    {% if chips %}<a href="{{ clear_filters_url }}" {% include 'store/catalog/_enhance.html' %}>{% translate "Изчисти филтрите" %}</a>{% endif %}
+                </div>
+            </div>
+        </details>
+        <div class="catalog-toolbar">
+            <h2 id="catalog-results-heading" tabindex="-1">
+                {% blocktranslate count count=products.paginator.count %}{{ count }} продукт{% plural %}{{ count }} продукта{% endblocktranslate %}
+            </h2>
+            <details class="catalog-sort">
+                <summary>{% translate "Подреждане" %}</summary>
+                <ul>
+                    {% for sort in sorts %}
+                        <li><a href="{{ sort.url }}"{% if sort.current %} aria-current="true"{% endif %}
+                               data-catalog-action="sort" {% include 'store/catalog/_enhance.html' %}>{{ sort.label }}</a></li>
+                    {% endfor %}
+                </ul>
+            </details>
+        </div>
+        <div class="catalog-results">
+            {% if chips or state.q %}
+                <ul class="catalog-chips" aria-label="{% translate 'Приложени филтри' %}">
+                    {% if state.q %}
+                        <li><a href="{{ clear_search_url }}" {% include 'store/catalog/_enhance.html' %}>
+                            <span class="visually-hidden">{% translate "Изчисти търсенето" %}</span>{{ state.q }} <span aria-hidden="true">×</span>
+                        </a></li>
+                    {% endif %}
+                    {% for chip in chips %}
+                        <li><a href="{{ chip.url }}" {% include 'store/catalog/_enhance.html' %}>
+                            <span class="visually-hidden">{% translate "Премахни филтър" %}</span>{{ chip.label }} <span aria-hidden="true">×</span>
+                        </a></li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if cards %}
+                <div class="catalog-grid">
+                    {% for product in cards %}
+                        {% include 'partials/_product_list.html' with catalog_card=True col_class="catalog-card-cell" lazy=forloop.counter0 %}
+                    {% endfor %}
+                </div>
+                {% if page_links %}
+                    <nav class="catalog-pagination" aria-label="{% translate 'Страници с продукти' %}">
+                        {% if prev_url %}<a href="{{ prev_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Предишна страница' %}">‹</a>{% endif %}
+                        {% for link in page_links %}
+                            {% if link.current %}
+                                <span aria-current="page">{{ link.label }}</span>
+                            {% elif link.url %}
+                                <a href="{{ link.url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %}>{{ link.label }}</a>
+                            {% else %}
+                                <span>{{ link.label }}</span>
+                            {% endif %}
+                        {% endfor %}
+                        {% if next_url %}<a href="{{ next_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Следваща страница' %}">›</a>{% endif %}
+                    </nav>
+                {% endif %}
+            {% else %}
+                <div class="catalog-empty">
+                    <p>{% translate "Няма намерени продукти." %}</p>
+                    {% if state.q %}<a href="{{ clear_search_url }}" {% include 'store/catalog/_enhance.html' %}>{% translate "Изчисти търсенето" %}</a>{% endif %}
+                    {% if chips %}<a href="{{ clear_filters_url }}" {% include 'store/catalog/_enhance.html' %}>{% translate "Изчисти филтрите" %}</a>{% endif %}
+                </div>
+            {% endif %}
+        </div>
+    </form>
+</div>

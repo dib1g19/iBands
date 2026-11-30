@@ -1,5 +1,6 @@
 from django.urls import path
 from store import stripe_webhooks, views
+from store.catalog import views as catalog
 
 app_name = "store"
 
@@ -9,10 +10,11 @@ urlpatterns = [
     path("spin/perform/", views.spin_perform, name="spin_perform"),
     path("band-of-the-week/", views.band_of_the_week, name="band_of_the_week"),
     path("band-of-the-week/history", views.band_of_the_week_history, name="band_of_the_week_history"),
-    path("shop/", views.shop, name="shop"),
-    path("sale/", views.sale, name="sale"),
-    path("categories/<path:category_path>/all/", views.category_all_sub, name="category_all_sub"),
-    path("categories/<path:category_path>/", views.category, name="category"),
+    path("shop/", catalog.listing, name="shop"),
+    path("catalog/suggestions/", catalog.suggestions, name="catalog_suggestions"),
+    path("sale/", catalog.listing, {"kind": "sale"}, name="sale"),
+    path("categories/<path:category_path>/all/", catalog.listing, {"kind": "category_all_sub"}, name="category_all_sub"),
+    path("categories/<path:category_path>/", catalog.listing, {"kind": "category"}, name="category"),
     path("products/<path:category_path>/<slug:product_slug>/", views.product_detail, name="product_detail"),
     path("cart/", views.cart, name="cart"),
     path("create-order/", views.create_order, name="create_order"),

@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from django import template
 from django.contrib.humanize.templatetags.humanize import intcomma
-from store import models as store_models
+from store.inventory import PurchaseOptions, UnavailableSelection, product_items
 
 register = template.Library()
 
@@ -33,23 +33,11 @@ def regular_plus_delta(product, size_name=None, model_name=None):
     given size/model combination if such SKU exists; otherwise returns product.price.
     size_name/model_name are expected to be plain strings as stored in Cart/OrderItem.
     """
+    base = product.price or Decimal("0")
+    choices = PurchaseOptions(product, list(product_items().filter(product=product)))
     try:
-        base = Decimal(str(getattr(product, "price", 0) or 0))
-    except Exception:
-        base = Decimal("0")
-
-    try:
-        qs = store_models.ProductItem.objects.filter(product=product)
-        if size_name:
-            qs = qs.filter(size__name=size_name)
-        if model_name:
-            qs = qs.filter(device_models__name=model_name)
-        sku = qs.first()
-        if not sku:
-            return base
-        delta = getattr(sku, "price_delta", None) or Decimal("0")
-        return base + Decimal(str(delta))
-    except Exception:
+        return base + choices.resolve(size_name, model_name).delta
+    except UnavailableSelection:
         return base
 
 

@@ -1,11 +1,15 @@
 $(document).ready(function () {
-    const Toast = Swal.mixin({
+    const Toast = window.Swal?.mixin({
         toast: true,
         position: "top",
         showConfirmButton: false,
         timer: 2000,
         timerProgressBar: true,
-    });
+    }) ?? {
+        fire({icon, title}) {
+            if (icon === "error" && title) window.alert(title);
+        },
+    };
     function parseNumber(value) {
         if (value === null || value === undefined) return 0;
         const text = String(value).replace(/\s/g, "").replace(/,/g, "");
@@ -17,28 +21,7 @@ $(document).ready(function () {
         const fmt = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
         return eur.toLocaleString("bg-BG", fmt) + " €";
     }
-    function generateCartId() {
-        // Retrieve the value of "cartId" from local storage and assign it to the variable 'ls_cartId'
-        const ls_cartId = localStorage.getItem("cartId");
-
-        // Check if the retrieved value is null (i.e., "cartId" does not exist in local storage)
-        if (ls_cartId === null) {
-            // Initialize an empty string variable 'cartId' to store the new cart ID
-            var cartId = "";
-
-            // Loop 10 times to generate a 10-digit random cart ID
-            for (var i = 0; i < 10; i++) {
-                // Generate a random number between 0 and 9, convert it to an integer, and append it to 'cartId'
-                cartId += Math.floor(Math.random() * 10);
-            }
-
-            // Store the newly generated 'cartId' in local storage with the key "cartId"
-            localStorage.setItem("cartId", cartId);
-        }
-
-        // Return the existing cart ID from local storage if it was found, otherwise return the newly generated 'cartId'
-        return ls_cartId || cartId;
-    }
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
     $(document).on("click", ".add_to_cart", function () {
         const button_el = $(this);
@@ -46,7 +29,6 @@ $(document).ready(function () {
         const qty = $(".quantity").val();
         const size = $("input[name='size']:checked").val();
         const model = $("input[name='model']:checked").val();
-        const cart_id = generateCartId();
         // Mystery box extras (if present on page)
         const note = $("#mystery-note").length ? $("#mystery-note").val() : undefined;
         const selectedDevices = $("input[name='mystery_devices[]']:checked, input[name='mystery_devices']:checked").map(function () { return $(this).val(); }).get();
@@ -56,13 +38,14 @@ $(document).ready(function () {
             qty: qty,
             size: size,
             model: model,
-            cart_id: cart_id,
         };
         if (note) payload.note = note;
         if (selectedDevices && selectedDevices.length) payload.mystery_devices = selectedDevices;
 
         $.ajax({
             url: "/add-to-cart/",
+            type: "POST",
+            headers: {"X-CSRFToken": csrfToken},
             data: payload,
             success: function (response) {
                 console.log(response);
@@ -119,12 +102,29 @@ $(document).ready(function () {
         });
     });
 
+    function updateCartTotals(response) {
+        $(".total_cart_items").text(response.total_cart_items);
+        $(".cart_sub_total").text(formatDualCurrency(response.cart_sub_total));
+        const subtotal = document.getElementById("cart-order-subtotal");
+        if (subtotal) subtotal.dataset.value = String(response.cart_sub_total).replace(/[,\s]/g, "");
+        for (const [id, line] of Object.entries(response.lines)) {
+            const unit = document.getElementById("item-price-" + id);
+            if (!unit) continue;
+            $(".item-qty-" + id).val(line.qty);
+            $(".item_sub_total_" + id).text(formatDualCurrency(line.sub_total));
+            unit.dataset.unitPrice = line.unit_price;
+            unit.textContent = formatDualCurrency(line.free_units >= line.qty ? 0 : line.unit_price);
+            const promo = document.getElementById("promo-free-" + id);
+            promo.classList.toggle("d-none", !line.free_units);
+            promo.textContent = line.free_units ? "+" + line.free_units + " бр. безплатно" : "";
+        }
+        window.FreeShippingWidget?.update?.();
+    }
+
     $(document).on("click", ".update_cart_qty", function () {
         const button_el = $(this);
         const update_type = button_el.attr("data-update_type");
-        // const product_id = button_el.attr("data-product_id"); // removed: not needed
         const item_id = button_el.attr("data-item_id");
-        const cart_id = generateCartId();
         var current_qty = parseInt($(".item-qty-" + item_id).val());
 
         // Default to increment/decrement by 1
@@ -140,10 +140,11 @@ $(document).ready(function () {
 
         $.ajax({
             url: "/add-to-cart/",
+            type: "POST",
+            headers: {"X-CSRFToken": csrfToken},
             data: {
                 item_id: item_id,
                 qty: change_by,
-                cart_id: cart_id,
             },
             success: function (response) {
                 Toast.fire({
@@ -155,51 +156,8 @@ $(document).ready(function () {
                 } else {
                     button_el.html('<i class="fas fa-minus fa-xs"></i>');
                 }
-                $(".item-qty-" + item_id).val(response.current_qty);
-                $(".item_sub_total_" + item_id).text(formatDualCurrency(response.item_sub_total));
-                $(".cart_sub_total").text(formatDualCurrency(response.cart_sub_total));
-                var hiddenSub = document.getElementById('cart-order-subtotal');
-                if (hiddenSub) {
-                    var numeric = (response.cart_sub_total || '0').toString().replace(/\s/g, '').replace(/,/g, '');
-                    hiddenSub.setAttribute('data-value', numeric);
-                }
-                // Update promo free units display if provided
-                if (response.promo_free_units_by_item) {
-                    try {
-                        Object.keys(response.promo_free_units_by_item).forEach(function(key){
-                            var free = response.promo_free_units_by_item[key];
-                            var el = document.getElementById('promo-free-' + key);
-                            if (!el) return;
-                            if (free > 0) {
-                                el.textContent = "+" + free + " бр. безплатно";
-                                el.classList.remove('d-none');
-                            } else {
-                                el.textContent = "";
-                                el.classList.add('d-none');
-                            }
-                            // If all units of this line are free, show unit price as 0.00 for that line
-                            var qtyInput = document.querySelector('.item-qty-' + key);
-                            var qtyVal = qtyInput ? parseInt(qtyInput.value) : null;
-                            var priceEl = document.getElementById('item-price-' + key);
-                            if (priceEl && qtyVal !== null) {
-                                if (free >= qtyVal) {
-                                    priceEl.textContent = formatDualCurrency(0);
-                                } else {
-                                    // Restore to unit price text from data attribute
-                                    var unit = priceEl.getAttribute('data-unit-price') || '';
-                                    if (unit) {
-                                        try {
-                                            priceEl.textContent = formatDualCurrency(unit);
-                                        } catch(e) {
-                                            priceEl.textContent = formatDualCurrency(unit);
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                    } catch (e) {}
-                }
-                try { if (window.FreeShippingWidget) window.FreeShippingWidget.update() } catch(e) {}
+                updateCartTotals(response);
+                if (!response.current_qty) $(".item_div_" + item_id).addClass("d-none");
             },
             error: function (xhr, status, error) {
                 // Rollback change if there is an error
@@ -219,15 +177,13 @@ $(document).ready(function () {
     $(document).on("click", ".delete_cart_item", function () {
         const button_el = $(this);
         const item_id = button_el.attr("data-item_id");
-        const product_id = button_el.attr("data-product_id");
-        const cart_id = generateCartId();
 
         $.ajax({
             url: "/delete-cart-item/",
+            type: "POST",
+            headers: {"X-CSRFToken": csrfToken},
             data: {
-                id: product_id,
                 item_id: item_id,
-                cart_id: cart_id,
             },
             beforeSend: function () {
                 button_el.html('<i class="fas fa-spinner fa-spin"></i>');
@@ -237,14 +193,7 @@ $(document).ready(function () {
                     icon: "success",
                     title: response.message,
                 });
-                $(".total_cart_items").text(response.total_cart_items);
-                $(".cart_sub_total").text(formatDualCurrency(response.cart_sub_total));
-                var hiddenSub = document.getElementById('cart-order-subtotal');
-                if (hiddenSub) {
-                    var numeric = (response.cart_sub_total || '0').toString().replace(/\s/g, '').replace(/,/g, '');
-                    hiddenSub.setAttribute('data-value', numeric);
-                }
-                try { if (window.FreeShippingWidget) window.FreeShippingWidget.update() } catch(e) {}
+                updateCartTotals(response);
                 $(".item_div_" + item_id).addClass("d-none");
             },
             error: function (xhr, status, error) {
@@ -410,10 +359,26 @@ $(document).ready(function () {
     $(document).on("click", ".add_to_wishlist", function () {
         const button = $(this);
         const product_id = button.attr("data-product_id");
+        const catalog = button.closest("#catalog-shell");
+        if (catalog.attr("aria-busy") === "true" || catalog.attr("data-wishlist-pending")) return;
+        catalog.attr("data-wishlist-pending", "true");
+        button.prop("disabled", true);
 
         $.ajax({
             url: `/customer/toggle-wishlist/${product_id}/`,
+            type: "POST",
+            headers: {"X-CSRFToken": csrfToken},
+            data: {action: button.find(".fas.fa-heart").length ? "remove" : "add"},
+            complete: function () {
+                catalog.removeAttr("data-wishlist-pending");
+                button.prop("disabled", false);
+                catalog[0]?.dispatchEvent(new Event("catalog:wishlist-finished", {bubbles: true}));
+            },
+            error: function () {
+                Toast.fire({icon: "error", title: "Любимите не можаха да се обновят."});
+            },
             success: function (response) {
+                if (catalog.length) button.attr("aria-pressed", String(response.status === "added"));
                 if (response.status === "added") {
                     button.html(
                         "<i class='fas fa-heart fs-4 text-danger'></i>"

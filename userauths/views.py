@@ -1,3 +1,5 @@
+from secrets import token_hex
+
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
@@ -8,7 +10,7 @@ from django.urls import reverse
 from userauths import models as userauths_models
 from userauths import forms as userauths_forms
 from store import models as store_models
-from customer import models as customer_models
+from customer.utils import claim_guest_wishlist
 from decimal import Decimal
 from store.emails import send_welcome_email
 
@@ -40,12 +42,13 @@ def register_view(request):
             form.add_error(None, "Профилът беше създаден, но възникна проблем при вход. Моля, влезте ръчно.")
         else:
             login(request, user)
+            claim_guest_wishlist(request, user)
 
         # Restore cart_id and attach anonymous cart items to the new user
         if preserved_cart_id and user:
             request.session["cart_id"] = preserved_cart_id
             try:
-                store_models.Cart.objects.filter(cart_id=preserved_cart_id).update(user=user)
+                store_models.Cart.objects.filter(cart_id=preserved_cart_id, user=None).update(user=user)
             except Exception:
                 pass
 
@@ -101,18 +104,17 @@ def login_view(request):
 
                     if user_authenticate is not None:
                         login(request, user_authenticate)
+                        claim_guest_wishlist(request, user_authenticate)
                         messages.success(request, "Успешно влязохте в профила си.")
                         # Merge any previous carts linked to this user into current session cart_id
                         try:
                             current_cart_id = request.session.get("cart_id")
                             if not current_cart_id:
-                                # Generate a simple 10-digit numeric cart id similar to frontend
-                                import random
-                                current_cart_id = "".join(str(random.randint(0, 9)) for _ in range(10))
+                                current_cart_id = token_hex(16)
                                 request.session["cart_id"] = current_cart_id
 
                             # Attach any existing session cart lines to the user
-                            store_models.Cart.objects.filter(cart_id=current_cart_id).update(user=user_authenticate)
+                            store_models.Cart.objects.filter(cart_id=current_cart_id, user=None).update(user=user_authenticate)
 
                             # Find other carts for this user and merge into current_cart_id
                             other_items = store_models.Cart.objects.filter(user=user_authenticate).exclude(cart_id=current_cart_id)
@@ -120,6 +122,7 @@ def login_view(request):
                                 # Try to find an existing line in the target cart with same product/model/size
                                 target = store_models.Cart.objects.filter(
                                     cart_id=current_cart_id,
+                                    user=user_authenticate,
                                     product=item.product,
                                     model=item.model,
                                     size=item.size,
@@ -154,30 +157,11 @@ def login_view(request):
                                     item.price = unit_price
                                     item.sub_total = Decimal(str(unit_price or 0)) * Decimal(str(item.qty or 0))
                                     item.save()
-                            # Merge wishlist: attach any anonymous session wishlist to the authenticated user
-                            try:
-                                # Attach session wishlist rows to this user
-                                customer_models.Wishlist.objects.filter(wishlist_id=current_cart_id).update(user=user_authenticate)
-                                # Deduplicate same product for this user (keep a single row per product)
-                                user_wishlist = (
-                                    customer_models.Wishlist.objects
-                                    .filter(user=user_authenticate)
-                                    .order_by("product_id", "id")
-                                )
-                                seen = set()
-                                for wl in user_wishlist:
-                                    if wl.product_id in seen:
-                                        wl.delete()
-                                    else:
-                                        seen.add(wl.product_id)
-                            except Exception:
-                                pass
                         except Exception:
                             # Don't block login on cart merge issues
                             pass
                         next_url = request.GET.get("next", "store:index")
 
-                        print("next_url ========", next_url)
                         if next_url == "/undefined/":
                             return redirect("store:index")
 

@@ -138,9 +138,13 @@ class OrderLadderTests(TestCase):
 
     def test_starting_a_checkout_grants_rewards_from_past_orders(self):
         self._order(status="received", customer=self.user)
-        product = store_models.Product.objects.create(name="Band", sku="SKU-LADDER", description="Band", price=Decimal("10.00"))
+        category = store_models.Category.objects.create(title="Bands", sku="LADDER", slug="ladder")
+        product = store_models.Product.objects.create(
+            name="Band", sku="SKU-LADDER", description="Band", price=Decimal("10.00"),
+            stock=1, category=category,
+        )
         store_models.Cart.objects.create(
-            cart_id="ladder-cart", product=product, qty=1, price=Decimal("10.00"), sub_total=Decimal("10.00"),
+            cart_id="ladder-cart", user=self.user, product=product, qty=1, price=Decimal("10.00"), sub_total=Decimal("10.00"),
         )
         self.client.force_login(self.user)
         session = self.client.session

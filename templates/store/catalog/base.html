@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block canonical %}
+    {% if catalog_indexable %}<link rel="canonical" href="{{ catalog_share_url }}">{% endif %}
+{% endblock %}
+{% block og_url %}{{ catalog_share_url|default:'https://ibands.online' }}{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/catalog-v1.css' %}?v=6">{% endblock %}
+{% block extra_scripts %}
+    {% if catalog_enhanced %}
+        <script defer src="{% static 'assets/vendor/htmx-4.0.2.min.js' %}"></script>
+    {% endif %}
+    <script defer src="{% static 'assets/js/catalog-v1.js' %}?v=3"></script>
+{% endblock %}

@@ -33,3 +33,6 @@ INSTALLED_APPS += ["debug_toolbar"]
 MIDDLEWARE += ["debug_toolbar.middleware.DebugToolbarMiddleware"]
 
 JAZZMIN_SETTINGS["site_icon"] = "assets/favicons/admin-icon-local.png"
+
+CATALOG_ENHANCED = env.bool("CATALOG_ENHANCED", default=True)
+CATALOG_ROUTES = env.list("CATALOG_ROUTES", default=["shop", "sale", "category", "category_all_sub"])

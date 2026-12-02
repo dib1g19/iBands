@@ -1,0 +1,111 @@
+.policy-page,
+.policy-page__document h2 {
+    scroll-margin-top: 5rem;
+}
+
+.policy-page__contents {
+    margin-top: 1.5rem;
+}
+
+.policy-page__contents h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.policy-page__contents ol {
+    margin: 0;
+    padding-inline-start: 2rem;
+    list-style-type: upper-roman;
+}
+
+.policy-page__contents li::marker {
+    color: #5d6470;
+    font-size: 0.875rem;
+}
+
+.policy-page__contents a {
+    display: block;
+    min-height: 44px;
+    padding: 0.65rem 0.6rem;
+    border-radius: 8px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-decoration: underline;
+    text-underline-offset: 0.17em;
+}
+
+.policy-page__contents a:hover {
+    background: #e9ebef;
+}
+
+.policy-page__document {
+    padding: var(--help-inset);
+    color: #4c515b;
+    line-height: 1.7;
+}
+
+.policy-page__document section {
+    padding: 0;
+}
+
+.policy-page__document section + section {
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid #e7e9ed;
+}
+
+.policy-page__document h2 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.policy-page__document p,
+.policy-page__document ul {
+    margin: 0;
+}
+
+.policy-page__document :is(p, ul) + :is(p, ul) {
+    margin-top: 0.75rem;
+}
+
+.policy-page__document ul {
+    padding-inline-start: 1.35em;
+}
+
+.policy-page__document li + li {
+    margin-top: 0.25rem;
+}
+
+.policy-page__back {
+    display: inline-block;
+    margin-top: 1.5rem;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.17em;
+}
+
+@media (min-width: 992px) {
+    .policy-page__layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        grid-template-rows: auto;
+        column-gap: clamp(2rem, 4vw, 3.5rem);
+    }
+
+    .policy-page__sidebar h1 {
+        font-size: clamp(2.25rem, 3.8vw, 3rem);
+    }
+
+    .policy-page__document {
+        grid-row: 1;
+    }
+}
+
+@media (min-width: 992px) and (min-height: 650px) {
+    .policy-page__sidebar {
+        position: sticky;
+        top: 5rem;
+    }
+}

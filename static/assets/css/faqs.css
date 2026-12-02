@@ -70,8 +70,7 @@
     border-radius: 50%;
     background:
         linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
-        linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat,
-        #f0f1f3;
+        linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat #f0f1f3;
 }
 
 .faq-page__questions summary:hover::after {
@@ -80,9 +79,14 @@
 
 .faq-page__questions [open] summary::after {
     color: #fff;
-    background:
-        linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
-        #151515;
+    background-color: #151515;
+    background-size: 12px 2px, 2px 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .faq-page__questions summary::after {
+        transition: background-size var(--motion-fast) var(--motion-ease);
+    }
 }
 
 .faq-page :is(summary, a):focus-visible {

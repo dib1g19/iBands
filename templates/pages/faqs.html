@@ -1,89 +1,80 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}
     Често задавани въпроси (FAQ) – iBands
 {% endblock %}
 
 {% block meta_description %}
-    Най-често задаваните въпроси и отговори относно продуктите, поръчките, доставките и връщанията в iBands. Открийте бързо решения и съвети.
+    Отговори на често задавани въпроси за размерите и съвместимостта на каишките, поръчките по телефона и връщането на продукти в iBands.
+{% endblock %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/faqs.css' %}" />
 {% endblock %}
 
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <section class="middle">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="sec_title position-relative text-center">
-                    <h1 class="fw-semibold pt-3">Често задавани въпроси</h1>
-                </div>
+    <section class="faq-page" aria-labelledby="faq-title">
+        <div class="container faq-page__layout">
+            <header class="faq-page__intro">
+                <h1 id="faq-title">Често задавани въпроси</h1>
+                <p>Как да изберете и регулирате каишка и как да поръчате, върнете или замените продукт.</p>
+            </header>
+
+            <div class="faq-page__questions">
+                <details id="faq1" name="ibands-faq">
+                    <summary>Как да регулирате метална каишка?</summary>
+                    <div class="faq-page__answer">
+                        <ol>
+                            <li>Подравнете върха на инструмента с отвора за щифта. Натискайте в посоката на стрелката, отбелязана от вътрешната страна на звеното.</li>
+                            <li>Завъртете винта, докато щифтът излезе, след което развийте винта.</li>
+                            <li>Отстранете звената, които не са ви нужни. Повторете предишните стъпки за всяко звено.</li>
+                            <li>Съединете каишката и върнете щифта. Използвайте инструмента, за да го натиснете докрай в отвора.</li>
+                        </ol>
+                    </div>
+                </details>
+
+                <details id="faq2" name="ibands-faq">
+                    <summary>Съвместими ли са каишките с всички модели Apple Watch?</summary>
+                    <div class="faq-page__answer">
+                        <p>Да, предлагаме каишки за Apple Watch Series, SE и Ultra. Изберете каишка, съвместима с размера на корпуса на вашия часовник.</p>
+                    </div>
+                </details>
+
+                <details id="faq3" name="ibands-faq">
+                    <summary>Как да избера размер каишка за моя Apple Watch?</summary>
+                    <div class="faq-page__answer">
+                        <p>Проверете размера, изписан на гърба на вашия Apple Watch (например 44 мм). Спрямо него изберете съвместимата каишка от нашето меню с размери.</p>
+                    </div>
+                </details>
+
+                <details id="faq4" name="ibands-faq">
+                    <summary>Какви материали използвате?</summary>
+                    <div class="faq-page__answer">
+                        <p>Предлагаме каишки от силикон, кожа, текстил, миланска мрежа и неръждаема стомана. Материалът е посочен в описанието на всеки продукт.</p>
+                    </div>
+                </details>
+
+                <details id="faq5" name="ibands-faq">
+                    <summary>Мога ли да върна или заменя каишка?</summary>
+                    <div class="faq-page__answer">
+                        <p>Да, разполагате с 14 дни за връщане или замяна, ако каишката е в оригиналното си състояние. Вижте условията на страницата <a href="{% url 'store:returns_and_exchanges' %}">Доставка и връщане</a>.</p>
+                    </div>
+                </details>
+
+                <details id="faq6" name="ibands-faq">
+                    <summary>Мога ли да направя поръчка по телефона?</summary>
+                    <div class="faq-page__answer">
+                        <p>Да, обадете ни се на <a class="text-nowrap" href="tel:+359885863666">(+359) 885 863 666</a> и ще ви помогнем с поръчката.</p>
+                    </div>
+                </details>
             </div>
 
-            <div class="row align-items-center justify-content-between">
-                <div class="d-block position-relative border rounded py-3 px-3 mb-4">
-                    <div id="accordion" class="accordion">
-                        <div class="card">
-                            <div class="card-header" id="h1">
-                                <h5 class="mb-0"><button class="btn btn-link" data-bs-toggle="collapse" data-bs-target="#faq1" aria-expanded="true" aria-controls="faq1">Как да регулираш размера на своята метална каишка?</button></h5>
-                            </div>
-                            <div id="faq1" class="collapse show" aria-labelledby="h1" data-bs-parent="#accordion">
-                                <div class="card-body">
-                                    1. Подравнете инструмента за регулиране с дупката и натиснете по посока на стрелката отпечатана на гърба на елемента.<br />
-                                    2. Внимателно завъртете винта, докато щифтът се избута. След това развийте винта. Повторете стъпките, за да премахнете елементите, които искате.<br />
-                                    3. Щифтовете и елементите са отделени от верижката. Освободете пинчетата и премахнете елементите от верижката, които не ви трябват.<br />
-                                    4. Вкарайте обратно щифта. Използвайте края на инструмента, за да натиснете щифта обратно в отвора напълно.
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" id="h2">
-                                <h5 class="mb-0"><button class="btn btn-link collapsed" data-bs-toggle="collapse" data-bs-target="#faq2" aria-expanded="false" aria-controls="faq2">Каишките съвместими ли са с всички модели Apple Watch?</button></h5>
-                            </div>
-                            <div id="faq2" class="collapse" aria-labelledby="h2" data-bs-parent="#accordion">
-                                <div class="card-body">Да, нашите каишки са съвместими с всички модели Apple Watch – Series 1 до най-новия Series 10, както и Apple Watch SE и Ultra. Просто изберете правилния размер на корпуса.</div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" id="h3">
-                                <h5 class="mb-0"><button class="btn btn-link collapsed" data-bs-toggle="collapse" data-bs-target="#faq3" aria-expanded="false" aria-controls="faq3">Как да избера подходящ размер каишка за моя Apple Watch?</button></h5>
-                            </div>
-                            <div id="faq3" class="collapse" aria-labelledby="h3" data-bs-parent="#accordion">
-                                <div class="card-body">Проверете гърба на вашия Apple Watch - там е изписан размерът (напр. 44mm). Спрямо него изберете съвместимата каишка от нашето меню с размери.</div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" id="h4">
-                                <h5 class="mb-0"><button class="btn btn-link collapsed" data-bs-toggle="collapse" data-bs-target="#faq4" aria-expanded="false" aria-controls="faq4">Какви материали използвате?</button></h5>
-                            </div>
-                            <div id="faq4" class="collapse" aria-labelledby="h4" data-bs-parent="#accordion">
-                                <div class="card-body">Предлагаме каишки от силикон, кожа, текстил, миланска мрежа и неръждаема стомана. Всеки продукт има подробно описание на материала.</div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" id="h5">
-                                <h5 class="mb-0"><button class="btn btn-link collapsed" data-bs-toggle="collapse" data-bs-target="#faq5" aria-expanded="false" aria-controls="faq5">Мога ли да върна или заменя каишка?</button></h5>
-                            </div>
-                            <div id="faq5" class="collapse" aria-labelledby="h5" data-bs-parent="#accordion">
-                                <div class="card-body">
-                                    Да, предлагаме 14-дневен срок за връщане или замяна, стига каишката да е в оригиналното си състояние. За повече информация виж страницата ни <a href="{% url 'store:returns_and_exchanges' %}">Доставка и връщане</a>.
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header" id="h6">
-                                <h5 class="mb-0"><button class="btn btn-link collapsed" data-bs-toggle="collapse" data-bs-target="#faq6" aria-expanded="false" aria-controls="faq6">Мога ли да направя поръчка по телефона?</button></h5>
-                            </div>
-                            <div id="faq6" class="collapse" aria-labelledby="h6" data-bs-parent="#accordion">
-                                <div class="card-body">Да, свържете се с нас на (+359) 885 863 666 и наш представител ще ви помогне с поръчката.</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="faq-page__contact">
+                <h2>Имате друг въпрос?</h2>
+                <a class="btn btn-primary btn-pill" href="{% url 'store:contact' %}">Свържете се с нас</a>
             </div>
         </div>
     </section>

@@ -24,7 +24,9 @@
             const matching = ready.map((isReady, index) => isReady && previous?.[index]);
             const visible = matching.some(Boolean) ? matching : ready;
             faces.forEach((face, index) => { face.hidden = !visible[index]; });
-            watch.dataset.readyFaces = visible.filter(Boolean).length;
+            const count = visible.filter(Boolean).length;
+            watch.dataset.readyFaces = count;
+            return count;
         }
 
         function clear() {
@@ -34,6 +36,7 @@
             current = null;
             loader.hidden = true;
             delete loader.dataset.handoff;
+            loader.style.removeProperty("--watch-opacity");
             watch.style.removeProperty("--watch-offset");
             status.textContent = "";
         }
@@ -46,13 +49,20 @@
             } catch {
                 return;
             }
-            if (!motion.matches || handoff?.url !== location.href || handoff.expires < Date.now()
+            if (!motion.matches || handoff?.url !== location.href || handoff.expires < Date.now() || !handoff.opacity
                 || performance.getEntriesByType("navigation")[0]?.type !== "navigate") return;
 
-            selectReadyFaces(handoff.faces);
-            watch.style.setProperty("--watch-offset", `-${handoff.elapsed}ms`);
             loader.dataset.handoff = "pending";
-            loader.hidden = false;
+            requestAnimationFrame(() => {
+                if (loader.dataset.handoff !== "pending") return;
+                if (!selectReadyFaces(handoff.faces)) {
+                    clear();
+                    return;
+                }
+                watch.style.setProperty("--watch-offset", `-${handoff.elapsed}ms`);
+                loader.style.setProperty("--watch-opacity", handoff.opacity);
+                loader.hidden = false;
+            });
             // The footer is parsed after the main content and before the bottom scripts.
             const contentReady = new MutationObserver(() => {
                 if (!document.getElementById("storefront-footer")) return;
@@ -85,7 +95,7 @@
                 selectReadyFaces();
                 loader.hidden = false;
                 status.textContent = loader.dataset.status;
-            }, 250), expire: setTimeout(clear, 10000)};
+            }, 450), expire: setTimeout(clear, 10000)};
             current = intent;
             event.signal.addEventListener("abort", () => {
                 if (current === intent) clear();
@@ -98,7 +108,7 @@
                 try {
                     sessionStorage.setItem(storageKey, JSON.stringify({
                         url: current.url, expires: Date.now() + 2000, elapsed: turn?.currentTime ?? 0,
-                        faces: faces.map(face => !face.hidden),
+                        opacity: Number(getComputedStyle(loader).opacity), faces: faces.map(face => !face.hidden),
                     }));
                 } catch {
                     // This tab may disallow storage.

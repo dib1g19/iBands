@@ -170,7 +170,7 @@
     width: 6rem;
     height: .3125rem;
     border-radius: 999px;
-    background: #e4e6ea linear-gradient(#343840, #343840) left / 35% 100% no-repeat;
+    background: #e4e6ea linear-gradient(#343840, #343840) center / 35% 100% no-repeat;
 }
 .catalog-page-feedback {
     position: sticky;
@@ -200,9 +200,13 @@
 }
 @media (prefers-reduced-motion: no-preference) {
     .catalog-pagination a { transition: background-color .15s, border-color .15s, box-shadow .15s; }
-    .catalog-progress::before { animation: catalog-progress-slide 1s ease-in-out infinite alternate; }
+    .catalog-progress::before { animation: catalog-progress-slide 2s ease-in-out infinite; }
 }
-@keyframes catalog-progress-slide { to { background-position: right; } }
+@keyframes catalog-progress-slide {
+    0%, 100% { background-position: center; }
+    25% { background-position: right; }
+    75% { background-position: left; }
+}
 #catalog-error { margin: .5rem 0 0; scroll-margin-block: 90px .5rem; }
 #catalog-error a { text-decoration: underline; }
 .catalog-empty { padding: 2rem 1rem; background: #f5f5f5; border-radius: .75rem; }

@@ -415,10 +415,12 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             self.assertEqual(search.bounding_box()["width"], initial_width)
             bar = progress.evaluate("""node => {
                 const style = getComputedStyle(node, '::before');
-                return {width: parseFloat(style.width), animation: style.animationName};
+                return {width: parseFloat(style.width), animation: style.animationName, position: style.backgroundPosition};
             }""")
             self.assertAlmostEqual(bar["width"], progress.bounding_box()["width"], places=1)
             self.assertEqual(bar["animation"], "none")
+            self.assertEqual(bar["position"], "50% 50%")
+            expect(progress).to_have_css("animation-name", "none")
             expect(page.locator("#catalog-status")).to_have_text("Обновяване на продуктите…")
             expect(page.locator('[aria-busy="true"] #catalog-status')).to_have_count(0)
             expect(results).to_have_text("22 продукта")
@@ -430,7 +432,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             context.close()
             browser.close()
 
-    def test_catalog_feedback_waits_250_ms_and_allows_a_slow_response(self):
+    def test_catalog_feedback_waits_450_ms_and_allows_a_slow_response(self):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             context = self.open_context(browser)
@@ -447,7 +449,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             with page.expect_request(sunset):
                 field.evaluate("input => { input.value = 'Sunset'; input.form.requestSubmit(); }")
             expect(button).to_have_class(re.compile(r"\bcatalog-pressed\b"))
-            page.clock.run_for(249)
+            page.clock.run_for(449)
             expect(page.locator(".catalog-progress")).to_have_count(0)
             expect(status).to_be_empty()
             held.pop().continue_()
@@ -458,10 +460,19 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             page.route("**/shop/?q=Midnight", lambda route: held.append(route))
             with page.expect_request("**/shop/?q=Midnight"):
                 field.evaluate("input => { input.value = 'Midnight'; input.form.requestSubmit(); }")
-            page.clock.run_for(250)
+            page.clock.run_for(450)
             progress = button.locator(".catalog-progress")
             expect(progress).to_be_empty()
             expect(status).to_have_text("Обновяване на продуктите…")
+            self.assertEqual(progress.evaluate("""node => {
+                const slide = node.getAnimations({subtree: true})
+                    .find(animation => animation.animationName === 'catalog-progress-slide');
+                slide.pause();
+                slide.currentTime = 0;
+                const position = getComputedStyle(node, '::before').backgroundPosition;
+                slide.play();
+                return [getComputedStyle(node).animationName, getComputedStyle(node).opacity, position];
+            }"""), ["none", "1", "50% 50%"])
             # Cover both the former five-second deadline and HTMX's one-minute default.
             page.clock.fast_forward(65000)
             expect(progress).to_be_visible()
@@ -581,6 +592,13 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     context = self.open_context(browser)
                     page = context.new_page()
                     self.trace_navigation_watch(page)
+                    page.add_init_script("""
+                        window.watchWasVisible = false;
+                        new MutationObserver(() => {
+                            const loader = document.querySelector('#storefront-navigation-loader');
+                            if (loader && !loader.hidden) window.watchWasVisible = true;
+                        }).observe(document, {subtree: true, attributes: true, attributeFilter: ['hidden']});
+                    """)
                     assets = []
                     held = []
                     pattern = re.compile({
@@ -606,9 +624,19 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         assets.remove(original)
                     for asset in assets:
                         asset.continue_()
-                    page.unroute(pattern)
-                    with page.expect_navigation(url=product):
+                    assets.clear()
+                    if ready:
+                        page.unroute(pattern)
+                    with page.expect_navigation(url=product, wait_until="domcontentloaded"):
                         held.pop().continue_()
+                    if not ready:
+                        page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                        self.assertFalse(page.evaluate("window.watchWasVisible"))
+                        self.assertEqual(len(assets), 2)
+                        for asset in assets:
+                            asset.continue_()
+                        page.wait_for_load_state("load")
+                        self.assertFalse(page.evaluate("window.watchWasVisible"))
                     expect(page.locator("#storefront-navigation-loader")).to_be_hidden()
                     context.close()
             browser.close()
@@ -625,6 +653,16 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         let exiting = false;
                         new MutationObserver(() => {
                             const loader = document.querySelector("#storefront-navigation-loader");
+                            if (!loader) return;
+                            if (!loader.hidden && !loader.dataset.handoff) {
+                                const appearance = loader.getAnimations().find(animation =>
+                                    animation.animationName === "storefront-navigation-appear");
+                                if (appearance) {
+                                    appearance.pause();
+                                    appearance.currentTime = 40;
+                                    console.debug(`watch source opacity | ${getComputedStyle(loader).opacity}`);
+                                }
+                            }
                             if (exiting && loader.hidden) {
                                 exiting = false;
                                 console.debug(`watch cleared | ${document.readyState}`);
@@ -632,27 +670,43 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                             if (loader?.dataset.handoff !== "exit") return;
                             exiting = true;
                             const watch = loader.querySelector(".storefront-navigation-watch");
-                            const resumed = parseFloat(watch.style.getPropertyValue("--watch-offset")) < 0;
+                            const elapsed = parseFloat(watch.style.getPropertyValue("--watch-offset"));
                             const heading = document.querySelector("section.middle h1");
                             const fade = getComputedStyle(loader);
-                            console.debug(`watch handoff | ${heading?.textContent.trim()} | ${resumed} | ${fade.animationName} | ${fade.pointerEvents}`);
-                        }).observe(document, {subtree: true, attributes: true, attributeFilter: ["data-handoff"]});
+                            console.debug(`watch handoff | ${heading?.textContent.trim()} | ${elapsed} | ${fade.opacity} | ${watch.dataset.readyFaces} | ${fade.animationName} | ${fade.animationDuration} | ${fade.pointerEvents}`);
+                        }).observe(document, {subtree: true, attributes: true, attributeFilter: ["hidden", "data-handoff"]});
                     """)
                     page.goto(self.live_server_url + "/shop/?q=Sunset")
                     product = self.live_server_url + "/products/cases/sunset/"
                     held = []
                     photos = []
                     scripts = []
+                    styles = []
+                    back_faces = []
                     bootstrap = "https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"
                     page.route(product, lambda route: held.append(route))
                     page.route("**/media/default/default-image.avif", lambda route: photos.append(route))
                     page.route(bootstrap, lambda route: scripts.append(route))
-                    with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")):
+                    # Let one image finish before the destination can paint, even with routing disabling the cache.
+                    page.route("**/styles-v2.css?*", lambda route: styles.append(route))
+                    page.route("**/ibands-loader-samsung.svg", lambda route: back_faces.append(route))
+                    with page.expect_console_message(lambda msg: msg.text.startswith("watch source opacity")) as source:
                         page.locator(".catalog-grid h5 a").first.press("Enter", no_wait_after=True)
+                    outgoing_opacity = float(source.value.text.split(" | ")[1])
+                    self.assertGreater(outgoing_opacity, 0)
+                    self.assertLess(outgoing_opacity, 0.5)
                     with page.expect_console_message(lambda msg: msg.text.startswith("watch cleared")) as cleared, \
                             page.expect_console_message(lambda msg: msg.text.startswith("watch handoff")) as handoff:
-                        held.pop().continue_()
-                    self.assertRegex(handoff.value.text, r"watch handoff \| .*Sunset \| true \| storefront-navigation-exit \| none$")
+                        with page.expect_response("**/ibands-loader.svg") as front:
+                            held.pop().continue_()
+                        front.value.finished()
+                        styles.pop().continue_()
+                    _, heading, offset, opacity, ready, animation, duration, pointer_events = handoff.value.text.split(" | ")
+                    self.assertIn("Sunset", heading)
+                    self.assertEqual(float(offset), -4690)
+                    self.assertAlmostEqual(float(opacity), outgoing_opacity, delta=0.02)
+                    self.assertEqual(ready, "1")
+                    self.assertEqual((animation, duration, pointer_events), ("storefront-navigation-exit", "0.2s", "none"))
                     self.assertEqual(cleared.value.text, "watch cleared | loading")
                     self.assertTrue(scripts)
                     self.assertTrue(photos)
@@ -660,6 +714,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         script.abort()
                     for photo in photos:
                         photo.abort()
+                    back_faces.pop().continue_()
                     expect(page.locator("#storefront-navigation-loader")).to_be_hidden()
                     context.close()
                     browser.close()
@@ -680,8 +735,14 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             page.route("**/media/default/default-image.avif", lambda route: photos.append(route))
             link = page.locator(".catalog-grid h5 a").first
             watch = page.locator("#storefront-navigation-loader")
-            with page.expect_navigation(url=product, wait_until="domcontentloaded"):
+            page.route(product, lambda route: held.append(route))
+            with page.expect_request(product):
                 link.press("Enter", no_wait_after=True)
+            page.wait_for_timeout(325)
+            self.assertEqual(shown_messages, [])
+            with page.expect_navigation(url=product, wait_until="domcontentloaded"):
+                held.pop().continue_()
+            page.unroute(product)
             expect(page.locator("section.middle h1")).to_contain_text("Sunset")
             expect(watch).to_be_hidden()
             self.assertEqual(shown_messages, [])

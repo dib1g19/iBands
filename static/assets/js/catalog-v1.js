@@ -260,7 +260,7 @@
                 status.textContent = isPage ? pageLoading : loading;
                 if (isPage) control.closest(".catalog-pager").querySelector(".catalog-page-feedback").append(progress);
                 else control.append(progress);
-            }, 250);
+            }, 450);
         }
         if (waitingForWishlist) {
             event.preventDefault();

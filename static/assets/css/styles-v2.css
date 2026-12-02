@@ -1424,6 +1424,7 @@ textarea.form-control { min-height: 8rem; }
     background: linear-gradient(135deg, #fff, #f1f5f9);
     box-shadow: 0 4px 18px rgb(15 23 42 / 10%), inset 0 1px 0 #fff;
     perspective: 9rem;
+    opacity: var(--watch-opacity, 1);
     pointer-events: none;
 }
 #catalog-status,

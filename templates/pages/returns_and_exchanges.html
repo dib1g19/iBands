@@ -4,44 +4,73 @@
 {% block title %}Доставка, връщане и замяна – iBands{% endblock %}
 
 {% block meta_description %}
-    Научете повече за политиката ни за доставка, връщане и замяна на продукти в iBands. Бърза доставка, лесно връщане и сигурност при поръчки.
+    Вижте сроковете за доставка, условията за връщане и замяна и адресите за връщане на продукти в iBands.
+{% endblock %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/help-page.css' %}" />
 {% endblock %}
 
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <section class="middle">
-        <div class="container">
-            <div class="row align-items-center justify-content-between">
-                <h1 class="fw-medium mb-4">Доставка и връщане</h1>
-                <p class="mb-4">
-                    - Доставки се извършват с куриерска фирма Econt или Speedy.<br />
-                    - Доставки се извършват само на територията на България.<br />
-                    - Доставки не се извършват в Неделя и официални празници.<br />
-                    - Срок на доставка до два работни дни.
-                </p>
+    <section class="help-page" aria-labelledby="returns-title">
+        <div class="container help-page__layout">
+            <header class="help-page__intro">
+                <h1 id="returns-title">Доставка и връщане</h1>
+                <p>Можете да замените или върнете продукт до <strong>14 дни</strong> след получаването му, ако е в оригиналното си състояние.</p>
+                <a class="btn btn-primary btn-pill mt-3" href="{% static 'assets/pdfs/return_form.pdf' %}" target="_blank" rel="noopener">Формуляр за връщане (PDF)</a>
+            </header>
 
-                <p class="mb-4">
-                    Има три начина за получаване на пратката:<br />
-                    - До офис на Econt<br />
-                    - До офис на Speedy<br />
-                    - До адрес на клиента
-                </p>
+            <div class="help-page__panels">
+                <details>
+                    <summary>Доставка</summary>
+                    <div class="help-page__body">
+                        <p>Доставяме в България с Econt, Speedy и Pigeon Express в срок до <strong>два работни дни</strong>.</p>
+                        <p>Според избрания куриер можете да получите пратката в офис, в автомат или на ваш адрес.</p>
+                    </div>
+                </details>
 
-                <h4 class="mb-2 mt-4">Замяна:</h4>
-                <p class="mb-4">Замяна може да бъде направена в период от 14 дни след получаване, стига продукта да е в ненарушен вид, неразличим от нов.</p>
+                <details>
+                    <summary>Замяна</summary>
+                    <div class="help-page__body">
+                        <p>Можете да замените продукт до 14 дни след получаването му, ако е в ненарушен вид и е неразличим от нов.</p>
+                    </div>
+                </details>
 
-                <h4 class="mb-2">Връщане:</h4>
-                <p class="mb-4">
-                    Връщането може да бъде направено в период от 14 дни след получаване, стига продукта да е във ненарушен вид, неразличим от нов.<br />
-                    За да върнете продукт е нужно да попълните <a href="{% static 'assets/pdfs/return_form.pdf' %}" target="_blank"><strong><u>формуляра за връщане</u></strong></a>, като посочите конкретните артикули, приложите банкова сметка и снимано или сканирано копие от касов бон (бележката получена от куриер).
-                </p>
+                <details>
+                    <summary>Връщане</summary>
+                    <div class="help-page__body">
+                        <p>Можете да върнете продукт до 14 дни след получаването му, ако е в ненарушен вид и е неразличим от нов.</p>
+                        <p>За да върнете продукт, попълнете <a href="{% static 'assets/pdfs/return_form.pdf' %}" target="_blank" rel="noopener">формуляра за връщане (PDF)</a>.</p>
+                        <ol>
+                            <li>Посочете артикулите, които връщате.</li>
+                            <li>Посочете банкова сметка.</li>
+                            <li>Приложете снимка или сканирано копие на касовия бон, получен от куриера.</li>
+                        </ol>
+                    </div>
+                </details>
 
-                <p class="mb-4">
-                    Адресите на които може да върнете продукта са:<br />
-                    Econt: ВИП, гр. Пловдив, за АЙБАНДС ЕООД. тел: (+359) 885 863 666<br />
-                    Speedy: Мария Луиза, гр. Пловдив, за АЙБАНДС ЕООД. тел: (+359) 885 863 666
-                </p>
+                <details>
+                    <summary>Адреси за връщане</summary>
+                    <div class="help-page__body">
+                        <ul>
+                            <li><strong>Econt</strong> · офис „ВИП“, гр. Пловдив</li>
+                            <li><strong>Speedy</strong> · автомат „Лекси Кап. Райчо“, гр. Пловдив</li>
+                            <li><strong>Speedy</strong> · офис „Мария Луиза“, гр. Пловдив</li>
+                            <li><strong>Pigeon Express</strong> · автомат „Гранд АПС“, гр. Пловдив</li>
+                            <li><strong>Pigeon Express</strong> · офис „Военна болница“, гр. Пловдив</li>
+                        </ul>
+                        <p>Изпратете пратката до <strong>АЙБАНДС ЕООД</strong>.<br />
+                            Телефон за контакт <a class="text-nowrap" href="tel:+359876228676">(+359) 876 228 676</a>
+                        </p>
+                    </div>
+                </details>
+            </div>
+
+            <div class="help-page__contact">
+                <h2>Имате въпрос?</h2>
+                <a class="btn btn-outline-dark btn-pill" href="{% url 'store:contact' %}">Свържете се с нас</a>
             </div>
         </div>
     </section>

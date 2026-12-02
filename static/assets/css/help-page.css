@@ -1,16 +1,16 @@
-.faq-page {
+.help-page {
     padding-block: clamp(2.5rem, 7vw, 6rem);
     background-color: #f7f8fa;
 }
 
-.faq-page__layout {
-    --faq-inset: clamp(1rem, 2.5vw, 1.75rem);
+.help-page__layout {
+    --help-inset: clamp(1rem, 2.5vw, 1.75rem);
     display: grid;
     gap: 1.5rem;
     max-width: 1140px;
 }
 
-.faq-page__intro h1 {
+.help-page__intro h1 {
     margin: 0 0 1rem;
     font-size: clamp(2.25rem, 4.5vw, 3.5rem);
     font-weight: 700;
@@ -19,19 +19,19 @@
     text-wrap: balance;
 }
 
-.faq-page__intro p,
-.faq-page__answer {
+.help-page__intro p,
+.help-page__body {
     margin: 0;
     color: #4c515b;
     line-height: 1.65;
 }
 
-.faq-page__intro p {
+.help-page__intro p {
     max-width: 35ch;
     font-size: 1.0625rem;
 }
 
-.faq-page__questions {
+.help-page__panels {
     min-width: 0;
     border: 1px solid #dfe2e7;
     border-radius: 20px;
@@ -39,16 +39,16 @@
     box-shadow: 0 14px 36px rgb(21 21 21 / 5%);
 }
 
-.faq-page__questions details + details {
+.help-page__panels details + details {
     border-top: 1px solid #e7e9ed;
 }
 
-.faq-page__questions summary {
+.help-page__panels summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 1rem var(--faq-inset);
+    padding: 1rem var(--help-inset);
     border-radius: 12px;
     list-style: none;
     cursor: pointer;
@@ -58,11 +58,11 @@
     line-height: 1.4;
 }
 
-.faq-page__questions summary::-webkit-details-marker {
+.help-page__panels summary::-webkit-details-marker {
     display: none;
 }
 
-.faq-page__questions summary::after {
+.help-page__panels summary::after {
     content: "";
     flex: 0 0 2rem;
     height: 2rem;
@@ -73,77 +73,81 @@
         linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat #f0f1f3;
 }
 
-.faq-page__questions summary:hover::after {
+.help-page__panels summary:hover::after {
     background-color: #e2e4e9;
 }
 
-.faq-page__questions [open] summary::after {
+.help-page__panels [open] summary::after {
     color: #fff;
     background-color: #151515;
     background-size: 12px 2px, 2px 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .faq-page__questions summary::after {
+    .help-page__panels summary::after {
         transition: background-size var(--motion-fast) var(--motion-ease);
     }
 }
 
-.faq-page :is(summary, a):focus-visible {
+.help-page :is(summary, a):focus-visible {
     outline: 2px solid #151515;
     outline-offset: 3px;
 }
 
-.faq-page__questions summary:focus-visible {
+.help-page__panels summary:focus-visible {
     outline-offset: -4px;
 }
 
-.faq-page__answer {
-    padding: 0 var(--faq-inset) 1.25rem;
+.help-page__body {
+    padding: 0 var(--help-inset) 1.25rem;
 }
 
-.faq-page__answer :is(p, ol) {
+.help-page__body :is(p, ol, ul) {
     margin: 0;
 }
 
-.faq-page__answer ol {
+.help-page__body :is(p, ol, ul) + :is(p, ol, ul) {
+    margin-top: 0.75rem;
+}
+
+.help-page__body :is(ol, ul) {
     padding-inline-start: 1.4em;
 }
 
-.faq-page__answer li + li {
+.help-page__body li + li {
     margin-top: 0.5rem;
 }
 
-.faq-page__answer a {
+.help-page__body a {
     text-decoration: underline;
     text-underline-offset: 0.15em;
 }
 
-.faq-page__contact h2 {
+.help-page__contact h2 {
     margin: 0 0 0.75rem;
     font-size: 1.125rem;
     font-weight: 700;
 }
 
-.faq-page__contact .btn {
+.help-page .btn {
     padding: 0.7rem 1.25rem;
 }
 
 @media (min-width: 992px) {
-    .faq-page__layout {
+    .help-page__layout {
         grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
         grid-template-rows: auto 1fr;
         align-items: start;
         gap: 2rem clamp(2rem, 5vw, 4.5rem);
     }
 
-    .faq-page__questions {
+    .help-page__panels {
         grid-area: 1 / 2 / span 2;
     }
 }
 
 @media (forced-colors: active) {
-    .faq-page__questions summary::after {
+    .help-page__panels summary::after {
         border-color: ButtonText;
         forced-color-adjust: none;
         color: ButtonText;

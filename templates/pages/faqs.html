@@ -10,23 +10,23 @@
 {% endblock %}
 
 {% block extra_styles %}
-    <link rel="stylesheet" href="{% static 'assets/css/faqs.css' %}?v=2" />
+    <link rel="stylesheet" href="{% static 'assets/css/help-page.css' %}" />
 {% endblock %}
 
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <section class="faq-page" aria-labelledby="faq-title">
-        <div class="container faq-page__layout">
-            <header class="faq-page__intro">
+    <section class="help-page" aria-labelledby="faq-title">
+        <div class="container help-page__layout">
+            <header class="help-page__intro">
                 <h1 id="faq-title">Често задавани въпроси</h1>
                 <p>Как да изберете и регулирате каишка и как да поръчате, върнете или замените продукт.</p>
             </header>
 
-            <div class="faq-page__questions">
+            <div class="help-page__panels">
                 <details id="faq1" name="ibands-faq">
                     <summary>Как да регулирате метална каишка?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <ol>
                             <li>Подравнете върха на инструмента с отвора за щифта. Натискайте в посоката на стрелката, отбелязана от вътрешната страна на звеното.</li>
                             <li>Завъртете винта, докато щифтът излезе, след което развийте винта.</li>
@@ -38,41 +38,41 @@
 
                 <details id="faq2" name="ibands-faq">
                     <summary>Съвместими ли са каишките с всички модели Apple Watch?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <p>Да, предлагаме каишки за Apple Watch Series, SE и Ultra. Изберете каишка, съвместима с размера на корпуса на вашия часовник.</p>
                     </div>
                 </details>
 
                 <details id="faq3" name="ibands-faq">
                     <summary>Как да избера размер каишка за моя Apple Watch?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <p>Проверете размера, изписан на гърба на вашия Apple Watch (например 44 мм). Спрямо него изберете съвместимата каишка от нашето меню с размери.</p>
                     </div>
                 </details>
 
                 <details id="faq4" name="ibands-faq">
                     <summary>Какви материали използвате?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <p>Предлагаме каишки от силикон, кожа, текстил, миланска мрежа и неръждаема стомана. Материалът е посочен в описанието на всеки продукт.</p>
                     </div>
                 </details>
 
                 <details id="faq5" name="ibands-faq">
                     <summary>Мога ли да върна или заменя каишка?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <p>Да, разполагате с 14 дни за връщане или замяна, ако каишката е в оригиналното си състояние. Вижте условията на страницата <a href="{% url 'store:returns_and_exchanges' %}">Доставка и връщане</a>.</p>
                     </div>
                 </details>
 
                 <details id="faq6" name="ibands-faq">
                     <summary>Мога ли да направя поръчка по телефона?</summary>
-                    <div class="faq-page__answer">
+                    <div class="help-page__body">
                         <p>Да, обадете ни се на <a class="text-nowrap" href="tel:+359885863666">(+359) 885 863 666</a> и ще ви помогнем с поръчката.</p>
                     </div>
                 </details>
             </div>
 
-            <div class="faq-page__contact">
+            <div class="help-page__contact">
                 <h2>Имате друг въпрос?</h2>
                 <a class="btn btn-primary btn-pill" href="{% url 'store:contact' %}">Свържете се с нас</a>
             </div>

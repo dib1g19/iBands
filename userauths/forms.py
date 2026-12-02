@@ -134,37 +134,33 @@ class LoginForm(forms.Form):
 
 class ContactForm(forms.Form):
     full_name = forms.CharField(
+        label="Име",
         required=False,
         max_length=255,
         widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Име"}
+            attrs={"class": "form-control", "autocomplete": "name"}
         ),
     )
     email = forms.CharField(
+        label="Имейл",
         required=False,
         max_length=255,
         widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Имейл"}
+            attrs={"class": "form-control", "autocomplete": "email", "inputmode": "email"}
         ),
     )
     subject = forms.CharField(
+        label="Основание",
         required=False,
         max_length=255,
-        widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Основание"}
-        ),
+        widget=forms.TextInput(attrs={"class": "form-control"}),
     )
     message = forms.CharField(
+        label="Съобщение",
         required=False,
-        widget=forms.Textarea(
-            attrs={
-                "class": "form-control rounded",
-                "placeholder": "Причина за контакт",
-                "rows": 4,
-            }
-        ),
+        widget=forms.Textarea(attrs={"class": "form-control", "rows": 4}),
     )
     captcha = ReCaptchaField(
-        widget=ReCaptchaV2Checkbox(),
+        widget=ReCaptchaV2Checkbox(attrs={"data-size": "compact"}),
         error_messages=CAPTCHA_ERRORS,
     )

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}
     Контакти – iBands
@@ -8,72 +9,76 @@
     Свържете се с iBands за въпроси, поръчки и съдействие. Намерете телефон, имейл и адрес на нашия магазин в Пловдив.
 {% endblock %}
 
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/help-page.css' %}" />
+    <link rel="stylesheet" href="{% static 'assets/css/contact.css' %}" />
+{% endblock %}
+
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <section class="middle">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="sec_title position-relative">
-                    <h1 class="fw-bold pt-3">Свържи се с нас</h1>
+    <section class="help-page" aria-labelledby="contact-title">
+        <div class="container help-page__layout">
+            <div class="help-page__intro">
+                <h1 id="contact-title">Свържете се с нас</h1>
+
+                <div class="contact-details">
+                    <div class="contact-details__item">
+                        <i class="fas fa-phone" aria-hidden="true"></i>
+                        <div>
+                            <h2>Телефон</h2>
+                            <p><a href="tel:+359885863666">(+359) 885 863 666</a></p>
+                        </div>
+                    </div>
+
+                    <div class="contact-details__item">
+                        <i class="fas fa-envelope" aria-hidden="true"></i>
+                        <div>
+                            <h2>Имейл</h2>
+                            <p>
+                                <a href="mailto:support@ibands.online">support@ibands.online</a><br />
+                                <a href="mailto:order@ibands.online">order@ibands.online</a>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="contact-details__item">
+                        <i class="fas fa-location-dot" aria-hidden="true"></i>
+                        <div>
+                            <h2>Магазин в Пловдив</h2>
+                            <address>ТЦ „Гранд“, първи етаж<br />ул. „Капитан Райчо Николов“ 56</address>
+                            <p>{% include 'partials/_store_hours.html' %}</p>
+                            <a class="contact-details__directions" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ 'iBands, ул. Капитан Райчо Николов 56, Пловдив'|urlencode }}" target="_blank" rel="noopener">Упътване до магазина <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="row align-items-start justify-content-between">
-                <div class="col-lg-4">
-                    <div class="card-wrap-body mb-4">
-                        <h4 class="fw-bold mb-3">Магазин</h4>
-                        <p>
-                            1 етаж ТЦ "Гранд"<br /> Ул. "Капитан Райчо" 56 <br /> Пловдив, България
-                        </p>
-                        <p class="mb-0">{% include "partials/_store_hours.html" %}</p>
-                    </div>
+            <form class="help-page__panels contact-form" method="post" aria-labelledby="contact-form-title">
+                {% csrf_token %}
+                <h2 id="contact-form-title">Пишете ни</h2>
+                {{ form.non_field_errors }}
 
-                    <div class="card-wrap-body mb-3">
-                        <h4 class="fw-bold mb-3">Телефонен номер</h4>
-                        <p class="mb-0">(+359) 885 863 666</p>
-                    </div>
-
-                    <div class="card-wrap-body mb-3">
-                        <h4 class="fw-bold mb-3">Изпрати имейл</h4>
-                        <p class="lh-1">support@ibands.online</p>
-                        <p class="lh-1">order@ibands.online</p>
-                    </div>
+                <div class="row g-3">
+                    {% for field in form %}
+                        {% if field.name != 'captcha' %}
+                            <div class="{% if field.name == 'full_name' or field.name == 'email' %}col-sm-6{% else %}col-12{% endif %}">
+                                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {{ field.errors }}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
                 </div>
 
-                <div class="col-lg-8">
-                    <form class="row" method="POST">
-                        {% csrf_token %}
-                        <div class="mb-3">
-                            <label class="small fw-medium">Име *</label>
-                            {{ form.full_name }}
-                        </div>
-                        <div class="mb-3">
-                            <label class="small fw-medium">Имейл *</label>
-                            {{ form.email }}
-                        </div>
-                        <div class="mb-3">
-                            <label class="small fw-medium">Основание</label>
-                            {{ form.subject }}
-                        </div>
-                        <div class="mb-3">
-                            <label class="small fw-medium">Съобщение</label>
-                            {{ form.message }}
-                        </div>
-                        <div class="mb-3">
-                            {{ form.captcha }}
-                            {% if form.captcha.errors %}
-                                <div class="text-danger small mt-1">
-                                    {% for err in form.captcha.errors %}{{ err }}{% endfor %}
-                                </div>
-                            {% endif %}
-                        </div>
-                        <div class="mb-3">
-                            <button type="submit" class="btn btn-primary btn-sm rounded">Изпрати съобщение <i class="fas fa-envelope"></i></button>
-                        </div>
-                    </form>
+                <div class="contact-form__actions">
+                    <div>
+                        {{ form.captcha }}
+                        {{ form.captcha.errors }}
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-pill">Изпрати съобщение</button>
                 </div>
-            </div>
+            </form>
         </div>
     </section>
 {% endblock %}

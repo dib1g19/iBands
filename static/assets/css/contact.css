@@ -1,0 +1,110 @@
+.contact-details {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: clamp(1.5rem, 3vw, 2rem);
+}
+
+.contact-details__item {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    gap: 0.875rem;
+}
+
+.contact-details__item > i {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 12px;
+    background: #e9ebef;
+    color: #151515;
+}
+
+.contact-details__item h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+
+.contact-details p,
+.contact-details address {
+    margin: 0;
+    color: #4c515b;
+    font-size: 1rem;
+    line-height: 1.6;
+}
+
+.contact-details address {
+    margin-bottom: 0.5rem;
+}
+
+.contact-details a {
+    color: #151515;
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+}
+
+.contact-details__directions {
+    display: inline-block;
+    margin-top: 0.5rem;
+    font-weight: 500;
+}
+
+.contact-details__directions i {
+    margin-inline-start: 0.2em;
+    font-size: 0.75em;
+}
+
+.contact-form {
+    padding: var(--help-inset);
+}
+
+.contact-form h2 {
+    margin: 0 0 1.25rem;
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.contact-form label {
+    display: inline-block;
+    margin-bottom: 0.375rem;
+    font-weight: 500;
+}
+
+.contact-form .form-control {
+    min-height: 46px;
+    padding: 0.65rem 0.8rem;
+    border-radius: 10px;
+}
+
+.contact-form textarea.form-control {
+    min-height: 8rem;
+}
+
+.contact-form .form-control[aria-invalid="true"] {
+    border-color: #a12621;
+}
+
+.contact-form .errorlist {
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: #a12621;
+    font-size: 0.875rem;
+}
+
+.contact-form__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1.25rem;
+}
+
+@media (max-width: 575.98px) {
+    .contact-form__actions .btn {
+        flex-basis: 100%;
+    }
+}

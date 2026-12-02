@@ -1,0 +1,113 @@
+{% load static %}
+<div id="storefront-navigation-loader" data-status="Отваряме страницата…" aria-hidden="true" hidden>
+    <div class="storefront-navigation-watch">
+        <img class="storefront-navigation-watch-front" src="{% static 'assets/img/ibands-loader.svg' %}"
+             width="48" height="48" alt="" fetchpriority="low" decoding="async">
+        <img class="storefront-navigation-watch-back" src="{% static 'assets/img/ibands-loader-samsung.svg' %}"
+             width="48" height="48" alt="" fetchpriority="low" decoding="async">
+    </div>
+</div>
+<div id="storefront-navigation-status" class="visually-hidden" role="status" aria-atomic="true"></div>
+<script>
+    (() => {
+        if (!window.navigation) return;
+        const loader = document.querySelector("#storefront-navigation-loader");
+        const status = document.querySelector("#storefront-navigation-status");
+        const watch = loader.querySelector(".storefront-navigation-watch");
+        const faces = [...watch.querySelectorAll("img")];
+        const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+        const storageKey = "ibands-navigation-loader";
+        let current;
+
+        function selectReadyFaces(previous) {
+            const ready = faces.map(face => face.complete && face.naturalWidth > 0);
+            const matching = ready.map((isReady, index) => isReady && previous?.[index]);
+            const visible = matching.some(Boolean) ? matching : ready;
+            faces.forEach((face, index) => { face.hidden = !visible[index]; });
+            watch.dataset.readyFaces = visible.filter(Boolean).length;
+        }
+
+        function clear() {
+            if (!current && !loader.hasAttribute("data-handoff")) return;
+            clearTimeout(current?.show);
+            clearTimeout(current?.expire);
+            current = null;
+            loader.hidden = true;
+            delete loader.dataset.handoff;
+            watch.style.removeProperty("--watch-offset");
+            status.textContent = "";
+        }
+
+        function restoreWatch() {
+            let handoff;
+            try {
+                handoff = JSON.parse(sessionStorage.getItem(storageKey));
+                sessionStorage.removeItem(storageKey);
+            } catch {
+                return;
+            }
+            if (!motion.matches || handoff?.url !== location.href || handoff.expires < Date.now()
+                || performance.getEntriesByType("navigation")[0]?.type !== "navigate") return;
+
+            selectReadyFaces(handoff.faces);
+            watch.style.setProperty("--watch-offset", `-${handoff.elapsed}ms`);
+            loader.dataset.handoff = "pending";
+            loader.hidden = false;
+            // The footer is parsed after the main content and before the bottom scripts.
+            const contentReady = new MutationObserver(() => {
+                if (!document.getElementById("storefront-footer")) return;
+                contentReady.disconnect();
+                requestAnimationFrame(() => {
+                    if (loader.dataset.handoff !== "pending") return;
+                    loader.dataset.handoff = "exit";
+                    setTimeout(() => {
+                        if (loader.dataset.handoff === "exit") clear();
+                    }, 220);
+                });
+            });
+            contentReady.observe(document.body, {childList: true, subtree: true});
+        }
+        restoreWatch();
+
+        watch.addEventListener("load", () => {
+            if (!loader.hidden && watch.dataset.readyFaces === "0") selectReadyFaces();
+        }, true);
+        window.navigation.addEventListener("navigate", event => {
+            clear();
+            const link = event.sourceElement?.closest("a[href]");
+            const url = new URL(event.destination.url);
+            if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")
+                || event.defaultPrevented || event.destination.sameDocument || event.navigationType !== "push"
+                || url.origin !== location.origin) return;
+
+            // Some cancellations never report an error to the outgoing document.
+            const intent = {url: url.href, show: setTimeout(() => {
+                selectReadyFaces();
+                loader.hidden = false;
+                status.textContent = loader.dataset.status;
+            }, 250), expire: setTimeout(clear, 10000)};
+            current = intent;
+            event.signal.addEventListener("abort", () => {
+                if (current === intent) clear();
+            }, {once: true});
+        });
+        window.navigation.addEventListener("navigateerror", clear);
+        window.addEventListener("pagehide", () => {
+            if (current && !loader.hidden && motion.matches) {
+                const turn = watch.getAnimations().find(animation => animation.animationName === "storefront-navigation-turn");
+                try {
+                    sessionStorage.setItem(storageKey, JSON.stringify({
+                        url: current.url, expires: Date.now() + 2000, elapsed: turn?.currentTime ?? 0,
+                        faces: faces.map(face => !face.hidden),
+                    }));
+                } catch {
+                    // This tab may disallow storage.
+                }
+            }
+            clear();
+        });
+        window.addEventListener("pageshow", event => {
+            if (event.persisted) clear();
+        });
+    })();
+</script>

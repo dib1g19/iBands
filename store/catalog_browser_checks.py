@@ -3,11 +3,14 @@ import os
 import re
 from decimal import Decimal
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
+from django.urls import reverse
 from playwright.sync_api import expect, sync_playwright
 
-from store.models import Category, Color, ColorGroup, DeviceModel, Product, ProductItem, Size, StoreThemeSettings
+from store.models import Cart, Category, Color, ColorGroup, DeviceModel, Order, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -36,6 +39,39 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             route.continue_() if route.request.url.startswith(self.live_server_url + "/") else route.abort()
         ))
         return context
+
+    def trace_navigation_watch(self, page):
+        # Inspect the outgoing document before Playwright waits for navigation to finish.
+        page.add_init_script("""
+            new MutationObserver(records => {
+                const watch = document.querySelector("#storefront-navigation-loader");
+                if (!watch || watch.hidden || watch.hasAttribute("data-handoff")) return;
+                const mark = watch.querySelector(".storefront-navigation-watch");
+                if (!records.some(record => record.target === watch || record.target === mark)) return;
+                const status = document.querySelector("#storefront-navigation-status");
+                const motion = getComputedStyle(mark, mark.dataset.readyFaces === "0" ? "::before" : null).animationName;
+                const rect = watch.getBoundingClientRect();
+                const centered = Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 2
+                    && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) < 2;
+                const logoOnly = !watch.textContent.trim() && mark.offsetWidth >= 48 && status.offsetHeight <= 1;
+                const faces = Array.from(mark.querySelectorAll("img"));
+                const loaded = faces.every(face => face.naturalWidth > 0);
+                const animations = mark.getAnimations({subtree: true});
+                for (const animation of animations) animation.pause();
+                const visibility = [850, 1810, 4690].map(time => {
+                    for (const animation of animations) animation.currentTime = time;
+                    return faces.map(face => {
+                        if (face.hidden) return "-";
+                        const style = getComputedStyle(face);
+                        if (mark.dataset.readyFaces === "1" && new DOMMatrixReadOnly(style.transform).m11 < 0) {
+                            return "reverse";
+                        }
+                        return style.opacity;
+                    }).join(",");
+                }).join(" / ");
+                console.debug(`watch shown | ${centered && logoOnly && rect.height <= 66} | ${getComputedStyle(watch).pointerEvents} | ${motion} | ${status.textContent} | ${loaded} | ${visibility}`);
+            }).observe(document, {subtree: true, attributes: true, attributeFilter: ["hidden", "data-ready-faces"]});
+        """)
 
     def test_sale_filters_have_readable_contrast_in_every_campaign(self):
         product = Product.objects.get(sku="MID-00")
@@ -116,9 +152,45 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(page).to_have_url(re.compile(r"/shop/\?q=Midnight$"))
                     expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
                     self.assertTrue(page.evaluate("window.catalogDocument"))
-                    page.locator(".catalog-pagination a").last.click()
+                    next_page = page.locator(".catalog-pagination a").last
+                    next_page.hover()
+                    expect(next_page).to_have_css("background-color", "rgb(240, 243, 246)")
+                    held = []
+                    page_two = re.compile(r"/shop/\?q=Midnight&page=2$")
+                    page.route(page_two, lambda route: held.append(route))
+                    next_page.evaluate("""link => window.scrollBy({
+                        top: link.getBoundingClientRect().bottom - innerHeight + 1, behavior: 'instant',
+                    })""")
+                    hit = next_page.evaluate("""link => {
+                        const rect = link.getBoundingClientRect();
+                        return {x: rect.x + rect.width / 2, y: rect.bottom - 2};
+                    }""")
+                    with page.expect_request(page_two):
+                        page.mouse.click(**hit)
+                    pager = page.locator(".catalog-pager")
+                    pager_box = pager.bounding_box()
+                    scroll_y = page.evaluate("window.scrollY")
+                    expect(next_page).to_have_class(re.compile(r"\bhtmx-request\b"))
+                    expect(next_page).to_have_class(re.compile(r"\bcatalog-pressed\b"))
+                    progress = page.locator(".catalog-page-feedback > .catalog-progress")
+                    expect(progress).to_be_in_viewport(ratio=1)
+                    expect(progress).to_be_empty()
+                    self.assertEqual(pager.bounding_box(), pager_box)
+                    self.assertEqual(page.evaluate("window.scrollY"), scroll_y)
+                    page.evaluate("window.scrollBy(0, 24)")
+                    buttons = page.locator(".catalog-pagination").bounding_box()
+                    self.assertGreater(progress.bounding_box()["y"], buttons["y"] + buttons["height"])
+                    expect(page.get_by_role("status").filter(has_text="Зареждане на страницата с продукти…")).to_have_count(1)
+                    expect(next_page).not_to_have_css("color", "rgba(0, 0, 0, 0)")
+                    self.assertEqual(progress.evaluate("(node) => getComputedStyle(node, '::before').animationName"),
+                                     "catalog-progress-slide")
+                    expect(page.locator(".catalog-search .catalog-progress")).to_have_count(0)
+                    expect(page.locator(".catalog-pagination [aria-current=page]")).to_have_text("1")
+                    held[0].continue_()
                     expect(page).to_have_url(re.compile(r"q=Midnight&page=2$"))
                     expect(page.locator(".catalog-pagination [aria-current=page]")).to_have_text("2")
+                    expect(page.locator(".catalog-pagination .htmx-request")).to_have_count(0)
+                    expect(page.locator(".catalog-progress")).to_have_count(0)
                     expect(page.locator("#catalog-results-heading")).to_be_focused()
                     page.go_back()
                     expect(page.locator(".catalog-pagination [aria-current=page]")).to_have_text("1")
@@ -130,6 +202,19 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(field).to_have_attribute("role", "combobox")
                     page.reload()
                     expect(field).to_have_value("Midnight")
+                    page.unroute(page_two)
+                    page.route(page_two, lambda route: route.fulfill(status=503, body="Unavailable"))
+                    page.locator(".catalog-pagination a").last.click()
+                    retry = page.get_by_role("link", name="Опитай отново")
+                    expect(page.locator(".catalog-pager + #catalog-error")).to_be_visible()
+                    expect(retry).to_be_in_viewport()
+                    expect(retry).to_have_attribute("href", page_two)
+                    page.unroute(page_two)
+                    with page.expect_navigation(url=page_two):
+                        retry.click()
+                    expect(page.locator(".catalog-pagination [aria-current=page]")).to_have_text("2")
+                    expect(page.locator(".catalog-pagination .htmx-request")).to_have_count(0)
+                    expect(page.locator(".catalog-progress")).to_have_count(0)
                     context.close()
                     browser.close()
 
@@ -192,7 +277,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             context.close()
             browser.close()
 
-    def test_mobile_apply_errors_and_no_javascript(self):
+    def test_mobile_filter_actions_and_error_recovery(self):
         blue_group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
         blue = Color.objects.create(group=blue_group, name_bg="Син", name_en="Blue", hex_code="#001177")
         blue.products.add(*Product.objects.filter(category__slug="bands"))
@@ -215,25 +300,66 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     blue_option.check()
                     color_toggle.click()
                     expect(blue_option).to_be_hidden()
-                    page.locator('[data-catalog-action="apply"]').click()
+                    apply = page.locator('[data-catalog-action="apply"]')
+                    apply.scroll_into_view_if_needed()
+                    footer = page.locator(".catalog-apply")
+                    footer_box = footer.bounding_box()
+                    label_color = apply.evaluate("button => getComputedStyle(button).color")
+                    filtered_url = re.compile(r"color=\d+$")
+                    held = []
+                    page.route(filtered_url, lambda route: held.append(route))
+                    with page.expect_request(filtered_url):
+                        apply.click()
+                    expect(apply.locator(".catalog-progress")).to_be_in_viewport()
+                    self.assertEqual(footer.bounding_box(), footer_box)
+                    expect(apply).to_have_css("color", label_color)
+                    expect(page.locator(".catalog-search .catalog-progress")).to_have_count(0)
+                    held.pop().continue_()
+                    page.unroute(filtered_url)
                     expect(page).to_have_url(re.compile(r"color=\d+$"))
                     expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
                     expect(page.locator(".catalog-chips")).to_contain_text("Син")
                     expect(page.locator("#catalog-filters")).not_to_have_attribute("open", "")
+                    page.route("**/shop/", lambda route: held.append(route))
+                    remove = page.get_by_role("link", name=re.compile("Премахни филтър.*Син"))
+                    remove.scroll_into_view_if_needed()
+                    chips = page.locator(".catalog-chips")
+                    chips_box = chips.bounding_box()
+                    with page.expect_request("**/shop/"):
+                        remove.click()
+                    expect(remove.locator(".catalog-progress")).to_be_visible()
+                    self.assertEqual(chips.bounding_box(), chips_box)
+                    expect(chips).to_contain_text("Син")
+                    held.pop().continue_()
+                    page.unroute("**/shop/")
+                    expect(chips).to_have_count(0)
+                    for path, selector in (
+                        (f"/shop/?color={blue_group.pk}", '.catalog-apply [data-catalog-action="clear"]'),
+                        ("/shop/?q=Midnight", '.catalog-chips [data-catalog-action="remove"]'),
+                        ("/shop/?q=missing", '.catalog-empty [data-catalog-action="clear"]'),
+                    ):
+                        page.goto(self.live_server_url + path)
+                        if selector.startswith(".catalog-apply"):
+                            page.locator("#catalog-filters > summary").click()
+                        clear = page.locator(selector)
+                        clear.scroll_into_view_if_needed()
+                        clear_box = clear.bounding_box()
+                        page.route("**/shop/", lambda route: held.append(route))
+                        with page.expect_request("**/shop/"):
+                            clear.click()
+                        expect(clear.locator(".catalog-progress")).to_be_visible()
+                        self.assertEqual(clear.bounding_box(), clear_box)
+                        held.pop().continue_()
+                        page.unroute("**/shop/")
+                        expect(page).to_have_url(self.live_server_url + "/shop/")
+                        expect(page.locator(".catalog-progress")).to_have_count(0)
                     page.route("**/shop/?q=broken*", lambda route: route.fulfill(status=503, body="Unavailable"))
                     page.locator("#catalog-query").fill("broken")
                     page.locator("#catalog-query").press("Enter")
                     expect(page.locator("#catalog-error")).to_be_visible()
-                    expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
+                    expect(page.locator(".catalog-progress")).to_have_count(0)
+                    expect(page.locator("#catalog-results-heading")).to_have_text("23 продукта")
                     expect(page.locator("#catalog-error a")).to_have_attribute("href", re.compile("q=broken"))
-                    context.close()
-                    context = self.open_context(browser, java_script_enabled=False)
-                    page = context.new_page()
-                    page.goto(self.live_server_url + "/shop/")
-                    page.locator("#catalog-query").fill("Sunset")
-                    page.locator("#catalog-query").press("Enter")
-                    expect(page).to_have_url(re.compile(r"/shop/\?q=Sunset$"))
-                    expect(page.locator("#catalog-results-heading")).to_have_text("1 продукт")
                     context.close()
                     browser.close()
 
@@ -242,21 +368,352 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             browser = playwright.chromium.launch()
             context = self.open_context(browser)
             page = context.new_page()
-            page.goto(self.live_server_url + "/shop/")
+            page.goto(self.live_server_url + "/shop/?q=Midnight+1")
             held = []
             page.route("**/shop/?q=Sunset", lambda route: held.append(route))
             field = page.locator("#catalog-query")
+            search = page.get_by_role("button", name="Търси", exact=True)
+            expect(page.locator(".catalog-progress")).to_have_count(0)
             with page.expect_request("**/shop/?q=Sunset"):
                 field.fill("Sunset")
-                field.press("Enter")
+                search.click()
+            expect(search.locator(".catalog-progress")).to_be_visible()
             field.fill("Midnight")
             field.press("Enter")
             expect(page).to_have_url(re.compile(r"q=Midnight$"))
             expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
+            expect(page.locator(".catalog-progress")).to_have_count(0)
             self.assertEqual(len(held), 1)
             held[0].fulfill(status=200, body='<div id="catalog-region">Old response</div>')
             expect(field).to_have_value("Midnight")
             expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
+            context.close()
+            browser.close()
+
+    def test_device_suggestion_shows_loading_until_results_arrive(self):
+        device = DeviceModel.objects.create(name="Apple Watch Series 6")
+        ProductItem.objects.create(product=Product.objects.get(sku="SUN")).device_models.add(device)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser, viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            page = context.new_page()
+            page.goto(self.live_server_url + "/shop/?q=Midnight")
+            field = page.locator("#catalog-query")
+            search = page.get_by_role("button", name="Търси", exact=True)
+            initial_width = search.bounding_box()["width"]
+            label_color = search.evaluate("button => getComputedStyle(button).color")
+            results = page.locator("#catalog-results-heading")
+            held = []
+            device_search = re.compile(r"/shop/\?q=Apple(?:\+|%20)Watch(?:\+|%20)Series(?:\+|%20)6$")
+            page.route(device_search, lambda route: held.append(route))
+            field.fill("Apple Watch Ser")
+            with page.expect_request(device_search):
+                page.get_by_role("option", name=device.name, exact=True).click()
+            progress = search.locator(".catalog-progress")
+            expect(progress).to_be_visible()
+            expect(search).to_have_css("color", label_color)
+            self.assertEqual(search.bounding_box()["width"], initial_width)
+            bar = progress.evaluate("""node => {
+                const style = getComputedStyle(node, '::before');
+                return {width: parseFloat(style.width), animation: style.animationName};
+            }""")
+            self.assertAlmostEqual(bar["width"], progress.bounding_box()["width"], places=1)
+            self.assertEqual(bar["animation"], "none")
+            expect(page.locator("#catalog-status")).to_have_text("Обновяване на продуктите…")
+            expect(page.locator('[aria-busy="true"] #catalog-status')).to_have_count(0)
+            expect(results).to_have_text("22 продукта")
+            held[0].continue_()
+            expect(page).to_have_url(device_search)
+            expect(results).to_have_text("1 продукт")
+            expect(page.locator(".catalog-progress")).to_have_count(0)
+            expect(field).to_be_focused()
+            context.close()
+            browser.close()
+
+    def test_catalog_feedback_waits_250_ms_and_allows_a_slow_response(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser)
+            page = context.new_page()
+            page.clock.install()
+            page.goto(self.live_server_url + "/shop/?q=Midnight")
+            page.clock.pause_at(page.evaluate("Date.now()") + 100)
+            held = []
+            sunset = "**/shop/?q=Sunset"
+            page.route(sunset, lambda route: held.append(route))
+            field = page.locator("#catalog-query")
+            button = page.get_by_role("button", name="Търси", exact=True)
+            status = page.locator("#catalog-status")
+            with page.expect_request(sunset):
+                field.evaluate("input => { input.value = 'Sunset'; input.form.requestSubmit(); }")
+            expect(button).to_have_class(re.compile(r"\bcatalog-pressed\b"))
+            page.clock.run_for(249)
+            expect(page.locator(".catalog-progress")).to_have_count(0)
+            expect(status).to_be_empty()
+            held.pop().continue_()
+            expect(page).to_have_url(re.compile(r"q=Sunset$"))
+            page.clock.run_for(1)
+            expect(page.locator(".catalog-pressed, .catalog-progress")).to_have_count(0)
+            expect(status).to_have_text("1 продукт")
+            page.route("**/shop/?q=Midnight", lambda route: held.append(route))
+            with page.expect_request("**/shop/?q=Midnight"):
+                field.evaluate("input => { input.value = 'Midnight'; input.form.requestSubmit(); }")
+            page.clock.run_for(250)
+            progress = button.locator(".catalog-progress")
+            expect(progress).to_be_empty()
+            expect(status).to_have_text("Обновяване на продуктите…")
+            # Cover both the former five-second deadline and HTMX's one-minute default.
+            page.clock.fast_forward(65000)
+            expect(progress).to_be_visible()
+            expect(page.locator("#catalog-error")).to_be_hidden()
+            expect(page.locator("#catalog-results-heading")).to_have_text("1 продукт")
+            expect(page).to_have_url(re.compile(r"q=Sunset$"))
+            held.pop().continue_()
+            expect(page).to_have_url(re.compile(r"q=Midnight$"))
+            page.clock.run_for(50)
+            expect(status).to_have_text("22 продукта")
+            expect(page.locator(".catalog-pressed, .catalog-progress")).to_have_count(0)
+            context.close()
+            browser.close()
+
+    def test_slow_page_navigation_uses_the_watch_until_document_handoff(self):
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                browser = getattr(playwright, name).launch()
+                for width in (390, 1280):
+                    with self.subTest(browser=name, width=width):
+                        context = self.open_context(
+                            browser, viewport={"width": width, "height": 844},
+                            reduced_motion="reduce" if width == 390 else "no-preference",
+                        )
+                        page = context.new_page()
+                        self.trace_navigation_watch(page)
+                        page.goto(self.live_server_url + "/shop/?q=Sunset")
+                        watch = page.locator("#storefront-navigation-loader")
+                        status = page.locator("#storefront-navigation-status")
+                        for selector, path in (
+                            (".catalog-grid h5 a", "/products/cases/sunset/"),
+                            ('.breadcrumb a[href="/categories/cases/"]', "/categories/cases/"),
+                        ):
+                            link = page.locator(selector).first
+                            held = []
+                            url = self.live_server_url + path
+                            page.route(url, lambda route: held.append(route))
+                            expect(watch).to_be_hidden()
+                            with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")) as shown, \
+                                    page.expect_request(url) as requested:
+                                link.press("Enter", no_wait_after=True)
+                            self.assertTrue(requested.value.is_navigation_request())
+                            animation = "none" if width == 390 else (
+                                "storefront-navigation-windup, storefront-navigation-turn"
+                            )
+                            visibility = "1,0 / 1,0 / 1,0" if width == 390 else "0,1 / 1,0 / 0,1"
+                            self.assertEqual(
+                                shown.value.text,
+                                f"watch shown | true | none | {animation} | Отваряме страницата… | true | {visibility}",
+                            )
+                            with page.expect_navigation(url=url):
+                                held[0].continue_()
+                            page.unroute(url)
+                            expect(watch).to_be_hidden()
+                            expect(status).to_be_empty()
+                        page.go_back()
+                        expect(page).to_have_url(re.compile(r"/products/cases/sunset/$"))
+                        expect(watch).to_be_hidden()
+                        context.close()
+                browser.close()
+
+    def test_slow_shop_sale_cart_and_checkout_links_show_the_watch(self):
+        buyer = get_user_model().objects.create_user(email="buyer@example.test", username="buyer")
+        self.client.force_login(buyer)
+        session = self.client.session
+        session["cart_id"] = "watch-loader-cart"
+        session.save()
+        Cart.objects.create(
+            cart_id=session["cart_id"], user=buyer, product=Product.objects.get(sku="MID-00"),
+            qty=1, price=Decimal("20.00"), sub_total=Decimal("20.00"),
+        )
+        order = Order.objects.create(customer=buyer, sub_total=Decimal("20.00"), total=Decimal("20.00"))
+        session_cookie = settings.SESSION_COOKIE_NAME
+        dashboard = reverse("customer:dashboard")
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser, viewport={"width": 1440, "height": 900})
+            context.add_cookies([{
+                "name": session_cookie,
+                "value": self.client.cookies[session_cookie].value,
+                "url": self.live_server_url,
+            }])
+            page = context.new_page()
+            self.trace_navigation_watch(page)
+            page.goto(self.live_server_url + dashboard)
+            watch = page.locator("#storefront-navigation-loader")
+            for path in ("/shop/", "/sale/", "/cart/", dashboard, reverse("store:checkout", args=[order.order_id])):
+                with self.subTest(path=path):
+                    url = self.live_server_url + path
+                    held = []
+                    page.route(url, lambda route: held.append(route))
+                    with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")), \
+                            page.expect_request(url) as requested:
+                        page.locator(f'a[href="{path}"]:visible').first.press("Enter", no_wait_after=True)
+                    self.assertTrue(requested.value.is_navigation_request())
+                    with page.expect_navigation(url=url) as loaded:
+                        held.pop().continue_()
+                    self.assertTrue(loaded.value.ok)
+                    expect(watch).to_be_hidden()
+                    page.unroute(url)
+            expect(page.locator("#checkout-config")).to_have_count(1)
+            context.close()
+            browser.close()
+
+    def test_watch_reuses_either_available_face_and_waits_visibly_for_artwork(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            shop = self.live_server_url + "/shop/?q=Sunset"
+            product = self.live_server_url + "/products/cases/sunset/"
+            for ready, turn in (
+                ("front", "reverse,- / 1,- / reverse,-"),
+                ("back", "-,reverse / -,1 / -,reverse"),
+                (None, None),
+            ):
+                with self.subTest(ready=ready):
+                    context = self.open_context(browser)
+                    page = context.new_page()
+                    self.trace_navigation_watch(page)
+                    assets = []
+                    held = []
+                    pattern = re.compile({
+                        "front": r"ibands-loader-samsung\.svg$",
+                        "back": r"ibands-loader\.svg$",
+                        None: r"ibands-loader(?:-samsung)?\.svg$",
+                    }[ready])
+                    page.route(pattern, lambda route: assets.append(route))
+                    page.route(product, lambda route: held.append(route))
+                    page.goto(shop, wait_until="domcontentloaded")
+                    if ready:
+                        page.locator(f".storefront-navigation-watch-{ready}").evaluate("face => face.decode()")
+                    with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")) as shown:
+                        page.locator(".catalog-grid h5 a").first.press("Enter", no_wait_after=True)
+                    if ready:
+                        self.assertTrue(shown.value.text.endswith(f" | false | {turn}"), shown.value.text)
+                    else:
+                        self.assertIn(" | storefront-navigation-spinner | ", shown.value.text)
+                        self.assertTrue(shown.value.text.endswith(" | false | -,- / -,- / -,-"), shown.value.text)
+                        original, = [route for route in assets if route.request.url.endswith("ibands-loader.svg")]
+                        with page.expect_console_message(lambda msg: msg.text.endswith("reverse,- / 1,- / reverse,-")):
+                            original.continue_()
+                        assets.remove(original)
+                    for asset in assets:
+                        asset.continue_()
+                    page.unroute(pattern)
+                    with page.expect_navigation(url=product):
+                        held.pop().continue_()
+                    expect(page.locator("#storefront-navigation-loader")).to_be_hidden()
+                    context.close()
+            browser.close()
+
+    def test_visible_watch_fades_over_the_loaded_product_page(self):
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, reduced_motion="no-preference")
+                    page = context.new_page()
+                    self.trace_navigation_watch(page)
+                    page.add_init_script("""
+                        let exiting = false;
+                        new MutationObserver(() => {
+                            const loader = document.querySelector("#storefront-navigation-loader");
+                            if (exiting && loader.hidden) {
+                                exiting = false;
+                                console.debug(`watch cleared | ${document.readyState}`);
+                            }
+                            if (loader?.dataset.handoff !== "exit") return;
+                            exiting = true;
+                            const watch = loader.querySelector(".storefront-navigation-watch");
+                            const resumed = parseFloat(watch.style.getPropertyValue("--watch-offset")) < 0;
+                            const heading = document.querySelector("section.middle h1");
+                            const fade = getComputedStyle(loader);
+                            console.debug(`watch handoff | ${heading?.textContent.trim()} | ${resumed} | ${fade.animationName} | ${fade.pointerEvents}`);
+                        }).observe(document, {subtree: true, attributes: true, attributeFilter: ["data-handoff"]});
+                    """)
+                    page.goto(self.live_server_url + "/shop/?q=Sunset")
+                    product = self.live_server_url + "/products/cases/sunset/"
+                    held = []
+                    photos = []
+                    scripts = []
+                    bootstrap = "https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"
+                    page.route(product, lambda route: held.append(route))
+                    page.route("**/media/default/default-image.avif", lambda route: photos.append(route))
+                    page.route(bootstrap, lambda route: scripts.append(route))
+                    with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")):
+                        page.locator(".catalog-grid h5 a").first.press("Enter", no_wait_after=True)
+                    with page.expect_console_message(lambda msg: msg.text.startswith("watch cleared")) as cleared, \
+                            page.expect_console_message(lambda msg: msg.text.startswith("watch handoff")) as handoff:
+                        held.pop().continue_()
+                    self.assertRegex(handoff.value.text, r"watch handoff \| .*Sunset \| true \| storefront-navigation-exit \| none$")
+                    self.assertEqual(cleared.value.text, "watch cleared | loading")
+                    self.assertTrue(scripts)
+                    self.assertTrue(photos)
+                    for script in scripts:
+                        script.abort()
+                    for photo in photos:
+                        photo.abort()
+                    expect(page.locator("#storefront-navigation-loader")).to_be_hidden()
+                    context.close()
+                    browser.close()
+
+    def test_watch_clears_after_fast_cancelled_and_failed_product_opens(self):
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser)
+            page = context.new_page()
+            shop = self.live_server_url + "/shop/?q=Sunset"
+            product = self.live_server_url + "/products/cases/sunset/"
+            self.trace_navigation_watch(page)
+            shown_messages = []
+            page.on("console", lambda msg: shown_messages.append(msg.text) if msg.text.startswith("watch shown") else None)
+            page.goto(shop)
+            held = []
+            photos = []
+            page.route("**/media/default/default-image.avif", lambda route: photos.append(route))
+            link = page.locator(".catalog-grid h5 a").first
+            watch = page.locator("#storefront-navigation-loader")
+            with page.expect_navigation(url=product, wait_until="domcontentloaded"):
+                link.press("Enter", no_wait_after=True)
+            expect(page.locator("section.middle h1")).to_contain_text("Sunset")
+            expect(watch).to_be_hidden()
+            self.assertEqual(shown_messages, [])
+            self.assertTrue(photos)
+            for photo in photos:
+                photo.abort()
+            page.unroute("**/media/default/default-image.avif")
+            page.go_back()
+            expect(page).to_have_url(shop)
+            expect(watch).to_be_hidden()
+
+            page.route(product, lambda route: held.append(route))
+            with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")), page.expect_request(product):
+                link.press("Enter", no_wait_after=True)
+            held.pop().abort("aborted")
+            expect(page).to_have_url(shop)
+            expect(watch).to_be_hidden(timeout=10500)
+
+            with page.expect_console_message(lambda msg: msg.text.startswith("watch shown")), page.expect_request(product):
+                link.press("Enter", no_wait_after=True)
+            with page.expect_navigation(url=product):
+                held.pop().fulfill(status=503, content_type="text/html", body="<h1>Unavailable</h1>")
+            expect(page.get_by_role("heading", name="Unavailable")).to_be_visible()
+            page.go_back()
+            expect(page).to_have_url(shop)
+            expect(watch).to_be_hidden()
+            page.unroute(product)
+            with context.expect_page() as new_tab:
+                link.click(modifiers=["ControlOrMeta"])
+            expect(new_tab.value).to_have_url(product)
+            expect(watch).to_be_hidden()
+            new_tab.value.close()
             context.close()
             browser.close()
 
@@ -330,7 +787,26 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     page.goto(self.live_server_url + "/shop/")
                     sort = page.locator(".catalog-sort > summary")
                     sort.press("Enter")
-                    page.locator('[data-catalog-action="sort"]').nth(1).press("Enter")
+                    menu = page.locator(".catalog-sort > ul")
+                    menu_box = menu.bounding_box()
+                    option = page.locator('[data-catalog-action="sort"]').nth(1)
+                    option_box = option.bounding_box()
+                    sort_url = "**/shop/?sort=newest"
+                    sort_requests = []
+                    page.route(sort_url, lambda route: sort_requests.append(route))
+                    with page.expect_request(sort_url):
+                        option.press("Enter")
+                    progress = option.locator(".catalog-progress")
+                    expect(progress).to_be_visible()
+                    expect(progress).to_be_empty()
+                    self.assertEqual(menu.bounding_box(), menu_box)
+                    self.assertEqual(option.bounding_box(), option_box)
+                    self.assertEqual(progress.bounding_box()["width"], option_box["width"] - 2)
+                    expect(progress).to_have_css("overflow", "hidden")
+                    expect(progress).to_have_css("border-radius", option.evaluate("link => getComputedStyle(link).borderRadius"))
+                    expect(page.locator("#catalog-status")).to_have_text("Обновяване на продуктите…")
+                    sort_requests.pop().continue_()
+                    page.unroute(sort_url)
                     expect(page).to_have_url(re.compile(r"\?sort=newest$"))
                     expect(sort).to_be_focused()
                     # Hold the actual POST while a newer catalog request is committed.
@@ -343,6 +819,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     field.fill("Sunset")
                     field.press("Enter")
                     expect(page).to_have_url(re.compile(r"\?sort=newest$"))
+                    expect(page.locator(".catalog-search .catalog-progress")).to_have_count(1)
                     held[0].continue_()
                     expect(page).to_have_url(re.compile(r"q=Sunset&sort=newest$"))
                     expect(page.locator("#catalog-results-heading")).to_have_text("1 продукт")

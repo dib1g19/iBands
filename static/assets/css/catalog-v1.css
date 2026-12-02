@@ -131,14 +131,83 @@
 .catalog-grid h5 { overflow-wrap: anywhere; }
 .catalog-heart { background: transparent; border: 0; min-width: 44px; min-height: 44px; }
 .catalog-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; margin-top: 1.25rem; }
-.catalog-pagination > * { min-width: 42px; padding: .55rem; border: 1px solid #ddd; text-align: center; border-radius: .45rem; }
-.catalog-pagination [aria-current] { background: #151515; color: white; }
+.catalog-pagination > * {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    padding: .5rem;
+    border: 1px solid #d6dbe0;
+    border-radius: .6rem;
+    background: #fff;
+    color: #262626;
+    font-weight: 600;
+    line-height: 1;
+}
+.catalog-pagination [aria-current] { border-color: #151515; background: #151515; color: #fff; }
+@media (hover: hover) {
+    .catalog-pagination a:hover {
+        border-color: #9199a1;
+        background: #f0f3f6;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .1);
+        color: #151515;
+    }
+}
+.catalog-pagination a:active { background: #e2e7ec; }
+#catalog-shell .catalog-pressed {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+.catalog-pagination a.catalog-pressed {
+    border-color: #9199a1;
+    background: #f0f3f6;
+}
+[data-catalog-action] { position: relative; }
+.catalog-progress { display: block; pointer-events: none; }
+.catalog-progress::before {
+    content: "";
+    display: block;
+    width: 6rem;
+    height: .3125rem;
+    border-radius: 999px;
+    background: #e4e6ea linear-gradient(#343840, #343840) left / 35% 100% no-repeat;
+}
+.catalog-page-feedback {
+    position: sticky;
+    inset-block-end: 0;
+    display: grid;
+    place-items: end center;
+    height: .8125rem;
+    pointer-events: none;
+}
+[data-catalog-action] > .catalog-progress {
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    overflow: hidden;
+}
+[data-catalog-action] > .catalog-progress::before {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    height: .25rem;
+    border-radius: 0;
+}
+[data-catalog-action="clear"] > .catalog-progress {
+    inset: auto 0 -.3125rem;
+    height: .25rem;
+    border-radius: 999px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .catalog-pagination a { transition: background-color .15s, border-color .15s, box-shadow .15s; }
+    .catalog-progress::before { animation: catalog-progress-slide 1s ease-in-out infinite alternate; }
+}
+@keyframes catalog-progress-slide { to { background-position: right; } }
+#catalog-error { margin: .5rem 0 0; scroll-margin-block: 90px .5rem; }
+#catalog-error a { text-decoration: underline; }
 .catalog-empty { padding: 2rem 1rem; background: #f5f5f5; border-radius: .75rem; }
-.catalog-empty a { margin-right: .65rem; }
+.catalog-empty a { display: inline-block; margin: 0 .65rem .3125rem 0; }
 
-#catalog-shell { position: relative; }
-#catalog-shell::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: #151515; opacity: 0; }
-#catalog-shell[aria-busy="true"]::before { opacity: 1; transition: opacity .15s .15s; }
 #catalog-shell :focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
 
 .catalog-seasonal :is(.catalog-filters, .catalog-sort > summary) {
@@ -148,7 +217,9 @@
 }
 .catalog-seasonal :is(.catalog-apply a, .catalog-sort a, .catalog-chips a, .catalog-empty a) { color: #262626; }
 .catalog-seasonal :is(.catalog-search label, .catalog-toolbar h2) { color: #f7f7f7; }
-.catalog-seasonal #catalog-shell :is(.catalog-filters, .catalog-sort) > summary:focus-visible { outline-offset: -4px; }
+.catalog-seasonal #catalog-shell :is(.catalog-filters > summary, .catalog-sort > summary, .catalog-pagination a):focus-visible {
+    outline-offset: -4px;
+}
 .valentine-section .catalog-layout .btn-dark { color: #0a0a0a; }
 
 @media (max-width: 359px) { .catalog-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -196,4 +267,3 @@
     .catalog-toolbar { justify-content: space-between; }
 }
 @media (min-width: 1200px) { .catalog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { #catalog-shell::before { transition: none !important; } }

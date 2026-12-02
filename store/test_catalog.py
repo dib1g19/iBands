@@ -411,6 +411,20 @@ class CatalogTests(TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.client.get("/shop/", {"q": text}).context["cards"], expected)
 
+    def test_grouped_device_label_matches_linked_variants_and_product_text(self):
+        label = "Series 4/5/6/SE/SE2/SE3 40mm"
+        device = DeviceModel.objects.create(name=label)
+        larger = DeviceModel.objects.create(name="Series 4/5/6/SE/SE2/SE3 44mm")
+        for _ in range(2):
+            ProductItem.objects.create(product=self.band).device_models.add(device)
+        ProductItem.objects.create(product=self.case).device_models.add(larger)
+        Product.objects.filter(pk=self.max_case.pk).update(description="Series 4 5 6 SE SE2 SE3 40mm")
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get("/shop/", {"q": label}, headers={"HX-Request": "true"})
+        self.assertSetEqual(set(response.context["cards"]), {self.band, self.max_case})
+        self.assertEqual(response.context["products"].paginator.count, 2)
+        self.assertLessEqual(len(captured), 10)
+
     def test_v_series_model_preserves_plus_and_pro_max_suffix(self):
         watch = Product.objects.create(
             name="V9+ Pro Max", description="V9+ Pro Max е модерен умен часовник",

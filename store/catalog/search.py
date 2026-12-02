@@ -107,6 +107,7 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
     )
     if not prefix:
         products = products.alias(search_description=F("catalog_description_tokens"))
+        device_models = DeviceModel.objects.alias(device_text=device_tokens("name"))
 
     category_words = {
         pk: set(tokens(" ".join(taxonomy.categories[item].title for item in branch)))
@@ -121,11 +122,11 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
         ]
         direct = Q(search_title=term) | Q(category_id__in=category_ids)
         if not prefix:
-            direct |= Q(Exists(ProductItem.objects.filter(
-                product_id=OuterRef("pk"),
-            ).alias(device_text=device_tokens("device_models__name")).filter(
-                device_text=term,
-            )))
+            # Match device names before joining the variants that share them.
+            device_ids = device_models.filter(device_text=term).values("pk")
+            direct |= Q(pk__in=ITEM_DEVICES.objects.filter(
+                devicemodel_id__in=device_ids,
+            ).values("productitem__product_id"))
         strong &= direct
         matches &= direct if prefix else direct | Q(search_description=term)
     normalized = folded(query)

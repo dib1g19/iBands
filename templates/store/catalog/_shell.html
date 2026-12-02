@@ -1,12 +1,12 @@
 {% load i18n %}
+<div id="catalog-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="catalog-shell" hx-history-elt
     data-loading="{% translate 'Обновяване на продуктите…' %}"
-    data-error="{% translate 'Продуктите не можаха да се обновят.' %}"
+    data-page-loading="{% translate 'Зареждане на страницата с продукти…' %}"
     data-suggestions="{% translate 'Предложения за търсене' %}">
-    <div id="catalog-status" class="visually-hidden" role="status" aria-live="polite"></div>
     <div id="catalog-error" class="alert alert-warning" hidden>
         <span>{% translate 'Продуктите не можаха да се обновят.' %}</span>
-        <a href="{{ catalog_url }}" class="alert-link">{% translate 'Отвори резултатите' %}</a>
+        <a href="{{ catalog_url }}" class="alert-link">{% translate 'Опитай отново' %}</a>
     </div>
     {% include 'store/catalog/_region.html' %}
 </div>

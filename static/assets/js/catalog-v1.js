@@ -1,15 +1,18 @@
 (() => {
+    const status = document.querySelector("#catalog-status");
+    if (!status) return;
     const shell = () => document.querySelector("#catalog-shell");
     const region = () => document.querySelector("#catalog-region");
     const filters = () => document.querySelector("#catalog-filters");
     const suggestionPopup = () => document.querySelector("#catalog-suggestion-popup");
     const desktop = matchMedia("(min-width: 992px)");
+    const progress = document.createElement("span");
+    progress.className = "catalog-progress";
+    progress.setAttribute("aria-hidden", "true");
     let timer;
     let request;
     let activeOption = -1;
     let listing;
-    let pendingIntent;
-    let submitter;
 
     function openMobileFilters() {
         const panel = filters();
@@ -98,7 +101,6 @@
     function submitSearch(query) {
         const input = document.querySelector("#catalog-query");
         if (query !== undefined) input.value = query;
-        closeSuggestions();
         input.form.requestSubmit(input.form.querySelector('[data-catalog-action="search"]'));
     }
 
@@ -163,28 +165,42 @@
         if (search && !search.contains(event.relatedTarget)) closeSuggestions();
     });
     document.addEventListener("submit", event => {
-        if (event.target.id === "catalog-form") {
-            submitter = event.submitter;
-            closeSuggestions();
-        }
+        if (event.target.id === "catalog-form") closeSuggestions();
     }, true);
 
     document.addEventListener("catalog:wishlist-finished", () => {
-        const intent = pendingIntent;
-        pendingIntent = null;
-        if (!intent?.source.isConnected) return;
-        if (intent.source instanceof HTMLFormElement) {
-            intent.source.requestSubmit(intent.submitter || undefined);
+        if (!listing || listing.ctx) return;
+        const {source, submitter} = listing;
+        if (!source.isConnected) {
+            clearListing();
+        } else if (source instanceof HTMLFormElement) {
+            source.requestSubmit(submitter || undefined);
         } else {
-            intent.source.click();
+            source.click();
         }
     });
 
-    function finish() {
-        shell()?.removeAttribute("aria-busy");
+    function clearListing() {
+        status.textContent = "";
         if (!listing) return;
-        const current = listing;
+        clearTimeout(listing.timer);
+        listing.control.classList.remove("catalog-pressed");
+        progress.remove();
+        shell()?.removeAttribute("aria-busy");
         listing = null;
+    }
+
+    function hideError() {
+        const error = document.querySelector("#catalog-error");
+        if (error && !error.hidden) {
+            error.hidden = true;
+            shell().prepend(error);
+        }
+    }
+
+    function finish() {
+        const current = listing;
+        clearListing();
         if (region() === current.region) return;
         setup();
         const input = document.querySelector("#catalog-query");
@@ -201,29 +217,56 @@
         } else if (current.hadFocus) {
             heading.focus({preventScroll: true});
         }
-        document.querySelector("#catalog-status").textContent = heading.textContent.trim();
+        if (document.activeElement !== heading) status.textContent = heading.textContent.trim();
     }
 
     function showError(ctx) {
         if (!listing || listing.ctx !== ctx) return;
+        const {control} = listing;
+        clearListing();
         const error = document.querySelector("#catalog-error");
+        const anchor = control.closest(
+            ".catalog-search-row, .catalog-apply, .catalog-chips, .catalog-empty, .catalog-pager"
+        ) || control;
+        anchor.after(error);
         error.querySelector("a").href = ctx.request.action;
         error.hidden = false;
-        document.querySelector("#catalog-status").textContent = shell().dataset.error;
-        finish();
+        status.textContent = error.querySelector("span").textContent;
+        const bounds = control.getBoundingClientRect();
+        const header = document.querySelector(".header")?.getBoundingClientRect().bottom ?? 0;
+        if (bounds.height && bounds.bottom > header && bounds.top < window.innerHeight) {
+            error.scrollIntoView({block: "nearest"});
+        }
     }
 
     document.addEventListener("htmx:before:request", event => {
-        if (!event.target.closest("#catalog-region")) return;
-        if (shell().dataset.wishlistPending) {
+        const source = event.target;
+        if (!source.closest("#catalog-region")) return;
+        const ctx = event.detail.ctx;
+        const waitingForWishlist = Boolean(shell().dataset.wishlistPending);
+        const submitter = ctx.request.submitter;
+        const isForm = source instanceof HTMLFormElement;
+        const control = isForm ? (submitter || source.querySelector('[data-catalog-action="search"]')) : source;
+        if (!listing || listing.ctx || listing.control !== control || waitingForWishlist) {
+            clearListing();
+            hideError();
+            listing = {source, submitter, control, action: control.dataset.catalogAction, region: region()};
+            control.classList.add("catalog-pressed");
+            const intent = listing;
+            intent.timer = setTimeout(() => {
+                if (listing !== intent) return;
+                const isPage = intent.action === "page";
+                const {loading, pageLoading} = shell().dataset;
+                status.textContent = isPage ? pageLoading : loading;
+                if (isPage) control.closest(".catalog-pager").querySelector(".catalog-page-feedback").append(progress);
+                else control.append(progress);
+            }, 250);
+        }
+        if (waitingForWishlist) {
             event.preventDefault();
-            pendingIntent = {source: event.target, submitter};
-            document.querySelector("#catalog-status").textContent = shell().dataset.loading;
             return;
         }
-        closeSuggestions();
-        const ctx = event.detail.ctx;
-        const source = event.target;
+        if (!isForm) closeSuggestions();
         // HTMX 4 reads the response before swapping and can detach the request source.
         const onFinished = event => {
             if (event.detail.ctx !== ctx) return;
@@ -231,19 +274,18 @@
             if (listing?.ctx === ctx) finish();
         };
         source.addEventListener("htmx:finally:request", onFinished);
-        listing = {
-            ctx, source: event.target, region: region(),
-            query: document.querySelector("#catalog-query").value,
-            action: event.target.dataset.catalogAction
-                || (event.target instanceof HTMLFormElement ? (submitter?.dataset.catalogAction || "search") : ""),
-            hadFocus: event.target.contains(document.activeElement),
-        };
-        document.querySelector("#catalog-error").hidden = true;
-        document.querySelector("#catalog-status").textContent = shell().dataset.loading;
+        listing.ctx = ctx;
+        listing.query = document.querySelector("#catalog-query").value;
+        listing.hadFocus = source.contains(document.activeElement);
         shell().setAttribute("aria-busy", "true");
     });
     document.addEventListener("htmx:before:swap", event => {
-        if (listing?.ctx !== event.detail.ctx) return;
+        const ctx = event.detail.ctx;
+        if (ctx.target?.id !== "catalog-region") return;
+        if (listing?.ctx !== ctx) {
+            event.preventDefault();
+            return;
+        }
         const input = document.querySelector("#catalog-query");
         if (document.activeElement === input && input.value !== listing.query) listing.draft = input.value;
     });
@@ -254,14 +296,15 @@
         if (ctx.target?.id === "catalog-shell") setup();
         if (listing?.ctx === ctx) finish();
     });
-    window.addEventListener("popstate", () => {
-        pendingIntent = null;
+    function reset() {
         closeSuggestions();
-        if (listing) {
-            window.htmx.trigger(listing.source, "htmx:abort");
-            finish();
-        }
-    });
+        const current = listing;
+        clearListing();
+        hideError();
+        if (current?.ctx) window.htmx.trigger(current.source, "htmx:abort");
+    }
+    window.addEventListener("popstate", reset);
+    window.addEventListener("pagehide", reset);
     desktop.addEventListener("change", () => {
         const panel = filters();
         if (panel) panel.open = desktop.matches;

@@ -1,0 +1,72 @@
+.order-tracker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 5rem);
+    align-items: center;
+    max-width: 1100px;
+    padding-block: clamp(2.5rem, 6vw, 6rem);
+}
+
+.order-tracker h1 {
+    font-size: clamp(2rem, 4vw, 3.5rem);
+    line-height: 1.08;
+    margin-bottom: 1.25rem;
+}
+
+.order-tracker__content p {
+    max-width: 40ch;
+    margin-bottom: 1.5rem;
+}
+
+.order-tracker__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+}
+
+.order-tracker .form-control,
+.order-tracker .btn {
+    min-height: 48px;
+}
+
+.order-tracker .form-control {
+    border: 1px solid #808080;
+    border-radius: 12px;
+    padding-inline: 1rem;
+    font-size: 1rem;
+}
+
+.order-tracker .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 1.5rem;
+}
+
+.order-tracker :is(.form-control, .btn):focus-visible {
+    outline: 2px solid #222;
+    outline-offset: 3px;
+}
+
+.order-tracker__mailer {
+    width: 100%;
+    height: auto;
+}
+
+@media (max-width: 767px) {
+    .order-tracker {
+        grid-template-columns: 1fr;
+        gap: 1.25rem;
+        padding-block: 1.5rem 3rem;
+    }
+
+    .order-tracker__mailer {
+        grid-row: 1;
+        width: min(65%, 240px);
+        justify-self: center;
+    }
+
+    .order-tracker__controls {
+        grid-template-columns: 1fr;
+    }
+}

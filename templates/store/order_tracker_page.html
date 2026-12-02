@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block robots %}
     <meta name="robots" content="noindex, nofollow" />
@@ -12,38 +13,29 @@
     Въведете номера на поръчка или проследяващ код, за да видите статуса на вашата поръчка от iBands. Лесно и удобно онлайн проследяване на всички ваши поръчки.
 {% endblock %}
 
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/order-tracker.css' %}" />
+{% endblock %}
+
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
-
-    <!-- Order Tracker Form Section -->
-    <section class="middle" style="margin-bottom: 600px;">
-        <div class="container">
-            <div class="row justify-content-center">
-                {% if request.user.is_authenticated %}
-                    <form class="col-12 col-md-10 col-lg-12 col-xl-12 text-center" method="POST">
-                        {% csrf_token %}
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-primary text-primary mx-auto mb-4">
-                            <i class="fas fa-shipping-fast fs-1"></i>
-                        </div>
-                        <h2 class="mb-2 fw-semibold">Проследяване на поръчка</h2>
-                        <div class="d-flex align-items-center justify-content-center">
-                            <input type="text" name="item_id" class="form-control rounded w-50" placeholder="Номер на поръчка или проследяване" id="" />
-                        </div>
-                        <button type="submit" class="btn btn-sm btn-primary mt-3">Намери <i class="fas fa-arrow-right ms-1"></i></button>
-                    </form>
-                {% else %}
-                    <div class="col-12 col-md-10 col-lg-8 col-xl-8 text-center p-5">
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-primary text-primary mx-auto mb-4">
-                            <i class="fas fa-shipping-fast fs-1"></i>
-                        </div>
-                        <h2 class="mb-2 fw-semibold">Проследяване на поръчка</h2>
-                        <p class="mb-3">
-                            За да проследите своите поръчки, моля <b>влезте в профила си</b>.
-                        </p>
-                        <a href="{% url 'userauths:sign-in' %}?next={{ request.path }}" class="btn btn-primary">Вход</a>
+    <section class="container order-tracker" aria-labelledby="tracker-title">
+        <div class="order-tracker__content">
+            <h1 id="tracker-title">Проследяване на поръчка</h1>
+            {% if request.user.is_authenticated %}
+                <form method="post">
+                    {% csrf_token %}
+                    <label class="form-label" for="tracker-id">Номер на поръчка или код за проследяване</label>
+                    <div class="order-tracker__controls">
+                        <input class="form-control" id="tracker-id" name="item_id" type="text" required />
+                        <button class="btn btn-primary btn-pill" type="submit">Проследи поръчката</button>
                     </div>
-                {% endif %}
-            </div>
+                </form>
+            {% else %}
+                <p>Влезте в профила си, за да проверите докъде е стигнала поръчката ви.</p>
+                <a class="btn btn-primary btn-pill" href="{% url 'userauths:sign-in' %}?next={{ request.path }}">Вход</a>
+            {% endif %}
         </div>
+        <img class="order-tracker__mailer" src="{% static 'assets/img/order-tracker-mailer.webp' %}" width="960" height="720" alt="" />
     </section>
 {% endblock %}

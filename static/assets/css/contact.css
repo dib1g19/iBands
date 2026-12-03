@@ -38,7 +38,7 @@
     margin-bottom: 0.5rem;
 }
 
-.contact-details a {
+.contact-details a:not(.btn) {
     color: #151515;
     text-decoration: underline;
     text-underline-offset: 0.16em;
@@ -53,6 +53,43 @@
 .contact-details__directions i {
     margin-inline-start: 0.2em;
     font-size: 0.75em;
+}
+
+.contact-map {
+    margin-top: 0.75rem;
+}
+
+.contact-map .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.75rem;
+}
+
+.contact-map summary::-webkit-details-marker {
+    display: none;
+}
+
+.contact-map .btn i {
+    font-size: 0.75em;
+}
+
+.contact-map[open] summary i {
+    transform: rotate(180deg);
+}
+
+.contact-map img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid #dfe2e7;
+    border-radius: 12px;
+}
+
+.contact-map summary + img,
+.contact-map img + a {
+    margin-top: 0.75rem;
 }
 
 .contact-form {

@@ -1,0 +1,13 @@
+{% load static %}
+{% static 'assets/img/grand-floor-plan.svg' as floor_plan_url %}
+
+<img
+    src="{{ floor_plan_url }}"
+    width="1080"
+    height="1204"
+    loading="lazy"
+    alt="Карта на първия етаж на ТЦ „Гранд“ с маршрути от трите входа до iBands, магазин 1-14, до тоалетните."
+/>
+<a class="btn btn-sm btn-outline-dark btn-pill" href="{{ floor_plan_url }}" target="_blank" rel="noopener">
+    Карта в пълен размер <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+</a>

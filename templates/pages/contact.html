@@ -46,9 +46,18 @@
                         <i class="fas fa-location-dot" aria-hidden="true"></i>
                         <div>
                             <h2>Магазин в Пловдив</h2>
-                            <address>ТЦ „Гранд“, първи етаж<br />ул. „Капитан Райчо Николов“ 56</address>
+                            <address>ТЦ „Гранд“, първи етаж, магазин 1-14<br />ул. „Капитан Райчо Николов“ 56</address>
                             <p>{% include 'partials/_store_hours.html' %}</p>
                             <a class="contact-details__directions" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ 'iBands, ул. Капитан Райчо Николов 56, Пловдив'|urlencode }}" target="_blank" rel="noopener">Упътване до магазина <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                            <details class="contact-map d-lg-none">
+                                <summary class="btn btn-sm btn-outline-dark btn-pill">
+                                    Карта на етажа <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                                </summary>
+                                {% include 'partials/_contact_floor_plan.html' %}
+                            </details>
+                            <div class="contact-map d-none d-lg-block">
+                                {% include 'partials/_contact_floor_plan.html' %}
+                            </div>
                         </div>
                     </div>
                 </div>

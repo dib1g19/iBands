@@ -67,8 +67,20 @@ TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [BASE_DIR / "templates"],
-        "APP_DIRS": True,
         "OPTIONS": {
+            # APP_DIRS can't be set once loaders is. This is Django's default
+            # pair, plus the loader that swaps Jazzmin's PNG favicon for the admin SVG.
+            "loaders": [
+                (
+                    "django.template.loaders.cached.Loader",
+                    [
+                        "django.template.loaders.filesystem.Loader",
+                        "ibands_site.template_loaders.Loader",
+                        # Debug toolbar looks for this exact path. Ours runs first.
+                        "django.template.loaders.app_directories.Loader",
+                    ],
+                )
+            ],
             "context_processors": [
                 "store.context_processors.navigation_context",
                 "store.context_processors.pixel_settings",
@@ -204,7 +216,7 @@ JAZZMIN_SETTINGS = {
     "site_title": "iBands",
     "site_header": "iBands",
     "site_brand": "iBands",
-    "site_icon": "assets/favicons/admin-icon.png",
+    "site_icon": "assets/favicons/admin-icon.svg",
     "site_logo": "assets/img/logo-black.avif",
     "login_logo": "assets/img/logo-white.avif",
     "login_logo_dark": "assets/img/logo-black.avif",

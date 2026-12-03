@@ -93,10 +93,9 @@ class LoginForm(forms.Form):
         max_length=254,
         widget=forms.TextInput(
             attrs={
-                "class": "form-control rounded",
-                "name": "email",
-                "placeholder": "Имейл адрес",
-                "autocomplete": "email",
+                "class": "form-control",
+                "autocomplete": "username",
+                "inputmode": "email",
             }
         ),
         required=True,
@@ -110,9 +109,7 @@ class LoginForm(forms.Form):
         max_length=4096,
         widget=forms.PasswordInput(
             attrs={
-                "class": "form-control rounded",
-                "name": "password",
-                "placeholder": "Парола",
+                "class": "form-control",
                 "autocomplete": "current-password",
             }
         ),
@@ -120,7 +117,7 @@ class LoginForm(forms.Form):
         error_messages={"required": "Моля, въведете парола."},
     )
     captcha = ReCaptchaField(
-        widget=ReCaptchaV2Checkbox(),
+        widget=ReCaptchaV2Checkbox(attrs={"data-size": "compact"}),
         error_messages=CAPTCHA_ERRORS,
     )
 

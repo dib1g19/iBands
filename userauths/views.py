@@ -173,9 +173,9 @@ def login_view(request):
 
                         return redirect(next_url)
                     else:
-                        messages.error(request, "Грешен имейл или парола")
+                        form.add_error(None, "Грешен имейл или парола")
             except userauths_models.User.DoesNotExist:
-                messages.error(request, "Грешен имейл или парола")
+                form.add_error(None, "Грешен имейл или парола")
     else:
         form = userauths_forms.LoginForm()
 

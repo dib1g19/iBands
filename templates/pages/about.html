@@ -2,48 +2,52 @@
 {% load static %}
 
 {% block title %}
-    За Нас – iBands
+    За нас – iBands
 {% endblock %}
 
 {% block meta_description %}
-    Научете повече за iBands – български магазин за аксесоари за смарт устройства. Открийте нашата мисия, екип и стремеж към качество и обслужване.
+    Научете повече за iBands и как подбираме каишки за смарт часовници, калъфи и други аксесоари за смарт устройства.
+{% endblock %}
+
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/help-page.css' %}" />
+    <link rel="stylesheet" href="{% static 'assets/css/about.css' %}" />
 {% endblock %}
 
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
 
-    <!-- About Company Section -->
-    <section class="middle">
-        <div class="container">
-            <div class="row align-items-center justify-content-between">
-                <div class="col-lg-6">
-                    <h1 class="fw-medium mb-4">За Нас</h1>
-                    <p class="mb-4">iBands е българска компания, специализирана в аксесоари за смарт устройства. Предлагаме висококачествени каишки за смарт часовници, калъфи за телефони и протектори, които съчетават практичност със стил. Независимо дали търсите защита, удобство или начин да изразите себе си – при нас ще намерите перфектното решение. С богат избор от модели, бърза доставка и коректно обслужване, iBands се стреми да бъде вашият предпочитан партньор за мобилни аксесоари.</p>
-                    <div class="form-group mt-4">
-                        <a href="{% url 'store:shop' %}" class="btn btn-primary rounded btn-sm">Пазарувай <i class="fas fa-shopping-cart ms-1"></i></a>
-                    </div>
-                </div>
-                <div class="col-lg-6">
-                    <img src="{% static 'assets/img/about-us.webp' %}" class="img-fluid rounded" alt="" />
-                </div>
-            </div>
-        </div>
-    </section>
+    <div class="help-page about-page">
+        <section class="container help-page__layout about-page__hero" aria-labelledby="about-title">
+            <header class="help-page__intro">
+                <h1 id="about-title">За iBands</h1>
+                <p>iBands е българска компания, специализирана в аксесоари за смарт устройства.</p>
+            </header>
 
-    <!-- Our Mission Section -->
-    <section class="middle">
-        <div class="container">
-            <div class="row align-items-center justify-content-between">
-                <div class="col-lg-6">
-                    <img src="{% static 'assets/img/about-us2.webp' %}" class="img-fluid rounded" alt="Екипът на iBands" />
-                </div>
-                <div class="col-lg-6">
-                    <h2 class="fw-medium mb-4">Нашата Мисия</h2>
-                    <p class="mb-4">В iBands вярваме, че технологиите трябва не само да бъдат функционални, но и да отразяват стила и индивидуалността на всеки. Нашата мисия е да създаваме и подбираме качествени аксесоари за смарт часовници и телефони, които съчетават дизайн, удобство и надеждност.</p>
-                    <p class="mb-4">Стремим се да предложим продукти, които правят ежедневието по-лесно, по-цветно и по-лично – от стилни каишки и калъфи до практични стойки и зарядни устройства. Всеки детайл е подбран с грижа, за да отговаря на нуждите на съвременния динамичен човек.</p>
-                    <p class="mb-4">iBands – повече от аксесоари. Стил, който работи за теб.</p>
-                </div>
+            <img class="about-page__photo about-page__hero-photo" src="{% static 'assets/img/about-us.webp' %}"
+                 width="3000" height="2000" fetchpriority="high"
+                 alt="Три смарт часовника със зелена, оранжева и синя каишка" />
+
+            <div class="about-page__copy">
+                <p>Предлагаме висококачествени каишки за смарт часовници, калъфи за телефони и протектори, които съчетават практичност със стил.</p>
+                <p>Независимо дали търсите защита, удобство или начин да изразите себе си – при нас ще намерите перфектното решение. С богат избор от модели, бърза доставка и коректно обслужване, iBands се стреми да бъде вашият предпочитан партньор за мобилни аксесоари.</p>
+                <a class="btn btn-primary btn-pill" href="{% url 'store:shop' %}">Разгледайте продуктите</a>
             </div>
-        </div>
-    </section>
+        </section>
+
+        <section class="container about-page__mission" aria-labelledby="mission-title">
+            <div class="help-page__panels about-page__feature">
+                <div class="about-page__copy">
+                    <h2 id="mission-title">Нашата мисия</h2>
+                    <p>В iBands вярваме, че технологиите трябва не само да бъдат функционални, но и да отразяват стила и индивидуалността на всеки. Нашата мисия е да създаваме и подбираме качествени аксесоари за смарт часовници и телефони, които съчетават дизайн, удобство и надеждност.</p>
+                    <p>Стремим се да предложим продукти, които правят ежедневието по-лесно, по-цветно и по-лично – от стилни каишки и калъфи до практични стойки и зарядни устройства. Всеки детайл е подбран с грижа, за да отговаря на нуждите на съвременния динамичен човек.</p>
+                    <p>iBands – повече от аксесоари. Стил, който работи за теб.</p>
+                </div>
+
+                <img class="about-page__photo" src="{% static 'assets/img/about-us2.webp' %}"
+                     width="2000" height="1335" loading="lazy"
+                     alt="Цветни каишки за смарт часовници, подредени върху дървена повърхност" />
+            </div>
+        </section>
+    </div>
 {% endblock %}

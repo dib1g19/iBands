@@ -1,0 +1,79 @@
+.about-page__hero,
+.about-page__mission {
+    padding-block: 0;
+}
+
+.about-page__hero {
+    row-gap: 1.25rem;
+}
+
+.about-page__copy p {
+    margin: 0;
+    color: #4c515b;
+    line-height: 1.65;
+}
+
+.about-page__copy p + p {
+    margin-top: 0.75rem;
+}
+
+.about-page__copy .btn {
+    margin-top: 1.25rem;
+}
+
+.about-page__photo {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.about-page__hero-photo {
+    border-radius: 20px;
+}
+
+.about-page__mission {
+    max-width: 1140px;
+    margin-top: clamp(2.5rem, 6vw, 5rem);
+}
+
+.about-page__feature {
+    overflow: hidden;
+}
+
+.about-page__feature .about-page__copy {
+    padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.about-page__feature h2 {
+    margin: 0 0 1rem;
+    font-size: clamp(1.5rem, 3vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+}
+
+@media (min-width: 992px) {
+    .about-page__hero {
+        row-gap: 1rem;
+    }
+
+    .about-page__hero-photo {
+        grid-area: 1 / 2 / span 2;
+    }
+
+    .about-page__feature {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .about-page__feature .about-page__copy {
+        grid-area: 1 / 2;
+        align-self: center;
+    }
+
+    .about-page__feature .about-page__photo {
+        grid-area: 1 / 1;
+        height: 100%;
+        object-fit: cover;
+    }
+}

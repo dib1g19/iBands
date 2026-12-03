@@ -688,7 +688,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     page.route("**/media/default/default-image.avif", lambda route: photos.append(route))
                     page.route(bootstrap, lambda route: scripts.append(route))
                     # Let one image finish before the destination can paint, even with routing disabling the cache.
-                    page.route("**/styles-v2.css?*", lambda route: styles.append(route))
+                    page.route("**/storefront.css?*", lambda route: styles.append(route))
                     page.route("**/ibands-loader-samsung.svg", lambda route: back_faces.append(route))
                     with page.expect_console_message(lambda msg: msg.text.startswith("watch source opacity")) as source:
                         page.locator(".catalog-grid h5 a").first.press("Enter", no_wait_after=True)

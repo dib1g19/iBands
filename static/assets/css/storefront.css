@@ -1972,62 +1972,6 @@ textarea.form-control { min-height: 8rem; }
     opacity: 1;
 }
 
-/*-------------- Accordion Design --------------*/
-
-.accordion .card {
-    margin-bottom: 10px;
-}
-
-.accordion .card-header {
-    padding: 1rem 1rem;
-    background: transparent;
-    border: none;
-    position: relative;
-}
-
-.accordion .card-header button {
-    color: #121212;
-    font-weight: 500;
-    padding: 0;
-    text-decoration: initial;
-}
-
-.accordion .card-body {
-    padding-top: 0px;
-}
-
-.accordion .btn-link:before {
-    content: "";
-    width: 14px;
-    height: 2px;
-    background: #333;
-    position: absolute;
-    top: calc(50% - 1px);
-    right: 1rem;
-    display: block;
-    transition: all 0.3s;
-}
-
-.accordion .btn-link:after {
-    content: "";
-    width: 2px;
-    height: 14px;
-    background: #333;
-    position: absolute;
-    top: calc(50% - 7px);
-    right: calc(1rem + 6px);
-    display: block;
-    transition: all 0.3s;
-}
-
-.accordion .btn-link[aria-expanded="true"]:after {
-    transform: rotate(90deg) translateX(1px);
-}
-
-.accordion .btn-link[aria-expanded="true"]:before {
-    transform: rotate(180deg);
-}
-
 /*---------- Small footer -------------------*/
 
 footer {
@@ -2105,9 +2049,6 @@ footer img {
 ---------------------------------------------------*/
 
 @media (max-width: 767px) {
-    .accordion .card-header button {
-        font-size: 15px;
-    }
     .footer_widget {
         padding: 25px 0 25px;
     }

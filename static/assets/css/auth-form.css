@@ -1,9 +1,13 @@
-.sign-in-card {
+.auth-card {
     max-width: 29rem;
     padding: clamp(1rem, 4vw, 2rem);
 }
 
-.sign-in-card h1 {
+.auth-card--register {
+    max-width: 39rem;
+}
+
+.auth-card h1 {
     margin: 0 0 1.25rem;
     font-size: clamp(1.875rem, 4vw, 2.25rem);
     font-weight: 700;
@@ -11,22 +15,22 @@
     letter-spacing: -0.025em;
 }
 
-.sign-in-card__form {
+.auth-card__form {
     display: grid;
     gap: 1rem;
 }
 
-.sign-in-card .form-control {
+.auth-card .form-control {
     min-height: 48px;
     padding: 0.65rem 0.8rem;
     border-radius: 10px;
 }
 
-.sign-in-card .form-control[aria-invalid="true"] {
+.auth-card .form-control[aria-invalid="true"] {
     border-color: #a12621;
 }
 
-.sign-in-card .errorlist {
+.auth-card .errorlist {
     margin: 0.5rem 0 0;
     padding: 0;
     list-style: none;
@@ -34,11 +38,11 @@
     font-size: 0.875rem;
 }
 
-.sign-in-card .alert .errorlist {
+.auth-card .alert .errorlist {
     margin: 0;
     font-size: 1rem;
 }
 
-.sign-in-card__signup {
+.auth-card__footer {
     color: #4c515b;
 }

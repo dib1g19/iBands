@@ -15,7 +15,7 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'assets/css/help-page.css' %}" />
-    <link rel="stylesheet" href="{% static 'assets/css/sign-in.css' %}" />
+    <link rel="stylesheet" href="{% static 'assets/css/auth-form.css' %}" />
 {% endblock %}
 
 {% block content %}
@@ -23,10 +23,10 @@
 
     <section class="help-page" aria-labelledby="sign-in-title">
         <div class="container">
-            <div class="help-page__panels sign-in-card mx-auto">
+            <div class="help-page__panels auth-card mx-auto">
                 <h1 id="sign-in-title">Вход в профила</h1>
 
-                <form class="sign-in-card__form" method="post" aria-labelledby="sign-in-title">
+                <form class="auth-card__form" method="post" aria-labelledby="sign-in-title">
                     {% csrf_token %}
                     {% if form.non_field_errors %}
                         <div class="alert alert-danger" role="alert">
@@ -57,7 +57,7 @@
                     <button type="submit" class="btn btn-primary btn-pill w-100">Вход</button>
                 </form>
 
-                <p class="sign-in-card__signup mb-0 mt-4 pt-3 border-top text-center">
+                <p class="auth-card__footer mb-0 mt-4 pt-3 border-top text-center">
                     Нямате профил? <a href="{% url 'userauths:sign-up' %}" class="fw-medium text-decoration-underline">Създайте профил</a>
                 </p>
             </div>

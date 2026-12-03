@@ -16,51 +16,60 @@ CAPTCHA_ERRORS = {
 
 class UserRegisterForm(UserCreationForm):
     full_name = forms.CharField(
+        label="Име и фамилия",
         max_length=255,
         widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Пълно име"}
+            attrs={"class": "form-control", "autocomplete": "name"}
         ),
         required=True,
         error_messages={"max_length": "Името трябва да е до 255 символа."},
     )
     mobile = forms.CharField(
+        label="Телефон",
         max_length=255,
         widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Мобилен номер"}
+            attrs={"class": "form-control", "autocomplete": "tel", "inputmode": "tel"}
         ),
         required=True,
         error_messages={"max_length": "Телефонът трябва да е до 255 символа."},
     )
     email = forms.EmailField(
+        label="Имейл",
         widget=forms.TextInput(
-            attrs={"class": "form-control rounded", "placeholder": "Имейл адрес"}
+            attrs={"class": "form-control", "autocomplete": "email", "inputmode": "email"}
         ),
         required=True,
     )
     password1 = forms.CharField(
+        label="Парола",
         strip=False,
         max_length=4096,
         widget=forms.PasswordInput(
-            attrs={"class": "form-control rounded", "placeholder": "Парола"}
+            attrs={"class": "form-control", "autocomplete": "new-password"}
         ),
         required=True,
     )
     password2 = forms.CharField(
+        label="Потвърдете паролата",
         strip=False,
         max_length=4096,
         widget=forms.PasswordInput(
-            attrs={"class": "form-control rounded", "placeholder": "Потвърди парола"}
+            attrs={"class": "form-control", "autocomplete": "new-password"}
         ),
         required=True,
     )
     captcha = ReCaptchaField(
-        widget=ReCaptchaV2Checkbox(),
+        widget=ReCaptchaV2Checkbox(attrs={"data-size": "compact"}),
         error_messages=CAPTCHA_ERRORS,
     )
 
     class Meta:
         model = User
-        fields = ["full_name", "mobile", "email", "password1", "password2", "captcha"]
+        fields = ["full_name", "email", "mobile", "password1", "password2", "captcha"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["email"].widget.attrs.pop("autofocus", None)
 
     def clean_email(self):
         email = self.cleaned_data.get("email", "").strip().lower()

@@ -1,6 +1,21 @@
 {% extends "admin/base.html" %}
 {% load i18n static jazzmin admin_menu %}
 
+{% block extrahead %}
+    {{ block.super }}
+    {% if jazzmin_settings.show_theme_chooser %}
+        <script>
+            document.addEventListener("DOMContentLoaded", () => {
+                const modeSelect = document.getElementById("jazzmin-mode-select");
+                if (modeSelect && !localStorage.getItem("jazzmin-theme-mode")) {
+                    // Jazzmin restores saved preferences but leaves first visits on the first option.
+                    modeSelect.value = "{{ jazzmin_ui.default_theme_mode|escapejs }}";
+                }
+            });
+        </script>
+    {% endif %}
+{% endblock %}
+
 {% block sidebar %}
     {% if jazzmin_settings.show_sidebar %}
         {% get_side_menu as side_menu_list %}

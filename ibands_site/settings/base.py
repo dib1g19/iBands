@@ -206,6 +206,8 @@ JAZZMIN_SETTINGS = {
     "site_brand": "iBands",
     "site_icon": "assets/favicons/admin-icon.png",
     "site_logo": "assets/img/logo-black.avif",
+    "login_logo": "assets/img/logo-white.avif",
+    "login_logo_dark": "assets/img/logo-black.avif",
     "welcome_sign": "Welcome To iBands",
     "copyright": "iBands",
     "user_avatar": admin_user_avatar,
@@ -252,12 +254,17 @@ JAZZMIN_SETTINGS = {
     "custom_css": "assets/css/admin.css",
     "custom_js": None,
     "show_ui_builder": False,
+    "show_theme_chooser": True,
     "changeform_format": "horizontal_tabs",
     "changeform_format_overrides": {
         "auth.user": "collapsible",
         "auth.group": "vertical_tabs",
         "store.order": "single",
     },
+}
+
+JAZZMIN_UI_TWEAKS = {
+    "default_theme_mode": "auto",
 }
 
 # --- CKEditor 5 ---

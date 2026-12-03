@@ -21,3 +21,5 @@ DATABASES = {
 }
 
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+# Named cursors require the same PostgreSQL session across fetches.
+DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True

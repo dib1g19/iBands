@@ -5,6 +5,7 @@ class StaticStorage(S3Boto3Storage):
     location = "static"
     default_acl = None
     file_overwrite = True
+    gzip = True
 
 
 class MediaStorage(S3Boto3Storage):

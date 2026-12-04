@@ -185,30 +185,24 @@ h6 {
     box-shadow: none;
 }
 
-.button-roll:focus-visible {
+:where(#main-wrapper) :where(button, summary, a.btn, a.error-button, a.wishlist-action, a.page-link,
+                            .catalog-pagination a, .nav-menu-social a, a.contact-details__directions):focus-visible {
     outline: 2px solid #0d6efd;
     outline-offset: 3px;
 }
 
-.button-roll-word {
-    display: inline-flex;
-    overflow: hidden;
-    vertical-align: top;
-}
-
-.button-roll > .button-arrow {
-    --button-icon-offset: 0px;
+.button-arrow {
     display: inline-block;
     width: 1.15em;
     height: 1.15em;
     vertical-align: -.2em;
 }
 
-.button-roll > .button-arrow::before {
+#main-wrapper .button-arrow::before {
     content: none;
 }
 
-.button-roll > .button-arrow:is(.carousel-control-prev-icon, .carousel-control-next-icon) {
+.button-arrow:is(.carousel-control-prev-icon, .carousel-control-next-icon) {
     width: 2rem;
     height: 2rem;
     background-image: none;
@@ -225,10 +219,6 @@ h6 {
     stroke-linejoin: round;
 }
 
-.button-arrow-frame {
-    display: none;
-}
-
 .button-arrow:is(.fa-arrow-left, .fa-chevron-left, .carousel-control-prev-icon) .button-arrow-direction,
 .page-link[aria-label="Previous"] .button-arrow-direction,
 .catalog-pagination > a[aria-label]:first-child .button-arrow-direction {
@@ -239,16 +229,13 @@ h6 {
     transform: translateX(24px) rotate(90deg);
 }
 
-.fa-arrow-up-right-from-square .button-arrow-direction {
-    transform: translate(3px, -1px) rotate(-45deg) scale(.76);
-    transform-origin: center;
-}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .button-roll-word {
+        display: inline-flex;
+        overflow: hidden;
+        vertical-align: top;
+    }
 
-.fa-arrow-up-right-from-square .button-arrow-frame {
-    display: inline;
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .button-roll-word > span {
         position: relative;
         transform: var(--button-label-transform, none);
@@ -262,17 +249,27 @@ h6 {
         content: attr(data-letter);
     }
 
-    .button-roll:is(:hover, :focus-visible):not(:disabled, .disabled, [aria-disabled="true"]) {
+    .button-roll:hover:not(:disabled, .disabled, [aria-disabled="true"]) {
         --button-label-transform: translateY(-100%);
+    }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :where(#main-wrapper) :where(button, summary, a.btn, .nav-menu-social a):is(:hover, :focus-visible):not(:disabled, .disabled, [aria-disabled="true"]) {
         --button-icon-offset: -3px;
+    }
+
+    :where([data-button-arrow], .carousel-control-prev, .carousel-control-next, .botw-nav, a.page-link, .catalog-pagination a,
+           #newsletter-submit, .contact-map summary):is(:hover, :focus-visible):not(:disabled, .disabled, [aria-disabled="true"]) {
         --button-arrow-timing: 1500ms ease-in-out var(--button-arrow-repeat, 1);
     }
 
-    .button-roll:hover {
+    :hover:has(> .button-arrow) {
         --button-arrow-repeat: infinite;
     }
 
-    .button-roll:not(:has(> .button-roll-label)) > :is(i, .catalog-chevron) {
+    :is(.nav-menu-social a:not(.btn), .wishlist-action, .update_cart_qty, .delete_cart_item, #coupon-form button,
+        .btn:has(> .fa-edit, > .fa-trash), .catalog-branch > summary) > :is(i, .catalog-chevron) {
         display: inline-block;
         translate: 0 var(--button-icon-offset, 0px);
         transition: translate 600ms var(--motion-ease);
@@ -322,11 +319,11 @@ h6 {
         translate: 2px 0;
     }
 
-    .button-roll.nav-toggle > span {
+    .nav-toggle > span {
         translate: 0 var(--button-icon-offset, 0px);
     }
 
-    .button-roll.btn-close {
+    #main-wrapper .btn-close {
         background-position: center calc(50% + var(--button-icon-offset, 0px));
         transition: background-position 600ms var(--motion-ease);
     }

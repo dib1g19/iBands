@@ -87,7 +87,7 @@ function setContinueLoading(isLoading) {
     });
     if (isLoading) {
         continueBtn.disabled = true;
-        continueBtn.innerHTML = 'Завърши поръчка <i class="fas fa-spinner fa-spin ms-2"></i>';
+        continueBtn.innerHTML = 'Завърши поръчка <i class="fas fa-spinner fa-spin ms-2" aria-hidden="true"></i>';
     } else {
         continueBtn.disabled = false;
         continueBtn.innerHTML = 'Завърши поръчка';

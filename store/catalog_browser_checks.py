@@ -8,9 +8,10 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
-from store.models import Cart, Category, Color, ColorGroup, DeviceModel, Order, Product, ProductItem, Size, StoreThemeSettings
+from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, DeviceModel, Order, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -72,6 +73,77 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                 console.debug(`watch shown | ${centered && logoOnly && rect.height <= 66} | ${getComputedStyle(watch).pointerEvents} | ${motion} | ${status.textContent} | ${loaded} | ${visibility}`);
             }).observe(document, {subtree: true, attributes: true, attributeFilter: ["hidden", "data-ready-faces"]});
         """)
+
+    def test_storefront_motion_is_opt_in(self):
+        Category.objects.filter(slug="bands").update(is_popular=True)
+        BandOfTheWeek.objects.create(product=Product.objects.get(sku="MID-00"), week_start=timezone.localdate())
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, viewport={"width": 1440, "height": 900})
+                    page = context.new_page()
+
+                    def check_arrow(link, *, rolls=False):
+                        letters = link.locator("[data-letter]")
+                        shaft = link.locator(".button-arrow-shaft")
+                        link.hover()
+                        if rolls:
+                            expect(letters.last).not_to_have_css("transform", "none")
+                        else:
+                            expect(letters).to_have_count(0)
+                        expect(shaft).to_have_css("animation-name", "button-arrow-shaft")
+                        expect(shaft).to_have_css("animation-duration", "1.5s")
+                        expect(shaft).to_have_css("animation-iteration-count", "infinite")
+                        page.mouse.move(0, 0)
+                        page.keyboard.press("Tab")
+                        link.focus()
+                        expect(shaft).to_have_css("animation-iteration-count", "1")
+
+                    page.goto(self.live_server_url)
+                    self.assertEqual(page.locator(".button-roll-label").all_text_contents(), [
+                        "Пазарувай сега", "Купи Mystery Box", "Завърти", "Виж всички намаления", "Купи сега",
+                        "Купи сега", "Разгледай всички",
+                    ])
+                    hero = page.get_by_role("link", name="Пазарувай сега", exact=True)
+                    hero.scroll_into_view_if_needed()
+                    bounds = hero.bounding_box()
+                    hero.hover()
+                    last_letter = hero.locator("[data-letter]").last
+                    expect(last_letter).to_have_css("transition-duration", "0.6s")
+                    expect(last_letter).to_have_css("transition-delay", "0.26s")
+                    expect(last_letter).not_to_have_css("transform", "none")
+                    self.assertEqual(hero.bounding_box(), bounds)
+                    page.mouse.move(0, 0)
+                    page.keyboard.press("Tab")
+                    hero.focus()
+                    expect(hero).to_have_css("outline-width", "2px")
+                    expect(last_letter).to_have_css("transform", "none")
+
+                    category_cta = page.locator(".category-img-wrapper").get_by_role("link", name="Купи сега", exact=True)
+                    category_cta.hover()
+                    expect(category_cta.locator("[data-letter]").last).not_to_have_css("transform", "none")
+                    for label in ("Разгледай всички", "Виж всички намаления"):
+                        check_arrow(page.get_by_role("link", name=label, exact=True), rolls=True)
+                    page.goto(self.live_server_url + "/missing-motion-check/")
+                    check_arrow(page.get_by_role("link", name="Към магазина", exact=True))
+                    page.emulate_media(reduced_motion="reduce")
+                    expect(page.locator(".error-button .button-arrow-shaft")).to_have_css("animation-name", "none")
+                    page.goto(self.live_server_url)
+                    expect(page.locator(".button-roll-label")).to_have_count(0)
+                    context.close()
+
+                    touch = self.open_context(browser, has_touch=True, viewport={"width": 320, "height": 800})
+                    page = touch.new_page()
+                    page.goto(self.live_server_url)
+                    expect(page.locator(".button-roll-label")).to_have_count(0)
+                    page.goto(self.live_server_url + reverse("store:contact"))
+                    icons = page.locator(".fa-arrow-up-right-from-square")
+                    expect(icons).to_have_count(3)
+                    expect(icons.locator("svg")).to_have_count(0)
+                    expect(page.locator(".button-roll-label")).to_have_count(0)
+                    touch.close()
+                    browser.close()
 
     def test_sale_filters_have_readable_contrast_in_every_campaign(self):
         product = Product.objects.get(sku="MID-00")
@@ -152,6 +224,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(page).to_have_url(re.compile(r"/shop/\?q=Midnight$"))
                     expect(page.locator("#catalog-results-heading")).to_have_text("22 продукта")
                     self.assertTrue(page.evaluate("window.catalogDocument"))
+                    expect(page.locator("#catalog-region .button-roll-label")).to_have_count(0)
                     next_page = page.locator(".catalog-pagination a").last
                     next_page.hover()
                     expect(next_page).to_have_css("background-color", "rgb(240, 243, 246)")
@@ -189,6 +262,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     held[0].continue_()
                     expect(page).to_have_url(re.compile(r"q=Midnight&page=2$"))
                     expect(page.locator(".catalog-pagination [aria-current=page]")).to_have_text("2")
+                    expect(page.locator(".catalog-pagination a[aria-label] .button-arrow-shaft")).to_have_count(1)
                     expect(page.locator(".catalog-pagination .htmx-request")).to_have_count(0)
                     expect(page.locator(".catalog-progress")).to_have_count(0)
                     expect(page.locator("#catalog-results-heading")).to_be_focused()

@@ -1,16 +1,25 @@
 import ipaddress
 import logging
+import re
 import traceback
 
 from django.core.exceptions import BadRequest, PermissionDenied, SuspiciousOperation
 from django.http import Http404
 from django.urls import reverse
+from django.views.debug import SafeExceptionReporterFilter
 
 from store.utils import increment_500_error_count
 
 logger = logging.getLogger(__name__)
 
 IGNORED_EXCEPTIONS = (Http404, PermissionDenied, SuspiciousOperation, BadRequest)
+
+
+class StoreExceptionReporterFilter(SafeExceptionReporterFilter):
+    hidden_settings = re.compile(
+        SafeExceptionReporterFilter.hidden_settings.pattern + r"|^(CACHES|CSRF_COOKIE)$",
+        flags=SafeExceptionReporterFilter.hidden_settings.flags,
+    )
 
 
 def should_record(exception):

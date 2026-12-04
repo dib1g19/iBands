@@ -46,7 +46,7 @@ from store.emails import send_contact_notification_email, send_order_notificatio
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
 from store.inventory import PurchaseOptions, UnavailableSelection, product_items, validate_order_stock, validate_purchase
-from store.location import PICKUP_ADDRESS, PICKUP_CITY
+from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
     apply_mystery_box_prizes,
@@ -985,7 +985,8 @@ def _econt_quote(order, params, is_cod):
         "currency": "EUR",
         "customerInfo": {
             "name": params.get("name") or "Получател",
-            "phone": params.get("phone") or "0000000000",
+            # Econt requires a valid phone even when checkout only asks for a price.
+            "phone": params.get("phone") or STORE_PHONE,
             "email": params.get("email") or "",
             "countryCode": "BG",
             "cityName": params.get("city") or "",

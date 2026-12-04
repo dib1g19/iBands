@@ -8,7 +8,7 @@ from django.contrib.auth.models import Permission
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase, Client, SimpleTestCase, override_settings
+from django.test import TestCase, Client, RequestFactory, SimpleTestCase, override_settings
 from PIL import Image
 
 from ibands_site.images import convert_uploaded_images
@@ -16,6 +16,7 @@ from store.admin import add_gallery_uploads
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone, translation
+from django.views.debug import ExceptionReporter
 from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
@@ -27,6 +28,7 @@ from store.templatetags import pricing as pricing_tags
 
 from store import models as store_models
 from store.checkout_test_helpers import verified_shipping
+from store.location import STORE_PHONE
 from customer import models as customer_models
 
 
@@ -1330,6 +1332,23 @@ class EmailPriceRenderingTests(TestCase):
         self.assertIn(pricing_tags.dual_price(Decimal("50.00")), html)
 
 
+class ServerErrorReportTests(SimpleTestCase):
+    @override_settings(
+        DEBUG=False,
+        CACHES={"default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": "rediss://default:example-redis-password@redis.example.test:6379",
+        }},
+    )
+    def test_error_email_redacts_the_cache_connection_and_csrf_secret(self):
+        request = RequestFactory().post("/econt/quote/123/", CSRF_COOKIE="example-csrf-secret")
+        report = ExceptionReporter(request, None, "Bad Gateway", None, is_email=True).get_traceback_text()
+
+        self.assertIn("Bad Gateway", report)
+        self.assertNotIn("example-redis-password", report)
+        self.assertNotIn("example-csrf-secret", report)
+
+
 class ServerErrorLogTests(TestCase):
     def _request(self, path, user):
         from django.contrib.sessions.middleware import SessionMiddleware
@@ -2388,7 +2407,9 @@ class SavedDestinationTests(TestCase):
             reverse("store:econt_quote", args=[order.order_id]), destination, content_type="application/json",
         )
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(econt_request.call_args.args[1]["cod"])
+        body = econt_request.call_args.args[1]
+        self.assertFalse(body["cod"])
+        self.assertEqual(body["customerInfo"]["phone"], STORE_PHONE)
         quote_token = response.json()["quote_token"]
         contact = {"name": "Иван Петров", "phone": "0888123456", "email": "buyer@example.com", "face": "Иван"}
         response = self.client.post(

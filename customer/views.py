@@ -1,10 +1,11 @@
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
-from django.db import models
+from django.db import models, transaction
 from django.views.decorators.http import require_POST
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import check_password
+from django.template.loader import render_to_string
 from django.urls import reverse
 from store.prizes import customer_rewards, order_ladder, sync_order_milestones
 from store.utils import paginate_queryset
@@ -81,12 +82,16 @@ def order_detail(request, order_id):
     return render(request, "customer/order_detail.html", context)
 
 
-def wishlist(request):
-    wishlist_list = wishlist_owner(request).filter(
+def _wishlist_entries(request):
+    return wishlist_owner(request).filter(
         product__in=public_products(Taxonomy()).values("pk"),
     ).select_related(
         "product__category", "product__category__parent", "product__category__parent__parent"
-    )
+    ).order_by("pk")
+
+
+def wishlist(request):
+    wishlist_list = _wishlist_entries(request)
     wishlist = paginate_queryset(request, wishlist_list, 6)
 
     breadcrumbs = [
@@ -101,6 +106,16 @@ def wishlist(request):
     }
 
     return render(request, "customer/wishlist.html", context)
+
+
+def _wishlist_update(request, action):
+    return {
+        "status": "added" if action == "add" else "removed",
+        "message": (
+            "Продуктът е добавен в любими" if action == "add" else "Продуктът е премахнат от любими"
+        ),
+        "total_wishlist_items": wishlist_owner(request).filter(product__status="published").count(),
+    }
 
 
 @require_POST
@@ -118,23 +133,32 @@ def toggle_wishlist(request, id):
             )
     else:
         wishlist_owner(request).filter(product_id=id).delete()
-    return JsonResponse({
-        "status": "added" if action == "add" else "removed",
-        "message": (
-            "Продуктът е добавен в любими" if action == "add" else "Продуктът е премахнат от любими"
-        ),
-        "total_wishlist_items": wishlist_owner(request).filter(product__status="published").count(),
-    })
+    return JsonResponse(_wishlist_update(request, action))
 
 
 @require_POST
+@transaction.atomic
 def remove_from_wishlist(request, id):
+    wants_json = request.headers.get("Accept") == "application/json"
     try:
         wishlist = wishlist_owner(request).get(id=id)
         wishlist.delete()
-        messages.success(request, "Продуктът е премахнат от любими.")
     except customer_models.Wishlist.DoesNotExist:
-        messages.warning(request, "Артикулът не беше намерен в любими.")
+        message = "Артикулът не беше намерен в любими."
+        if wants_json:
+            return JsonResponse({"error": message}, status=404)
+        messages.warning(request, message)
+    else:
+        if wants_json:
+            update = _wishlist_update(request, "remove")
+            page = paginate_queryset(request, _wishlist_entries(request), 6)
+            update["page"] = page.number
+            update["html"] = render_to_string("customer/_wishlist_list.html", {
+                "wishlist": page,
+                "products": page,
+                "wishlist_count": update["total_wishlist_items"],
+            }, request=request)
+            return JsonResponse(update)
     return redirect("customer:wishlist")
 
 

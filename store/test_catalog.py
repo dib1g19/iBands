@@ -286,6 +286,25 @@ class CatalogTests(TestCase):
         self.assertTrue(Wishlist.objects.filter(pk=private.pk, user=user).exists())
         self.assertTrue(Wishlist.objects.filter(pk=old_guest.pk, user=None).exists())
 
+    def test_wishlist_json_removal_refreshes_the_owners_grid(self):
+        for product in (self.band, self.case):
+            self.client.post(reverse("customer:toggle_wishlist", args=[product.pk]), {"action": "add"})
+        entries = Wishlist.objects.filter(wishlist_id=self.client.session["guest_wishlist_id"])
+        removed = entries.get(product=self.band)
+        remaining = entries.get(product=self.case)
+        url = reverse("customer:remove_from_wishlist", args=[removed.pk]) + "?page=2"
+        headers = {"Accept": "application/json"}
+
+        self.assertEqual(Client().post(url, headers=headers).status_code, 404)
+        self.assertTrue(entries.filter(pk=removed.pk).exists())
+        update = self.client.post(url, headers=headers).json()
+        self.assertEqual(update["status"], "removed")
+        self.assertEqual(update["total_wishlist_items"], 1)
+        self.assertEqual(update["page"], 1)
+        self.assertIn(f'data-wishlist-entry="{remaining.pk}"', update["html"])
+        self.assertNotIn(f'data-wishlist-entry="{removed.pk}"', update["html"])
+        self.assertFalse(entries.filter(pk=removed.pk).exists())
+
     def test_catalog_subrequests_skip_redis_counters(self):
         from unittest.mock import patch
 

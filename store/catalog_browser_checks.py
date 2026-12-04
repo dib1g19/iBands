@@ -874,7 +874,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     held = []
                     page.route("**/customer/toggle-wishlist/**", lambda route: held.append(route))
                     with page.expect_request("**/customer/toggle-wishlist/**") as post:
-                        page.locator(".catalog-heart").first.click()
+                        page.locator(".catalog-grid .wishlist-heart").first.click()
                     self.assertEqual(post.value.method, "POST")
                     field = page.locator("#catalog-query")
                     field.fill("Sunset")
@@ -892,6 +892,114 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(second.locator(".total_wishlist_items").first).to_have_text("0")
                     expect(page.locator(".total_wishlist_items").first).to_have_text("1")
                     other.close()
+                    context.close()
+                    browser.close()
+
+    def test_wishlist_heart_keeps_focus_without_blocking_navigation(self):
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser)
+                    page = context.new_page()
+                    page.add_init_script("""
+                        window.wishlistErrors = [];
+                        window.Swal = {mixin: () => ({fire: options => window.wishlistErrors.push(options.icon)})};
+                    """)
+                    page.goto(self.live_server_url + "/shop/")
+                    heart = page.locator(".wishlist-heart").first
+                    field = page.locator("#catalog-query")
+                    url = "**/customer/toggle-wishlist/**"
+                    held = []
+                    page.route(url, lambda route: held.append(route))
+
+                    with page.expect_request(url):
+                        heart.press("Space")
+                    expect(heart).to_have_attribute("aria-disabled", "true")
+                    expect(heart).to_be_focused()
+                    heart.press("Enter")
+                    self.assertEqual(len(held), 1)
+                    held.pop().continue_()
+                    expect(heart).to_have_attribute("aria-pressed", "true")
+                    expect(heart).to_be_enabled()
+                    expect(heart).to_be_focused()
+
+                    with page.expect_request(url):
+                        heart.press("Space")
+                    expect(heart).to_be_focused()
+                    held.pop().fulfill(status=503)
+                    page.wait_for_function("window.wishlistErrors.includes('error')")
+                    expect(heart).to_have_attribute("aria-pressed", "true")
+                    expect(heart).to_be_enabled()
+                    expect(heart).to_be_focused()
+
+                    with page.expect_request(url):
+                        heart.press("Space")
+                    field.focus()
+                    held.pop().continue_()
+                    expect(heart).to_have_attribute("aria-pressed", "false")
+                    expect(field).to_be_focused()
+                    context.close()
+                    browser.close()
+
+    def test_wishlist_syncs_across_catalog_history_swaps(self):
+        product_id = Product.objects.get(sku="MID-00").pk
+        selector = f'.wishlist-heart[data-product_id="{product_id}"]'
+        url = f"**/customer/toggle-wishlist/{product_id}/"
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser)
+                    page = context.new_page()
+                    page.goto(self.live_server_url + "/shop/")
+                    field = page.locator("#catalog-query")
+                    field.fill("Midnight")
+                    field.press("Enter")
+                    expect(page).to_have_url(re.compile(r"/shop/\?q=Midnight$"))
+                    heart = page.locator(selector)
+                    heart.evaluate("node => { window.previousHeart = node; }")
+                    held = []
+                    page.route(url, lambda route: held.append(route))
+                    with page.expect_request(url):
+                        heart.press("Space")
+
+                    page.evaluate("history.back()")
+                    expect(page).to_have_url(self.live_server_url + "/shop/")
+                    page.wait_for_function("selector => !window.previousHeart.isConnected && document.querySelector(selector)", arg=selector)
+                    expect(heart).to_have_attribute("aria-disabled", "true")
+                    expect(heart).to_have_attribute("aria-pressed", "false")
+                    expect(heart).to_be_focused()
+                    heart.press("Enter")
+                    self.assertEqual(len(held), 1)
+                    held.pop().continue_()
+                    expect(heart).to_have_attribute("aria-pressed", "true")
+                    expect(heart).to_be_enabled()
+
+                    with page.expect_request(url):
+                        heart.press("Space")
+                    # Keep the already-rendered history response until after the removal succeeds.
+                    page.evaluate("""() => {
+                        const fetchPage = window.fetch;
+                        window.fetch = async (input, init) => {
+                            const response = await fetchPage(input, init);
+                            if (new Headers(init?.headers).get('HX-History-Restore-Request') === 'true') {
+                                await new Promise(resolve => { window.releaseWishlistHistory = resolve; });
+                            }
+                            return response;
+                        };
+                    }""")
+                    heart.evaluate("node => { window.previousHeart = node; }")
+                    page.evaluate("history.forward()")
+                    page.wait_for_function("typeof window.releaseWishlistHistory === 'function'")
+                    held.pop().continue_()
+                    expect(heart).to_have_attribute("aria-pressed", "false")
+                    page.evaluate("window.releaseWishlistHistory()")
+                    expect(page).to_have_url(re.compile(r"/shop/\?q=Midnight$"))
+                    page.wait_for_function("selector => !window.previousHeart.isConnected && document.querySelector(selector)", arg=selector)
+                    expect(heart).to_have_attribute("aria-pressed", "false")
+                    expect(heart).to_be_enabled()
+                    expect(heart).to_be_focused()
                     context.close()
                     browser.close()
 

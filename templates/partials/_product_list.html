@@ -1,6 +1,6 @@
 {% load pricing i18n %}
     <!-- Single Product Card -->
-    <div class="{{ col_class|default:'col-6 col-md-4 col-lg-3' }}">
+    <div class="{{ col_class|default:'col-6 col-md-4 col-lg-3' }}"{% if show_remove_wishlist %} data-wishlist-entry="{{ wishlist_id }}"{% endif %}>
         <div class="card border-0 product-card p-2">
             <!-- Product Image -->
             <div class="card-body p-0">
@@ -58,28 +58,14 @@
                 </div>
                 <!-- Wishlist Icon -->
                 {% if show_remove_wishlist %}
-                    <form method="post" action="{% url 'customer:remove_from_wishlist' wishlist_id %}">
+                    <form method="post" action="{% url 'customer:remove_from_wishlist' wishlist_id %}" data-wishlist-remove>
                         {% csrf_token %}
-                        <button type="submit" class="wishlist-action" aria-label="{% translate 'Премахни от любими' %}">
-                            <i class="fa fa-trash fs-4 text-danger" aria-hidden="true"></i>
+                        <button type="submit" class="wishlist-action wishlist-remove" aria-label="{% translate 'Премахни от любими' %}">
+                            <i class="fa fa-trash" aria-hidden="true"></i>
                         </button>
                     </form>
-                {% elif catalog_card %}
-                    <button type="button" class="add_to_wishlist wishlist-action catalog-heart"
-                            data-product_id="{{ product.id }}" aria-label="{% translate 'Любими' %}"
-                            aria-pressed="{% if product.id in user_wishlist_products %}true{% else %}false{% endif %}">
-                        <i aria-hidden="true" class="fa-heart {% if product.id in user_wishlist_products %}fs-4 fas text-danger{% else %}fs-5 far text-dark{% endif %}"></i>
-                    </button>
                 {% else %}
-                    <a class="add_to_wishlist wishlist-action" data-product_id="{{ product.id }}" aria-label="Добави в любими">
-                        <i class="fa-heart
-                            {% if product.id in user_wishlist_products %}
-                                fs-4 fas text-danger
-                            {% else %}
-                                fs-5 far text-dark
-                            {% endif %}">
-                        </i>
-                    </a>
+                    {% include 'partials/_wishlist_button.html' %}
                 {% endif %}
             </div>
         </div>

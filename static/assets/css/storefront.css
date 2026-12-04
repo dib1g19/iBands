@@ -1309,6 +1309,21 @@ h6 {
     padding: 0 2px;              /* A little padding for 2+ digit numbers */
 }
 
+.wishlist-counter {
+    flex: 0 0 17px;
+    box-sizing: border-box;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    overflow: hidden;
+}
+.wishlist-counter-value {
+    position: absolute;
+    inset: 0;
+    font-size: min(10px, calc(26px / var(--wishlist-count-digits, 1)));
+    white-space: nowrap;
+}
+
 .nav-menu-social > li > a.btn {
     padding: 10px 12px;
 }
@@ -1549,6 +1564,40 @@ h6 {
 }
 .wishlist-action:hover { background: #f8f9fa; }
 
+.wishlist-remove {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: .625rem;
+    background: transparent;
+    color: var(--bs-danger, #dc3545);
+    font-size: 1.375rem;
+}
+.wishlist-remove:is(:hover, :focus-visible) {
+    background: transparent;
+    color: #b02a37;
+}
+
+.wishlist-heart { background: transparent; border: 0; min-width: 44px; min-height: 44px; }
+.wishlist-heart-icon { display: grid; place-items: center; font-size: 1.25rem; }
+.wishlist-heart-icon > i { grid-area: 1 / 1; }
+.wishlist-heart-icon > .fas,
+.wishlist-heart[aria-pressed="true"] .wishlist-heart-icon > .far { opacity: 0; }
+.wishlist-heart[aria-pressed="true"] .wishlist-heart-icon > .fas { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .wishlist-heart-icon { transition: transform 110ms ease-out; }
+    .wishlist-heart-icon > i { transition: opacity 140ms ease; }
+    .wishlist-heart:active .wishlist-heart-icon { transform: scale(.88); }
+    .wishlist-heart-added .wishlist-heart-icon { animation: wishlist-heart-pop 250ms ease-out; }
+}
+@keyframes wishlist-heart-pop {
+    0% { transform: scale(.92); }
+    45% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+}
+
 .form-option { 
     display: inline-block; 
 }
@@ -1666,6 +1715,7 @@ textarea.form-control { min-height: 8rem; }
     pointer-events: none;
 }
 #catalog-status,
+#wishlist-status,
 #storefront-navigation-status {
     position: absolute;
     width: 1px;

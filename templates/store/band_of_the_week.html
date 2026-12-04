@@ -111,9 +111,7 @@
                         {% else %}
                             <span class="badge bg-warning text-dark fs-md py-2 px-3">Очаквайте скоро</span>
                         {% endif %}
-                        <a class="add_to_wishlist wishlist-action" data-product_id="{{ product.id }}" aria-label="Добави в любими">
-                            <i class="fa-heart {% if product.id in user_wishlist_products %}fs-4 fas text-danger{% else %}fs-5 far text-dark{% endif %}"></i>
-                        </a>
+                        {% include 'partials/_wishlist_button.html' %}
                     </div>
                 </div>
             </div>

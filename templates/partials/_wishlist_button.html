@@ -1,0 +1,8 @@
+{% load i18n %}
+<button type="button" class="add_to_wishlist wishlist-action wishlist-heart" data-product_id="{{ product.id }}"
+        aria-label="{% translate 'Любими' %}" aria-pressed="{% if product.id in user_wishlist_products %}true{% else %}false{% endif %}">
+    <span class="wishlist-heart-icon" aria-hidden="true">
+        <i class="far fa-heart text-dark"></i>
+        <i class="fas fa-heart text-danger"></i>
+    </span>
+</button>

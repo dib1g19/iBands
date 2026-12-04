@@ -4,7 +4,7 @@
     {% if catalog_indexable %}<link rel="canonical" href="{{ catalog_share_url }}">{% endif %}
 {% endblock %}
 {% block og_url %}{{ catalog_share_url|default:'https://ibands.online' }}{% endblock %}
-{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/catalog.css' %}?v=21">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/catalog.css' %}?v=22">{% endblock %}
 {% block extra_scripts %}
     <script defer src="{% static 'assets/vendor/htmx-4.0.2.min.js' %}"></script>
     <script defer src="{% static 'assets/js/catalog.js' %}?v=13"></script>

@@ -129,7 +129,6 @@
 .catalog-grid .product-img-hover-wrapper { height: 100%; }
 .catalog-grid .product-img-hover-wrapper img { height: 100%; }
 .catalog-grid h5 { overflow-wrap: anywhere; }
-.catalog-heart { background: transparent; border: 0; min-width: 44px; min-height: 44px; }
 .catalog-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; margin-top: 1.25rem; }
 .catalog-pagination > * {
     display: grid;

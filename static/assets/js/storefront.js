@@ -211,51 +211,241 @@ $(document).ready(function () {
         });
     });
 
-    $(document).on("click", ".add_to_wishlist", function () {
-        const button = $(this);
-        const product_id = button.attr("data-product_id");
-        const catalog = button.closest("#catalog-shell");
-        if (catalog.attr("aria-busy") === "true" || catalog.attr("data-wishlist-pending")) return;
-        catalog.attr("data-wishlist-pending", "true");
-        button.prop("disabled", true);
+    const wishlistMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+    const wishlistButton = ".add_to_wishlist[data-product_id]";
+    const pendingWishlistProducts = new Set();
+    const confirmedWishlistProducts = new Map();
+    const wishlistSwaps = new WeakMap();
+    let wishlistRevision = 0;
+    let wishlistQueue = Promise.resolve();
+    let wishlistPulse;
 
-        $.ajax({
-            url: `/customer/toggle-wishlist/${product_id}/`,
-            type: "POST",
-            headers: {"X-CSRFToken": csrfToken},
-            data: {action: button.find(".fas.fa-heart").length ? "remove" : "add"},
-            complete: function () {
-                catalog.removeAttr("data-wishlist-pending");
-                button.prop("disabled", false);
-                catalog[0]?.dispatchEvent(new Event("catalog:wishlist-finished", {bubbles: true}));
-            },
-            error: function () {
-                Toast.fire({icon: "error", title: "Любимите не можаха да се обновят."});
-            },
-            success: function (response) {
-                if (catalog.length) button.attr("aria-pressed", String(response.status === "added"));
-                if (response.status === "added") {
-                    button.html(
-                        "<i class='fas fa-heart fs-4 text-danger'></i>"
-                    );
-                } else if (response.status === "removed") {
-                    button.html("<i class='far fa-heart fs-5 text-dark'></i>");
-                }
-                Toast.fire({
-                    icon:
-                        response.status === "added"
-                            ? "success"
-                            : response.status === "removed"
-                            ? "info"
-                            : "warning",
-                    title: response.message,
+    function animateWishlist(element, keyframes, options) {
+        if (!wishlistMotion.matches || !element?.animate) return;
+        const styles = getComputedStyle(document.documentElement);
+        return element.animate(keyframes, {
+            duration: parseFloat(styles.getPropertyValue("--motion-fast")) || 180,
+            easing: styles.getPropertyValue("--motion-ease").trim() || "ease-out",
+            ...options,
+        });
+    }
+
+    function updateWishlistCounter(badge, count) {
+        const value = badge.querySelector(".wishlist-counter-value");
+        if (!value) {
+            badge.textContent = count;
+            return;
+        }
+        const previous = value.textContent;
+        if (previous === String(count)) return;
+
+        badge.querySelector(".wishlist-counter-outgoing")?.remove();
+        value.getAnimations?.().forEach(animation => animation.cancel());
+        const outgoing = value.cloneNode(true);
+        value.textContent = count;
+        value.style.setProperty("--wishlist-count-digits", String(count).length);
+        const direction = count > Number(previous) ? 1 : -1;
+
+        if (!animateWishlist(value, {transform: [`translateY(${direction * 100}%)`, "translateY(0)"]})) return;
+        outgoing.classList.add("wishlist-counter-outgoing");
+        outgoing.setAttribute("aria-hidden", "true");
+        badge.append(outgoing);
+        const slide = animateWishlist(outgoing, {transform: ["translateY(0)", `translateY(${-direction * 100}%)`]});
+        const removeOutgoing = () => outgoing.remove();
+        slide.finished.then(removeOutgoing, removeOutgoing);
+    }
+
+    function confirmWishlistUpdate(response) {
+        $("#wishlist-status").text(response.message);
+        if (response.total_wishlist_items !== undefined) {
+            document.querySelectorAll(".total_wishlist_items").forEach(badge => {
+                updateWishlistCounter(badge, response.total_wishlist_items);
+            });
+        }
+        wishlistPulse?.cancel();
+        if (response.status === "added") {
+            wishlistPulse = animateWishlist(document.querySelector(".wishlist-nav-icon"), [
+                {transform: "scale(.92)", easing: "ease-out"},
+                {transform: "scale(1.15)", offset: .45, easing: "ease-out"},
+                {transform: "scale(1)"},
+            ], {duration: 250, easing: "linear"});
+        }
+    }
+
+    function updateWishlist(url, data, onSuccess, onComplete) {
+        // Keep counts and the rendered favourites page in the same order as the writes.
+        wishlistQueue = wishlistQueue.then(async () => {
+            try {
+                const response = await $.ajax({
+                    url,
+                    type: "POST",
+                    headers: {"X-CSRFToken": csrfToken, Accept: "application/json"},
+                    dataType: "json",
+                    data,
                 });
-                if (response.total_wishlist_items !== undefined) {
-                    $(".total_wishlist_items").text(
-                        response.total_wishlist_items
-                    );
-                }
-            },
+                await onSuccess(response);
+            } catch {
+                Toast.fire({icon: "error", title: "Любимите не можаха да се обновят."});
+            } finally {
+                onComplete();
+            }
+        });
+    }
+
+    function productWishlistButtons(productId) {
+        return document.querySelectorAll(`.add_to_wishlist[data-product_id="${productId}"]`);
+    }
+
+    function syncWishlistPending(button) {
+        if (pendingWishlistProducts.has(button.dataset.product_id)) button.setAttribute("aria-disabled", "true");
+        else button.removeAttribute("aria-disabled");
+    }
+
+    function setWishlistHeart(button, saved) {
+        button.setAttribute("aria-pressed", String(saved));
+        button.classList.remove("wishlist-heart-added");
+        // Older storefront templates can still load this shared script during a release.
+        if (!button.classList.contains("wishlist-heart")) {
+            button.innerHTML = saved
+                ? "<i class='fas fa-heart fs-4 text-danger'></i>"
+                : "<i class='far fa-heart fs-5 text-dark'></i>";
+        }
+    }
+
+    function syncCatalogWishlistPending() {
+        const catalog = document.getElementById("catalog-shell");
+        if (pendingWishlistProducts.size) catalog?.setAttribute("data-wishlist-pending", "true");
+        else catalog?.removeAttribute("data-wishlist-pending");
+        return catalog;
+    }
+
+    document.addEventListener("htmx:before:request", ({detail: {ctx}}) => {
+        if (ctx.target?.matches("#catalog-region, #catalog-shell")) {
+            wishlistSwaps.set(ctx, {revision: wishlistRevision});
+        }
+    });
+
+    document.addEventListener("htmx:before:swap", ({detail: {ctx}}) => {
+        const swap = wishlistSwaps.get(ctx);
+        const focused = document.activeElement;
+        if (swap && focused?.matches(wishlistButton) && ctx.target?.contains(focused)) swap.focused = focused;
+    });
+
+    document.addEventListener("htmx:after:swap", ({detail: {ctx}}) => {
+        const swap = wishlistSwaps.get(ctx);
+        if (!swap) return;
+        const catalog = syncCatalogWishlistPending();
+        catalog?.querySelectorAll(wishlistButton).forEach(button => {
+            syncWishlistPending(button);
+            // A response started before the write can contain the previous heart state.
+            const confirmed = confirmedWishlistProducts.get(button.dataset.product_id);
+            if (confirmed?.revision > swap.revision) setWishlistHeart(button, confirmed.saved);
+        });
+        if (swap.focused && !swap.focused.isConnected && document.activeElement === document.body) {
+            productWishlistButtons(swap.focused.dataset.product_id)[0]?.focus({preventScroll: true});
+        }
+    });
+
+    $(document).on("click", wishlistButton, function () {
+        const button = this;
+        const productId = button.dataset.product_id;
+        if (pendingWishlistProducts.has(productId) || button.closest('#catalog-shell[aria-busy="true"]')) return;
+        const saved = button.hasAttribute("aria-pressed")
+            ? button.getAttribute("aria-pressed") === "true"
+            : Boolean(button.querySelector(".fas.fa-heart"));
+        pendingWishlistProducts.add(productId);
+        syncCatalogWishlistPending();
+        productWishlistButtons(productId).forEach(syncWishlistPending);
+
+        updateWishlist(`/customer/toggle-wishlist/${productId}/`, {action: saved ? "remove" : "add"}, response => {
+            const added = response.status === "added";
+            if (!added && response.status !== "removed") return;
+
+            confirmedWishlistProducts.set(productId, {saved: added, revision: ++wishlistRevision});
+            productWishlistButtons(productId).forEach(heart => setWishlistHeart(heart, added));
+            if (button.isConnected) button.classList.toggle("wishlist-heart-added", added);
+            confirmWishlistUpdate(response);
+        }, () => {
+            pendingWishlistProducts.delete(productId);
+            productWishlistButtons(productId).forEach(syncWishlistPending);
+            const catalog = syncCatalogWishlistPending();
+            if (!pendingWishlistProducts.size) catalog?.dispatchEvent(new Event("catalog:wishlist-finished", {bubbles: true}));
+        });
+    });
+
+    async function removeWishlistCard(list, card, response, hadFocus) {
+        const updated = new DOMParser().parseFromString(response.html, "text/html");
+        const grid = list.querySelector("[data-wishlist-grid]");
+        const nextGrid = updated.querySelector("[data-wishlist-grid]");
+        const heading = list.querySelector("[data-wishlist-heading]");
+        const fade = card.isConnected && animateWishlist(card, {opacity: [1, 0]}, {fill: "forwards"});
+        if (fade) {
+            animateWishlist(card.querySelector("[data-wishlist-remove] .fa-trash"), [
+                {transform: "rotate(0deg)"},
+                {transform: "rotate(-15deg)", offset: .4},
+                {transform: "rotate(0deg)"},
+            ]);
+            await fade.finished.catch(() => {});
+        }
+
+        const entries = Array.from(grid.querySelectorAll("[data-wishlist-entry]"));
+        const previous = new Map(entries.map(entry => [entry.dataset.wishlistEntry, {
+            entry,
+            bounds: entry.getBoundingClientRect(),
+        }]));
+        const focused = document.activeElement;
+        const focusNext = hadFocus && (focused === document.body || card.contains(focused));
+        const nextEntries = Array.from(nextGrid.children, entry => previous.get(entry.dataset.wishlistEntry)?.entry ?? entry);
+
+        entries.forEach(entry => entry.getAnimations?.().forEach(animation => animation.cancel()));
+        grid.replaceChildren(...nextEntries);
+        heading.textContent = updated.querySelector("[data-wishlist-heading]").textContent;
+        list.querySelector("[data-wishlist-pagination]").replaceWith(updated.querySelector("[data-wishlist-pagination]"));
+
+        for (const entry of nextEntries) {
+            const from = previous.get(entry.dataset.wishlistEntry)?.bounds;
+            if (!from) continue;
+            const to = entry.getBoundingClientRect();
+            const x = from.left - to.left;
+            const y = from.top - to.top;
+            if (x || y) animateWishlist(entry, {transform: [`translate(${x}px, ${y}px)`, "translate(0, 0)"]});
+        }
+
+        if (focusNext) {
+            const index = Math.max(0, entries.indexOf(card));
+            const controls = Array.from(grid.querySelectorAll("[data-wishlist-remove] button:not(:disabled)"));
+            (controls[Math.min(index, controls.length - 1)] || heading).focus({preventScroll: true});
+        } else if (grid.contains(focused) && document.activeElement !== focused) {
+            focused.focus({preventScroll: true});
+        }
+
+        const url = new URL(location.href);
+        if (url.searchParams.has("page") && Number(url.searchParams.get("page")) !== response.page) {
+            if (response.page === 1) url.searchParams.delete("page");
+            else url.searchParams.set("page", response.page);
+            history.replaceState(history.state, "", url);
+        }
+    }
+
+    $(document).on("submit", "[data-wishlist-remove]", function (event) {
+        event.preventDefault();
+        const form = this;
+        const button = form.querySelector("button[type=submit]");
+        if (button.disabled) return;
+        const list = form.closest("#wishlist-list");
+        const card = form.closest("[data-wishlist-entry]");
+        const hadFocus = form.contains(document.activeElement);
+        button.disabled = true;
+
+        updateWishlist(form.action + location.search, $(form).serialize(), async response => {
+            if (response.status !== "removed") return;
+            confirmWishlistUpdate(response);
+            if (list.isConnected) await removeWishlistCard(list, card, response, hadFocus);
+        }, () => {
+            button.disabled = false;
+            if (hadFocus && button.isConnected && document.activeElement === document.body) {
+                button.focus({preventScroll: true});
+            }
         });
     });
     // AJAX coupon form submission for checkout

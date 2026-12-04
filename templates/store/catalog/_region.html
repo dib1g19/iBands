@@ -80,7 +80,7 @@
                 {% if page_links %}
                     <div class="catalog-pager">
                         <nav class="catalog-pagination" aria-label="{% translate 'Страници с продукти' %}">
-                            {% if prev_url %}<a href="{{ prev_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Предишна страница' %}">‹</a>{% endif %}
+                            {% if prev_url %}<a href="{{ prev_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Предишна страница' %}"><span aria-hidden="true">‹</span></a>{% endif %}
                             {% for link in page_links %}
                                 {% if link.current %}
                                     <span aria-current="page">{{ link.label }}</span>
@@ -90,7 +90,7 @@
                                     <span>{{ link.label }}</span>
                                 {% endif %}
                             {% endfor %}
-                            {% if next_url %}<a href="{{ next_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Следваща страница' %}">›</a>{% endif %}
+                            {% if next_url %}<a href="{{ next_url }}" data-catalog-action="page" {% include 'store/catalog/_enhance.html' %} aria-label="{% translate 'Следваща страница' %}"><span aria-hidden="true">›</span></a>{% endif %}
                         </nav>
                         <div class="catalog-page-feedback"></div>
                     </div>

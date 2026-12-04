@@ -196,6 +196,58 @@ h6 {
     vertical-align: top;
 }
 
+.button-roll > .button-arrow {
+    --button-icon-offset: 0px;
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    vertical-align: -.2em;
+}
+
+.button-roll > .button-arrow::before {
+    content: none;
+}
+
+.button-roll > .button-arrow:is(.carousel-control-prev-icon, .carousel-control-next-icon) {
+    width: 2rem;
+    height: 2rem;
+    background-image: none;
+}
+
+.button-arrow-icon {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.button-arrow-frame {
+    display: none;
+}
+
+.button-arrow:is(.fa-arrow-left, .fa-chevron-left, .carousel-control-prev-icon) .button-arrow-direction,
+.page-link[aria-label="Previous"] .button-arrow-direction,
+.catalog-pagination > a[aria-label]:first-child .button-arrow-direction {
+    transform: translateX(24px) scaleX(-1);
+}
+
+.fa-chevron-down .button-arrow-direction {
+    transform: translateX(24px) rotate(90deg);
+}
+
+.fa-arrow-up-right-from-square .button-arrow-direction {
+    transform: translate(3px, -1px) rotate(-45deg) scale(.76);
+    transform-origin: center;
+}
+
+.fa-arrow-up-right-from-square .button-arrow-frame {
+    display: inline;
+}
+
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .button-roll-word > span {
         position: relative;
@@ -213,13 +265,61 @@ h6 {
     .button-roll:is(:hover, :focus-visible):not(:disabled, .disabled, [aria-disabled="true"]) {
         --button-label-transform: translateY(-100%);
         --button-icon-offset: -3px;
+        --button-arrow-timing: 1500ms ease-in-out var(--button-arrow-repeat, 1);
     }
 
-    .button-roll:not(:has(> .button-roll-label)) > :is(i, .catalog-chevron, .carousel-control-prev-icon, .carousel-control-next-icon),
-    .button-roll.page-link[aria-label] > span {
+    .button-roll:hover {
+        --button-arrow-repeat: infinite;
+    }
+
+    .button-roll:not(:has(> .button-roll-label)) > :is(i, .catalog-chevron) {
         display: inline-block;
         translate: 0 var(--button-icon-offset, 0px);
         transition: translate 600ms var(--motion-ease);
+    }
+
+    .button-arrow-shaft {
+        stroke-dasharray: 1;
+        animation: button-arrow-shaft var(--button-arrow-timing);
+    }
+
+    .button-arrow-head {
+        transform-origin: 20px 9px;
+        animation: button-arrow-head var(--button-arrow-timing);
+    }
+
+    /* The clips separate the arrow and frame of each Font Awesome 6.0 glyph. */
+    .nav-menu-social .fa-sign-in-alt {
+        --account-glyph: "\f2f6";
+        --account-arrow-clip: polygon(0 0, 58% 0, 58% 25%, 78% 25%, 78% 75%, 58% 75%, 58% 100%, 0 100%);
+        --account-frame-clip: polygon(58% 0, 100% 0, 100% 100%, 58% 100%, 58% 75%, 78% 75%, 78% 25%, 58% 25%);
+    }
+
+    .nav-menu-social .fa-sign-out-alt {
+        --account-glyph: "\f2f5";
+        --account-arrow-clip: polygon(42% 0, 100% 0, 100% 100%, 42% 100%, 42% 75%, 22% 75%, 22% 25%, 42% 25%);
+        --account-frame-clip: polygon(0 0, 42% 0, 42% 25%, 22% 25%, 22% 75%, 42% 75%, 42% 100%, 0 100%);
+    }
+
+    .nav-menu-social :is(.fa-sign-in-alt, .fa-sign-out-alt) {
+        position: relative;
+    }
+
+    .nav-menu-social :is(.fa-sign-in-alt, .fa-sign-out-alt)::before {
+        display: block;
+        clip-path: var(--account-frame-clip);
+    }
+
+    .nav-menu-social :is(.fa-sign-in-alt, .fa-sign-out-alt)::after {
+        content: var(--account-glyph);
+        position: absolute;
+        inset: 0;
+        clip-path: var(--account-arrow-clip);
+        transition: translate var(--motion-fast) var(--motion-ease);
+    }
+
+    .nav-menu-social a:is(:hover, :focus-visible) > :is(.fa-sign-in-alt, .fa-sign-out-alt)::after {
+        translate: 2px 0;
     }
 
     .button-roll.nav-toggle > span {
@@ -230,6 +330,25 @@ h6 {
         background-position: center calc(50% + var(--button-icon-offset, 0px));
         transition: background-position 600ms var(--motion-ease);
     }
+}
+
+@keyframes button-arrow-shaft {
+    0%, 14%, 74%, 100% { stroke-dashoffset: 0; }
+    38% {
+        stroke-dashoffset: -1;
+        animation-timing-function: step-end;
+    }
+    39% {
+        stroke-dashoffset: 1;
+        animation-timing-function: var(--motion-ease);
+    }
+}
+
+@keyframes button-arrow-head {
+    0%, 23%, 87%, 100% { opacity: 1; transform: none; }
+    38%, 51% { opacity: 0; transform: rotate(22deg) scale(0); }
+    69% { opacity: 1; transform: rotate(-8deg) scale(1.13); }
+    78% { opacity: 1; transform: rotate(3deg) scale(.96); }
 }
 
 /*----------- GLobal Settings: Pagination ------------------*/

@@ -952,8 +952,76 @@ h6 {
     margin-left: 24px;
 }
 
-.nav-logo img {
-    max-width: 150px;
+.storefront-logo-art {
+    /* The Canva artwork places the watch in the left 22% of both logos. */
+    --storefront-logo-watch-share: .22;
+    display: block;
+    position: relative;
+    width: 150px;
+    max-width: 100%;
+}
+
+.storefront-logo-wordmark {
+    display: block;
+    clip-path: inset(0 0 0 calc(100% * var(--storefront-logo-watch-share)));
+}
+
+.storefront-logo-wordmark img,
+.storefront-logo-watch-front img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.storefront-logo-watch {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(100% * var(--storefront-logo-watch-share));
+    perspective: 96px;
+}
+
+@property --storefront-logo-turn-progress {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
+.storefront-logo-watch-turn,
+.storefront-logo-watch-turn > * {
+    position: absolute;
+    inset: 0;
+}
+
+.storefront-logo-watch-turn {
+    transform: rotateY(calc(var(--storefront-logo-turn-progress, 0) * 180deg));
+    transform-style: preserve-3d;
+}
+
+.storefront-logo-watch-front {
+    overflow: hidden;
+    /* Swap faces edge-on even when WebKit paints a hidden back face. */
+    opacity: clamp(0, calc((.5 - var(--storefront-logo-turn-progress, 0)) * 1000), 1);
+}
+
+.storefront-logo-watch-front img {
+    width: calc(100% / var(--storefront-logo-watch-share));
+    max-width: none;
+}
+
+.storefront-logo-watch-back {
+    display: none;
+    width: 90%;
+    height: 100%;
+    margin-inline: auto;
+    object-fit: contain;
+    opacity: clamp(0, calc((var(--storefront-logo-turn-progress, 0) - .5) * 1000), 1);
+    transform: rotateY(180deg);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .storefront-logo-watch-back { display: block; }
+    .storefront-logo-watch-turn { transition: --storefront-logo-turn-progress var(--motion-slow) var(--motion-ease); }
+    .storefront-logo:is(:hover, :focus-visible) .storefront-logo-watch-turn { --storefront-logo-turn-progress: 1; }
 }
 
 /* Styles the hamburger button (nav-toggle) for mobile navigation */
@@ -1283,13 +1351,8 @@ h6 {
     .nav-logo {
         min-width: 0;
     }
-    .nav-logo picture {
-        display: block;
-        max-width: 100%;
-    }
-    .nav-logo img {
-        max-width: min(120px, 100%);
-        height: auto;
+    .nav-logo .storefront-logo-art {
+        width: 120px;
     }
 }
 
@@ -1311,6 +1374,9 @@ h6 {
     .nav-logo {
         margin-left: 0;
         padding-left: 0;
+    }
+    .storefront-logo-watch-back {
+        filter: invert(1);
     }
     .nav-toggle {
         display: none;
@@ -2196,9 +2262,19 @@ footer h4 {
     text-transform: uppercase;
 }
 
-footer img {
-    max-width: 180px;
+.footer-logo {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 100%;
     margin-bottom: 0.5rem;
+}
+
+.footer-logo .storefront-logo-art {
+    width: 180px;
+}
+
+.footer-logo .storefront-logo-watch-back {
+    filter: invert(1);
 }
 
 .foot-news-last button {

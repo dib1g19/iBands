@@ -1,0 +1,18 @@
+{% load static %}
+<a class="storefront-logo {% if in_footer %}footer-logo{% else %}nav-logo{% endif %}" href="{% url 'store:index' %}">
+    <span class="storefront-logo-art">
+        <picture class="storefront-logo-wordmark">
+            {% if not in_footer %}<source srcset="{% static 'assets/img/logo-white.svg' %}" media="(max-width: 991.98px)">{% endif %}
+            <img src="{% static 'assets/img/logo-black.svg' %}" alt="iBands logo" width="372" height="90"{% if in_footer %} loading="lazy"{% endif %} />
+        </picture>
+        <span class="storefront-logo-watch" aria-hidden="true">
+            <span class="storefront-logo-watch-turn">
+                <picture class="storefront-logo-watch-front">
+                    {% if not in_footer %}<source srcset="{% static 'assets/img/logo-white.svg' %}" media="(max-width: 991.98px)">{% endif %}
+                    <img src="{% static 'assets/img/logo-black.svg' %}" alt="" width="372" height="90"{% if in_footer %} loading="lazy"{% endif %} />
+                </picture>
+                <img class="storefront-logo-watch-back" src="{% static 'assets/img/ibands-loader-samsung.svg' %}" alt=""{% if in_footer %} loading="lazy"{% endif %} />
+            </span>
+        </span>
+    </span>
+</a>

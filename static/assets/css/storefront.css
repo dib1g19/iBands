@@ -185,6 +185,53 @@ h6 {
     box-shadow: none;
 }
 
+.button-roll:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: 3px;
+}
+
+.button-roll-word {
+    display: inline-flex;
+    overflow: hidden;
+    vertical-align: top;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .button-roll-word > span {
+        position: relative;
+        transform: var(--button-label-transform, none);
+        transition: transform 600ms var(--motion-ease) calc(var(--letter-index) * 20ms);
+    }
+
+    .button-roll-word > span::after {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        content: attr(data-letter);
+    }
+
+    .button-roll:is(:hover, :focus-visible):not(:disabled, .disabled, [aria-disabled="true"]) {
+        --button-label-transform: translateY(-100%);
+        --button-icon-offset: -3px;
+    }
+
+    .button-roll:not(:has(> .button-roll-label)) > :is(i, .catalog-chevron, .carousel-control-prev-icon, .carousel-control-next-icon),
+    .button-roll.page-link[aria-label] > span {
+        display: inline-block;
+        translate: 0 var(--button-icon-offset, 0px);
+        transition: translate 600ms var(--motion-ease);
+    }
+
+    .button-roll.nav-toggle > span {
+        translate: 0 var(--button-icon-offset, 0px);
+    }
+
+    .button-roll.btn-close {
+        background-position: center calc(50% + var(--button-icon-offset, 0px));
+        transition: background-position 600ms var(--motion-ease);
+    }
+}
+
 /*----------- GLobal Settings: Pagination ------------------*/
 
 .pagination {
@@ -628,12 +675,18 @@ h6 {
 }
 .category-overlay .btn:hover {
     background: #0d6efd;
-    border: 1px solid #e4e9ef;
+    outline: 1px solid #e4e9ef;
+    outline-offset: -1px;
     color: #fff;
 }
 
-.category-overlay .btn:focus {
-    border: 1px solid #0d6efd;
+.category-overlay .btn:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.spin-section-bg button.btn:active {
+    transform: none;
 }
 
 /* Responsive tweaks */

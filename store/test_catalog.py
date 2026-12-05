@@ -305,23 +305,6 @@ class CatalogTests(TestCase):
         self.assertNotIn(f'data-wishlist-entry="{removed.pk}"', update["html"])
         self.assertFalse(entries.filter(pk=removed.pk).exists())
 
-    def test_catalog_subrequests_skip_redis_counters(self):
-        from unittest.mock import patch
-
-        from ibands_site.middleware import RequestCounterMiddleware
-
-        with patch.object(RequestCounterMiddleware, "_incr") as increment, patch.object(
-            RequestCounterMiddleware, "_track_ip",
-        ) as track:
-            self.client.get("/shop/", headers={"HX-Request": "true"})
-            self.client.get("/catalog/suggestions/", {"q": "Ap"})
-            self.client.get("/sale/", headers={"HX-Request": "true"})
-            increment.assert_not_called()
-            track.assert_not_called()
-            self.client.get("/shop/")
-            increment.assert_called_once()
-            track.assert_called_once()
-
     def test_first_theme_read_does_not_create_settings_or_invalidate_redis(self):
         from unittest.mock import patch
 

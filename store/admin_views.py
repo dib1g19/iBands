@@ -4,7 +4,6 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
-from django.template.response import TemplateResponse
 from ibands_site.admin_undo import (
     apply_snapshot,
     expire_old_snapshots,
@@ -12,20 +11,6 @@ from ibands_site.admin_undo import (
     undo_payload,
     undo_still_kept,
 )
-from ibands_site.middleware import RequestCounterMiddleware
-from store.utils import get_500_error_stats
-
-
-def stats_view(request):
-    stats = {
-        "user_request_count": RequestCounterMiddleware.get_user_request_count(),
-        "user_request_unique_count": RequestCounterMiddleware.get_user_request_unique_count(),
-        "bot_request_count": RequestCounterMiddleware.get_bot_request_count(),
-        "bot_request_unique_count": RequestCounterMiddleware.get_bot_request_unique_count(),
-    }
-    stats.update(get_500_error_stats())
-    context = dict(admin.site.each_context(request), stats=stats)
-    return TemplateResponse(request, "admin/stats.html", context)
 
 
 def undo_admin_change(request, entry_id):

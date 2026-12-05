@@ -8,8 +8,6 @@ from django.http import Http404
 from django.urls import reverse
 from django.views.debug import SafeExceptionReporterFilter
 
-from store.utils import increment_500_error_count
-
 logger = logging.getLogger(__name__)
 
 IGNORED_EXCEPTIONS = (Http404, PermissionDenied, SuspiciousOperation, BadRequest)
@@ -115,11 +113,6 @@ def record_server_error(request, exception):
         user_obj = None
 
     ip = _client_ip(request)
-    is_bot = _is_bot(request)
-    try:
-        increment_500_error_count(is_bot=is_bot, ip=ip or None)
-    except Exception:
-        logger.debug("Could not update the 500 counter", exc_info=True)
 
     try:
         log = ServerErrorLog.objects.create(
@@ -134,7 +127,7 @@ def record_server_error(request, exception):
             user=user_obj,
             user_label=user_label[:255],
             is_staff=is_staff,
-            is_bot=is_bot,
+            is_bot=_is_bot(request),
             ip_address=_valid_ip(ip),
             user_agent=(request.META.get("HTTP_USER_AGENT", "") or "")[:500],
         )

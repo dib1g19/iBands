@@ -57,7 +57,6 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "ibands_site.middleware.RequestCounterMiddleware",
     "ibands_site.middleware.ServerErrorMiddleware",
 ]
 
@@ -251,16 +250,10 @@ JAZZMIN_SETTINGS = {
         "store.SpinMilestoneAward": "fas fa-medal",
         "store.StaffUpdate": "fas fa-code-branch",
         "store.StoreThemeSettings": "fas fa-palette",
-        "store.Stats": "fas fa-chart-bar",
         "userauths.ContactMessage": "fas fa-envelope-open-text",
         "userauths.NewsletterSubscription": "fas fa-newspaper",
         "customer.Address": "fas fa-location-arrow",
         "customer.Wishlist": "fas fa-heart",
-    },
-    "custom_links": {
-        "store": [
-            {"name": "Stats", "url": "admin-stats", "icon": "fas fa-chart-bar"},
-        ]
     },
     "default_icon_parents": "fas fa-chevron-circle-right",
     "related_modal_active": False,

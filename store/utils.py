@@ -23,53 +23,6 @@ def paginate_queryset(request, queryset, per_page):
     return paginator.get_page(page_number)
 
 
-def _safe_cache_incr(key, amount=1):
-    try:
-        return cache.incr(key, amount)
-    except ValueError:
-        cache.set(key, amount, timeout=None)
-    except Exception:
-        pass
-
-
-def increment_500_error_count(is_bot=None, ip=None):
-    _safe_cache_incr("custom_500_error_count")
-
-    if is_bot is not None and ip is not None:
-        if is_bot:
-            _safe_cache_incr("custom_500_bot_error_count")
-            key_unique = "custom_500_bot_error_unique_ips"
-        else:
-            _safe_cache_incr("custom_500_user_error_count")
-            key_unique = "custom_500_user_error_unique_ips"
-        try:
-            redis = cache.client.get_client(write=True)
-            redis.sadd(key_unique, ip)
-        except Exception:
-            pass
-
-
-def get_500_error_stats():
-    defaults = {
-        "total": 0,
-        "user": 0,
-        "bot": 0,
-        "user_unique": 0,
-        "bot_unique": 0,
-    }
-    try:
-        redis = cache.client.get_client(write=True)
-        return {
-            "total": int(cache.get("custom_500_error_count") or 0),
-            "user": int(cache.get("custom_500_user_error_count") or 0),
-            "bot": int(cache.get("custom_500_bot_error_count") or 0),
-            "user_unique": redis.scard("custom_500_user_error_unique_ips") or 0,
-            "bot_unique": redis.scard("custom_500_bot_error_unique_ips") or 0,
-        }
-    except Exception:
-        return defaults
-
-
 def floor_to_cent(amount):
     """Round down to 2 decimals (e.g., 9.995 -> 9.99). Returns Decimal."""
     try:

@@ -88,7 +88,7 @@
                                     <h5 class="mb-0 fw-bold">#{{ order.order_id }}</h5>
                                 </div>
                                 <div class="d-grid gap-2 d-sm-flex">
-                                    <a href="{% url 'customer:order_detail' order.order_id %}" class="btn btn-sm btn-primary rounded">Виж поръчката <i class="fas fa-arrow-right ms-2"></i></a>
+                                    <a href="{% url 'customer:order_detail' order.order_id %}" class="btn btn-sm btn-primary rounded" data-button-arrow>Виж поръчката <i class="fas fa-arrow-right ms-2" aria-hidden="true"></i></a>
                                     {% if order.order_status == "initiated" %}
                                         {% if order.payment_status == "failed" %}
                                             <a href="{% url 'store:checkout' order.order_id %}" class="btn btn-sm btn-danger rounded">Повтори плащането <i class="fas fa-rotate ms-2"></i></a>

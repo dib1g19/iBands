@@ -91,7 +91,7 @@
 
                         <div class="d-flex justify-content-center w-100 mt-3">
                             {% if request.user.is_authenticated %}
-                                <button type="submit" class="btn btn-primary rounded w-100">Продължи към поръчка <i class="fas fa-arrow-right ms-1"></i></button>
+                                <button type="submit" class="btn btn-primary rounded w-100" data-button-arrow>Продължи към поръчка <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></button>
                             {% else %}
                                 <div class="d-grid gap-2">
                                     <a href="{% url 'userauths:sign-in' %}?next={{ request.path }}" class="btn btn-outline-primary rounded w-100 mb-2">Влез</a>

@@ -106,9 +106,18 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         "Купи сега", "Разгледай всички",
                     ])
                     hero = page.get_by_role("link", name="Пазарувай сега", exact=True)
+                    expect(hero).to_have_css("background-color", "rgb(196, 241, 53)")
+                    expect(hero).to_have_css("color", "rgb(17, 17, 17)")
+                    expect(page.locator(".hero-cta .btn-promo")).to_have_count(2)
+                    deal = page.locator(".card .btn-promo")
+                    expect(deal).to_have_accessible_name("Купи сега")
+                    expect(deal).to_have_attribute("href", reverse("store:band_of_the_week"))
+                    expect(deal).to_have_css("border-radius", "999px")
+                    expect(deal).to_have_css("font-weight", "700")
                     hero.scroll_into_view_if_needed()
                     bounds = hero.bounding_box()
                     hero.hover()
+                    expect(hero).to_have_css("background-color", "rgb(211, 245, 103)")
                     last_letter = hero.locator("[data-letter]").last
                     expect(last_letter).to_have_css("transition-duration", "0.6s")
                     expect(last_letter).to_have_css("transition-delay", "0.26s")
@@ -145,10 +154,100 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     touch.close()
                     browser.close()
 
+    def test_navigation_highlights_open_menus_and_hovered_rows(self):
+        theme = StoreThemeSettings.objects.create()
+        self.addCleanup(StoreThemeSettings.invalidate_active_campaign_cache)
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    theme.active_campaign = StoreThemeSettings.CAMPAIGN_DEFAULT
+                    theme.save(update_fields=["active_campaign"])
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, viewport={"width": 1440, "height": 900})
+                    page = context.new_page()
+                    page.goto(self.live_server_url)
+                    menu = page.locator(".nav-menu")
+                    trigger = menu.locator(":scope > li > .header-chevron-toggle").first
+                    row = trigger.locator("..").locator(":scope > .nav-dropdown > li:not(.sale-in-categories) > a").first
+
+                    page.keyboard.press("Tab")
+                    trigger.focus()
+                    expect(trigger).to_have_css("outline-style", "solid")
+                    expect(trigger).to_have_css("outline-color", "rgb(255, 255, 255)")
+                    expect(trigger).to_have_css("color", "rgb(255, 255, 255)")
+                    expect(trigger).to_have_css("text-decoration-line", "none")
+                    trigger.hover()
+                    expect(trigger).to_have_css("color", "rgb(196, 241, 53)")
+                    expect(trigger.locator(".submenu-indicator-chevron")).to_have_css("border-right-color", "rgb(196, 241, 53)")
+                    expect(trigger).to_have_css("text-decoration-line", "none")
+                    bounds = row.bounding_box()
+                    row.hover()
+                    expect(row).to_have_css("background-color", "rgb(247, 247, 242)")
+                    expect(row).to_have_css("color", "rgb(17, 17, 17)")
+                    self.assertEqual(row.bounding_box(), bounds)
+                    self.assertEqual(row.evaluate("""row => {
+                        const marker = getComputedStyle(row, '::before');
+                        return [marker.width, marker.backgroundColor];
+                    }"""), ["3px", "rgb(196, 241, 53)"])
+                    expect(trigger.locator("..")).to_have_class(re.compile(r"\bsubmenu-open\b"))
+                    expect(trigger).to_have_css("color", "rgb(196, 241, 53)")
+                    page.keyboard.press("Tab")
+                    row.focus()
+                    expect(row).to_have_css("outline-color", "rgb(17, 17, 17)")
+                    expect(row).to_have_css("outline-style", "solid")
+                    page.mouse.move(0, 100)
+                    expect(row).to_be_hidden()
+                    expect(trigger).to_have_css("color", "rgb(255, 255, 255)")
+
+                    page.emulate_media(reduced_motion="reduce")
+                    trigger.hover()
+                    expect(trigger).to_have_css("transition-duration", "0s")
+                    expect(trigger).to_have_css("color", "rgb(196, 241, 53)")
+
+                    for key, default, hovered in (
+                        (StoreThemeSettings.CAMPAIGN_HALLOWEEN, "rgb(255, 155, 32)", "rgb(255, 106, 0)"),
+                        (StoreThemeSettings.CAMPAIGN_BLACK_FRIDAY, "rgb(255, 65, 54)", "rgb(220, 53, 69)"),
+                        (StoreThemeSettings.CAMPAIGN_VALENTINE, "rgb(255, 65, 54)", "rgb(220, 53, 69)"),
+                    ):
+                        theme.active_campaign = key
+                        theme.save(update_fields=["active_campaign"])
+                        page.mouse.move(0, 100)
+                        page.reload()
+                        campaign = menu.locator(":scope > li > .nav-seasonal")
+                        expect(campaign).to_have_css("color", default)
+                        campaign.hover()
+                        expect(campaign).to_have_css("color", hovered)
+                    context.close()
+
+                    touch = self.open_context(browser, has_touch=True, viewport={"width": 390, "height": 844})
+                    page = touch.new_page()
+                    page.goto(self.live_server_url)
+                    page.get_by_role("button", name="Toggle navigation").tap()
+                    trigger = page.locator(".nav-menu > li > .header-chevron-toggle").first
+                    dropdown = trigger.locator("..").locator(":scope > .nav-dropdown")
+                    trigger.tap()
+                    expect(dropdown).to_be_visible()
+                    expect(trigger).to_have_css("background-color", "rgb(247, 247, 242)")
+                    expect(trigger).to_have_css("color", "rgb(17, 17, 17)")
+                    expect(trigger).to_have_css("text-decoration-line", "none")
+                    expect(trigger.locator(".submenu-indicator-chevron")).to_have_css("border-right-color", "rgb(17, 17, 17)")
+                    self.assertEqual(trigger.evaluate("""link => {
+                        const marker = getComputedStyle(link, '::before');
+                        return [marker.width, marker.insetInlineStart, marker.backgroundColor, marker.boxShadow];
+                    }"""), ["3px", "0px", "rgb(196, 241, 53)", "none"])
+                    trigger.tap()
+                    expect(dropdown).to_be_hidden()
+                    expect(trigger).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+                    self.assertEqual(trigger.evaluate("link => getComputedStyle(link, '::before').content"), "none")
+                    touch.close()
+                    browser.close()
+
     def test_sale_filters_have_readable_contrast_in_every_campaign(self):
         product = Product.objects.get(sku="MID-00")
         product.on_sale = True
-        product.save(update_fields=["on_sale"])
+        product.price = Decimal("25.00")
+        product.sale_price = Decimal("20.00")
+        product.save(update_fields=["on_sale", "price", "sale_price"])
         group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
         Color.objects.create(group=group, name_bg="Син", name_en="Blue").products.add(product)
         theme = StoreThemeSettings.objects.create()
@@ -189,6 +288,9 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         try:
                             page = context.new_page()
                             page.goto(f"{self.live_server_url}/sale/?color={group.pk}")
+                            price = page.locator(".catalog-grid .promo-price")
+                            expect(price).to_have_css("color", "rgb(218, 52, 43)")
+                            check_contrast(price)
                             page.add_style_tag(content=".header { position: static } #main-wrapper { padding-top: 0 }")
                             panel = page.locator("#catalog-filters")
                             sort = page.locator(".catalog-sort")
@@ -203,6 +305,9 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                             sort.locator("summary").click()
                             check_contrast(sort.locator("summary, a"))
                             check_contrast(page.locator(".catalog-chips a"))
+                            expect(page.locator(".catalog-chips a")).to_have_css(
+                                "box-shadow", re.compile(r"(?=.*rgb\(82, 100, 0\))(?=.*\binset\b)"),
+                            )
                         finally:
                             context.close()
                 browser.close()
@@ -982,6 +1087,8 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     """)
                     page.goto(self.live_server_url + "/shop/")
                     heart = page.locator(".wishlist-heart").first
+                    counter = page.locator("#wishlist-count")
+                    expect(counter).to_have_css("background-color", "rgb(44, 44, 44)")
                     field = page.locator("#catalog-query")
                     url = "**/customer/toggle-wishlist/**"
                     held = []
@@ -995,6 +1102,9 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     self.assertEqual(len(held), 1)
                     held.pop().continue_()
                     expect(heart).to_have_attribute("aria-pressed", "true")
+                    expect(heart.locator(".wishlist-heart-filled")).to_have_css("color", "rgb(255, 65, 54)")
+                    expect(counter).to_have_css("background-color", "rgb(196, 241, 53)")
+                    expect(counter).to_have_css("color", "rgb(17, 17, 17)")
                     expect(heart).to_be_enabled()
                     expect(heart).to_be_focused()
 
@@ -1012,6 +1122,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     field.focus()
                     held.pop().continue_()
                     expect(heart).to_have_attribute("aria-pressed", "false")
+                    expect(counter).to_have_css("background-color", "rgb(44, 44, 44)")
                     expect(field).to_be_focused()
                     context.close()
                     browser.close()
@@ -1146,23 +1257,41 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     page = context.new_page()
                     page.goto(self.live_server_url + product_path)
                     button = page.locator("button.add_to_cart")
+                    counter = page.locator(".total_cart_items")
+                    expect(counter).to_have_text("0")
+                    expect(counter).not_to_have_class(re.compile(r"\bis-filled\b"))
                     expect(button).to_be_disabled()
                     page.get_by_text("Large", exact=True).click()
                     page.get_by_label("Watch 6", exact=True).press("Space")
                     expect(button).to_be_disabled()
-                    expect(page.locator(".stock-indicator")).to_have_text("Няма наличност")
-                    page.get_by_text("Small", exact=True).click()
+                    stock = page.locator(".stock-indicator")
+                    expect(stock).to_have_text("Няма наличност")
+                    expect(stock).to_have_css("background-color", "rgb(220, 53, 69)")
+                    expect(stock).to_have_css("color", "rgb(255, 255, 255)")
+                    size = page.get_by_text("Small", exact=True)
+                    size.click()
                     expect(button).to_be_enabled()
-                    expect(page.locator(".stock-indicator")).to_have_text("В наличност")
+                    expect(button).to_have_css("background-color", "rgb(17, 17, 17)")
+                    expect(size).to_have_css("border-top-color", "rgb(82, 100, 0)")
+                    expect(size).to_have_css("box-shadow", re.compile(r"(?=.*rgb\(82, 100, 0\))(?=.*\binset\b)"))
+                    expect(stock).to_have_text("В наличност")
+                    expect(stock).to_have_css("background-color", "rgb(46, 204, 64)")
+                    expect(stock).to_have_css("color", "rgb(17, 17, 17)")
                     expect(page.locator(".price-regular").first).to_contain_text("29,50")
                     with page.expect_response("**/add-to-cart/") as response:
                         button.click()
                     self.assertEqual(response.value.request.method, "POST")
                     self.assertEqual(response.value.status, 200)
+                    expect(counter).to_have_text("1")
+                    expect(counter).to_have_css("background-color", "rgb(196, 241, 53)")
                     page.goto(self.live_server_url + "/cart/")
+                    expect(counter).to_have_css("background-color", "rgb(196, 241, 53)")
                     expect(page.locator("[data-unit-price]")).to_have_attribute("data-unit-price", "29.50")
                     page.locator('.update_cart_qty[data-update_type="increase"]').click()
                     expect(page.locator('[class^="item_sub_total_"]')).to_contain_text("59,00")
+                    page.locator(".delete_cart_item").click()
+                    expect(counter).to_have_text("0")
+                    expect(counter).not_to_have_class(re.compile(r"\bis-filled\b"))
                     context.close()
                     browser.close()
 

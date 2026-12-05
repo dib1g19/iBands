@@ -49,11 +49,11 @@
                         <div class="mb-3">
                             {% if display_sale is not None %}
                                 <span class="fw-medium text-decoration-line-through fs-md me-1 price-regular">{{ product.price|dual_price }}</span>
-                                <span class="fw-semibold text-danger fs-lg me-3 price-sale">{{ display_sale|dual_price }}</span>
+                                <span class="fw-semibold promo-price fs-lg me-3 price-sale">{{ display_sale|dual_price }}</span>
                             {% else %}
                                 <span class="fw-semibold fs-lg me-3 price-regular">{{ product.price|dual_price }}</span>
                             {% endif %}
-                            <span class="stock-indicator text-light py-1 px-2 fs-sm fw-medium {% if total_stock > 0 %}bg-success{% else %}bg-danger{% endif %}">
+                            <span class="stock-indicator py-1 px-2 fs-sm fw-medium {% if total_stock > 0 %}bg-success{% else %}bg-danger{% endif %}">
                                 {% if total_stock > 0 %}В наличност{% else %}Няма наличност{% endif %}
                             </span>
                         </div>

@@ -255,7 +255,9 @@ class CatalogTests(TestCase):
         session = guest.session
         session["cart_id"] = "shared"
         session.save()
-        self.assertNotContains(guest.get("/shop/"), 'aria-pressed="true"')
+        empty_page = guest.get("/shop/")
+        self.assertNotContains(empty_page, 'aria-pressed="true"')
+        self.assertContains(empty_page, 'class="dn-counter total_wishlist_items wishlist-counter"')
         url = reverse("customer:toggle_wishlist", args=[self.band.pk])
         self.assertEqual(guest.get(url).status_code, 405)
         self.assertEqual(guest.post(url, {"action": "add"}).status_code, 403)
@@ -275,7 +277,9 @@ class CatalogTests(TestCase):
         other_session["cart_id"] = wishlist_id
         other_session.save()
         self.assertNotContains(other.get("/shop/"), 'aria-pressed="true"')
-        self.assertContains(guest.get("/shop/"), 'aria-pressed="true"')
+        saved_page = guest.get("/shop/")
+        self.assertContains(saved_page, 'aria-pressed="true"')
+        self.assertContains(saved_page, 'class="dn-counter total_wishlist_items wishlist-counter is-filled"')
         remove = reverse("customer:remove_from_wishlist", args=[entry.pk])
         self.assertEqual(guest.get(remove).status_code, 405)
         self.assertEqual(guest.post(remove).status_code, 403)
@@ -283,6 +287,7 @@ class CatalogTests(TestCase):
         self.assertTrue(Wishlist.objects.filter(pk=entry.pk).exists())
         guest.post(remove, headers=headers)
         self.assertFalse(Wishlist.objects.filter(pk=entry.pk).exists())
+        self.assertContains(guest.get("/shop/"), 'class="dn-counter total_wishlist_items wishlist-counter"')
         self.assertTrue(Wishlist.objects.filter(pk=private.pk, user=user).exists())
         self.assertTrue(Wishlist.objects.filter(pk=old_guest.pk, user=None).exists())
 

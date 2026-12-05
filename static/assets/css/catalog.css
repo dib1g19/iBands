@@ -20,7 +20,7 @@
     box-sizing: border-box;
     min-height: 44px;
     padding: .6rem .75rem;
-    border: 1px solid #d6d6d6;
+    border: 1px solid var(--control-border);
     border-radius: .65rem;
     cursor: pointer;
     font-weight: 600;
@@ -121,7 +121,14 @@
 .catalog-sort a:hover, .catalog-sort [aria-current], .catalog-suggestions [aria-selected="true"] { background: #eee; }
 .catalog-suggestions li { cursor: pointer; }
 .catalog-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
-.catalog-chips a { display: block; padding: .42rem .75rem; background: #f3f4f5; border-radius: 2rem; overflow-wrap: anywhere; }
+.catalog-chips a {
+    display: block;
+    padding: .42rem .75rem;
+    background: var(--surface-subtle);
+    border-radius: 2rem;
+    box-shadow: inset 3px 0 var(--brand-mark);
+    overflow-wrap: anywhere;
+}
 
 .catalog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
 .catalog-grid .product-card { height: 100%; margin: 0; }
@@ -144,7 +151,11 @@
     font-weight: 600;
     line-height: 1;
 }
-.catalog-pagination [aria-current] { border-color: #151515; background: #151515; color: #fff; }
+.catalog-pagination [aria-current] {
+    border-color: var(--action-fill);
+    background: var(--action-fill);
+    color: var(--action-text);
+}
 @media (hover: hover) {
     .catalog-pagination a:hover {
         border-color: #9199a1;
@@ -211,7 +222,7 @@
 .catalog-empty { padding: 2rem 1rem; background: #f5f5f5; border-radius: .75rem; }
 .catalog-empty a { display: inline-block; margin: 0 .65rem .3125rem 0; }
 
-#catalog-shell :focus-visible { outline: 2px solid #262626; outline-offset: 2px; }
+#catalog-shell :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .catalog-seasonal :is(.catalog-filters, .catalog-sort > summary) {
     background: #fff;
@@ -223,7 +234,7 @@
 .catalog-seasonal #catalog-shell :is(.catalog-filters > summary, .catalog-sort > summary, .catalog-pagination a):focus-visible {
     outline-offset: -4px;
 }
-.valentine-section .catalog-layout .btn-dark { color: #0a0a0a; }
+.catalog-seasonal #catalog-shell .catalog-search button:focus-visible { outline-color: var(--surface); }
 
 @media (max-width: 359px) { .catalog-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 768px) { .catalog-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

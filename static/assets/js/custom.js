@@ -5,12 +5,13 @@ $(function () {
     if ($(window).width() > 992) {
         var closeTimeout;
         var $navMenu = $("#main-nav .nav-menu");
+        var $mainItems = $navMenu.children("li");
 
         // First level hover
-        $navMenu.children("li").on("mouseenter", function () {
+        $mainItems.on("mouseenter", function () {
             clearTimeout(closeTimeout);
-            $navMenu.children("li").children(".nav-dropdown").hide();
-            $(this).children(".nav-dropdown").show();
+            $mainItems.removeClass("submenu-open").children(".nav-dropdown").hide();
+            $(this).children(".nav-dropdown").show().parent().addClass("submenu-open");
         });
 
         // Second level hover
@@ -29,6 +30,7 @@ $(function () {
         $navMenu.on("mouseleave", function () {
             closeTimeout = setTimeout(function () {
                 $navMenu.find(".nav-dropdown").hide();
+                $mainItems.removeClass("submenu-open");
             }, 400);
         });
 

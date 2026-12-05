@@ -10,7 +10,7 @@
         <dd class="mb-2 fw-semibold">{{ order.get_payment_method_display|default:"Няма записан метод" }}</dd>
         <dt class="small fw-normal text-muted">Платежен статус</dt>
         <dd class="mb-0">
-            <span class="d-inline-block rounded-pill fw-semibold px-2 py-1 {% if order.payment_status == 'failed' %}alert-danger{% else %}bg-light-primary text-primary{% endif %}">{{ order.get_payment_status_display }}</span>
+            <span class="d-inline-block rounded-pill fw-semibold px-2 py-1 {% if order.payment_status == 'failed' %}alert-danger{% else %}status-info{% endif %}">{{ order.get_payment_status_display }}</span>
         </dd>
     </dl>
     <div class="col-12 col-md-6">
@@ -24,7 +24,7 @@
                 <dd class="mb-0 text-nowrap">{{ order.shipping|dual_price }}</dd>
             </div>
             {% if order.saved %}
-                <div class="d-flex justify-content-between gap-2 mb-2 text-success">
+                <div class="d-flex justify-content-between gap-2 mb-2 order-savings">
                     <dt class="fw-normal">Отстъпка</dt>
                     <dd class="mb-0 text-nowrap">-{{ order.saved|dual_price }}</dd>
                 </div>

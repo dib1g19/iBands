@@ -23,6 +23,10 @@ $(document).ready(function () {
     }
     const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
+    function updateCartCount(count) {
+        $(".total_cart_items").text(count).toggleClass("is-filled", count > 0);
+    }
+
     $(document).on("click", ".add_to_cart", function () {
         const button_el = $(this);
         const id = button_el.attr("data-id");
@@ -82,7 +86,7 @@ $(document).ready(function () {
                     };
                     fbq('track', 'AddToCart', fbqData);
                 }
-                $(".total_cart_items").text(response.total_cart_items);
+                updateCartCount(response.total_cart_items);
             },
             error: function (xhr, status, error) {
                 console.log("Error Status: " + xhr.status); // Logs the status code, e.g., 400
@@ -103,7 +107,7 @@ $(document).ready(function () {
     });
 
     function updateCartTotals(response) {
-        $(".total_cart_items").text(response.total_cart_items);
+        updateCartCount(response.total_cart_items);
         $(".cart_sub_total").text(formatDualCurrency(response.cart_sub_total));
         const subtotal = document.getElementById("cart-order-subtotal");
         if (subtotal) subtotal.dataset.value = String(response.cart_sub_total).replace(/[,\s]/g, "");
@@ -231,6 +235,7 @@ $(document).ready(function () {
     }
 
     function updateWishlistCounter(badge, count) {
+        badge.classList.toggle("is-filled", count > 0);
         const value = badge.querySelector(".wishlist-counter-value");
         if (!value) {
             badge.textContent = count;
@@ -307,7 +312,7 @@ $(document).ready(function () {
         // Older storefront templates can still load this shared script during a release.
         if (!button.classList.contains("wishlist-heart")) {
             button.innerHTML = saved
-                ? "<i class='fas fa-heart fs-4 text-danger'></i>"
+                ? "<i class='fas fa-heart fs-4 wishlist-heart-filled'></i>"
                 : "<i class='far fa-heart fs-5 text-dark'></i>";
         }
     }

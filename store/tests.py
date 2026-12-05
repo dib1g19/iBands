@@ -25,11 +25,20 @@ import stripe
 import re
 from django.template.loader import render_to_string
 from store.templatetags import pricing as pricing_tags
+from store.templatetags.color_filters import contrast_text
 
 from store import models as store_models
 from store.checkout_test_helpers import verified_shipping
 from store.location import STORE_PHONE
 from customer import models as customer_models
+
+
+class SwatchContrastTests(SimpleTestCase):
+    def test_selects_readable_text_for_product_colours(self):
+        for colour, text in (("#FF0000", "#000"), ("#fff", "#000"), ("#16202A", "#fff"),
+                             ("#777777", "#000"), ("invalid", "#111")):
+            with self.subTest(colour=colour):
+                self.assertEqual(contrast_text(colour), text)
 
 
 class FreeShippingPersistenceTests(TestCase):

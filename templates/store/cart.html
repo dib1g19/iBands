@@ -34,7 +34,7 @@
                                             {% else %}
                                                 <span class="invisible d-none d-xl-inline">{{ 0|dual_price }}</span>
                                             {% endif %}
-                                            <h4 id="item-price-{{ item.id }}" class="fs-3 {% if item.product.has_sale_price %}fw-bold text-danger{% else %}text-dark{% endif %}" data-unit-price="{{ item.price|floatformat:2 }}">
+                                            <h4 id="item-price-{{ item.id }}" class="fs-3 {% if item.product.has_sale_price %}fw-bold promo-price{% else %}text-dark{% endif %}" data-unit-price="{{ item.price|floatformat:2 }}">
                                                 {% if item.product.has_active_promo and item.promo_free_units >= item.qty %}
                                                     {{ 0|dual_price }}
                                                 {% else %}

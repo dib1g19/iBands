@@ -8,17 +8,41 @@
    Global Settings
 ========================================================== */
 :root {
+    --brand-lime: #c4f135;
+    --brand-lime-hover: #d3f567;
+    --brand-lime-active: #b0d930;
+    --brand-mark: #526400;
+    --surface: #fff;
+    --surface-subtle: #f7f7f2;
+    --divider: #e5e7e0;
+    --text: #111;
+    --text-muted: #636872;
+    --control-border: #737670;
+    --focus-ring: var(--text);
+    --action-fill: var(--text);
+    --action-text: var(--surface);
+    --action-hover: #232323;
+    --action-active: #000;
+    --red-bright: #ff4136;
+    --red-dark: #d32f26;
+    --red-medium: #dc3545;
+    --promo-price-red: #da342b;
+    --error-icon: #f63c32;
+    --success-fill: #2ecc40;
+    --success-contrast: #176b3a;
     --motion-ease: cubic-bezier(.22, 1, .36, 1);
     --motion-fast: 180ms;
     --motion-slow: 420ms;
 }
 
 body {
+    background-color: var(--surface);
+    color: var(--text);
     font-family: "Roboto", sans-serif;
 }
 
 a {
-    color: #111111;
+    color: var(--text);
     text-decoration: none;
 }
 
@@ -103,17 +127,24 @@ h6 {
     background: #f4f5f7;
 }
 
-.text-danger {
-    color: #ff4136 !important;
+.promo-price { color: var(--promo-price-red); }
+.promo-price.fs-3,
+.wishlist-heart-filled,
+.dashboard-cart-icon { color: var(--red-bright); }
+.payment-error-icon { color: var(--error-icon); }
+
+@media (min-width: 992px) {
+    .promo-price.fs-lg { color: var(--red-bright); }
+}
+@media (min-width: 1200px) {
+    .promo-price.fs-4 { color: var(--red-bright); }
 }
 
 .text-muted {
-    color: #636872 !important;
+    color: var(--text-muted) !important;
 }
 
-.text-warning {
-    color: #ff9b20 !important;
-}
+.order-savings { color: var(--success-contrast); }
 
 /*-------------- Global Settings: Alerts & Notification --------------*/
 
@@ -137,16 +168,26 @@ h6 {
 /*-------------- GLobal Settings: Background Colors ----------------*/
 
 .bg-success {
-    background-color: #2ecc40 !important;
-    color: #fff;
+    background-color: var(--success-fill) !important;
+    color: var(--surface);
+}
+
+.stock-indicator { color: var(--surface); }
+.stock-indicator.bg-success,
+.main-address-badge { color: var(--text); }
+.stock-indicator.bg-danger { background-color: var(--red-medium) !important; }
+
+.progress-bar.bg-success {
+    box-shadow: inset 0 0 0 1px var(--success-contrast);
 }
 
 .bg-light {
     background-color: #f4f8fa !important;
 }
 
-.bg-light-primary {
+.status-info {
     background-color: #e6f0fe;
+    color: #164568;
 }
 
 .bg-light-warning {
@@ -185,10 +226,58 @@ h6 {
     box-shadow: none;
 }
 
-:where(#main-wrapper) :where(button, summary, a.btn, a.error-button, a.wishlist-action, a.page-link,
-                            .catalog-pagination a, .nav-menu-social a, a.contact-details__directions):focus-visible {
-    outline: 2px solid #0d6efd;
+.btn-promo {
+    --action-fill: var(--brand-lime);
+    --action-text: var(--text);
+    --action-border: var(--text);
+    --action-hover: var(--brand-lime-hover);
+    --action-active: var(--brand-lime-active);
+}
+
+:is(.btn-primary, .btn-promo) {
+    color: var(--action-text);
+    background-color: var(--action-fill);
+    border-color: var(--action-border, var(--action-fill));
+}
+
+.btn-outline-primary {
+    color: var(--text);
+    background-color: transparent;
+    border-color: var(--control-border);
+}
+
+:is(.btn-primary, .btn-promo, .btn-outline-primary):is(:hover, :focus) {
+    color: var(--action-text);
+    background-color: var(--action-hover);
+    border-color: var(--action-border, var(--action-hover));
+    box-shadow: none;
+}
+
+:is(.btn-primary, .btn-promo, .btn-outline-primary):is(:active, .active) {
+    color: var(--action-text);
+    background-color: var(--action-active);
+    border-color: var(--action-border, var(--action-active));
+    box-shadow: none;
+}
+
+:is(.btn-primary, .btn-outline-primary):is(:active, .active):focus { box-shadow: none; }
+
+:is(.btn-primary, .btn-promo, .btn-outline-primary):is(:disabled, .disabled, [aria-disabled="true"]) {
+    color: var(--text-muted);
+    background-color: var(--surface-subtle);
+    border-color: var(--divider);
+}
+
+:where(#main-wrapper) :where(a, button, summary, input, select, textarea):focus-visible,
+:is(.form-control, .form-select, .form-check-input, .btn-close):focus-visible {
+    outline: 2px solid var(--focus-ring);
     outline-offset: 3px;
+}
+
+.hero-cta .btn:focus-visible,
+:is(.halloween-section, .bf-section, .valentine-section) a.btn:focus-visible {
+    outline-color: var(--surface);
+    box-shadow: 0 0 0 3px var(--text);
 }
 
 .button-arrow {
@@ -381,19 +470,11 @@ h6 {
     }
 }
 
-.pagination > .active > a,
-.pagination > .active > a:focus,
-.pagination > .active > a:hover,
-.pagination > .active > span,
-.pagination > .active > span:focus,
-.pagination > .active > span:hover,
-.pagination > li > a:focus,
-.pagination > li > a:hover {
-    z-index: 2;
-    color: #0d6efd;
-    cursor: pointer;
-    background-color: transparent;
-    border-color: #0d6efd;
+.pagination a.page-link:is(:hover, :focus) {
+    color: var(--text);
+    background-color: var(--surface-subtle);
+    border-color: var(--control-border);
+    box-shadow: none;
 }
 
 .pagination li:first-child a {
@@ -416,9 +497,9 @@ h6 {
 
 .page-item.active .page-link {
     z-index: 2;
-    color: #0d6efd;
-    background-color: transparent;
-    border-color: #0d6efd;
+    color: var(--action-text);
+    background-color: var(--action-fill);
+    border-color: var(--action-fill);
 }
 
 /*-------------- Category Marketing Images ------------------*/
@@ -618,7 +699,7 @@ h6 {
     height: 0;
     border-left: 14px solid transparent;
     border-right: 14px solid transparent;
-    border-top: 36px solid #0d6efd; /* longer point for a more isosceles look */
+    border-top: 36px solid var(--text); /* longer point for a more isosceles look */
     z-index: 2;
     pointer-events: none; /* purely visual */
     filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
@@ -733,9 +814,9 @@ h6 {
 }
 .reward-pill {
     display: inline-block;
-    background: #f1f5ff;
-    color: #0d6efd;
-    border: 1px solid #dbe8ff;
+    background: var(--surface-subtle);
+    color: var(--text);
+    border: 1px solid var(--divider);
     border-radius: 999px;
     padding: .15rem .5rem;
     font-size: .85rem;
@@ -779,8 +860,8 @@ h6 {
 }
 
 .category-overlay .btn {
-    background: #fff;
-    color: #0d6efd;
+    background: var(--surface);
+    color: var(--text);
     font-weight: 600;
     border-radius: 0.3rem;
     padding: 0.5rem 1.3rem;
@@ -790,10 +871,10 @@ h6 {
     transition: background 0.15s, color 0.15s;
 }
 .category-overlay .btn:hover {
-    background: #0d6efd;
-    outline: 1px solid #e4e9ef;
+    background: var(--surface-subtle);
+    outline: 1px solid var(--control-border);
     outline-offset: -1px;
-    color: #fff;
+    color: var(--text);
 }
 
 .category-overlay .btn:focus-visible {
@@ -927,7 +1008,7 @@ h6 {
 
 .header {
     box-shadow: none;
-    background: #fff;
+    background: var(--surface);
     position: fixed;
     z-index: 999;
     width: 100%;
@@ -936,7 +1017,7 @@ h6 {
 }
 
 .header.header-scrolled {
-    box-shadow: 0 8px 28px rgba(0, 22, 84, 0.12);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
 }
 
 .nav-header {
@@ -1047,7 +1128,7 @@ h6 {
     width: 24px;
     height: 3px;
     margin: 5px auto;
-    background: #031424;
+    background: var(--text);
     border-radius: 2px;
     transition: all 0.8s cubic-bezier(.76,0,.24,1);
     position: relative;
@@ -1131,6 +1212,7 @@ h6 {
 
 /* Main navigation links styling */
 .nav-menu > li > a {
+    position: relative;
     width: 100%;
     padding: 22px 12px;
     display: inline-block;
@@ -1156,14 +1238,17 @@ h6 {
 /* Change chevron color for active, focus, or hovered menu items */
 .nav-menu > .active > a .submenu-indicator-chevron,
 .nav-menu > .focus > a .submenu-indicator-chevron,
+.nav-menu > .submenu-open > a .submenu-indicator-chevron,
 .nav-menu > li:hover > a .submenu-indicator-chevron,
 .nav-dropdown > .focus > a .submenu-indicator-chevron,
-.nav-dropdown > li:hover > a .submenu-indicator-chevron {
-    border-color: transparent #0d6efd #0d6efd transparent;
+.nav-dropdown > li:hover > a .submenu-indicator-chevron,
+.nav-menu a:is(.submenu-indicator-up, :active) .submenu-indicator-chevron {
+    border-color: transparent currentColor currentColor transparent;
 }
 
 /* Dropdown menu: hidden by default, absolutely positioned */
 .nav-dropdown {
+    --focus-ring: var(--text);
     min-width: 250px;
     margin: 0;
     display: none;
@@ -1188,39 +1273,54 @@ h6 {
 
 /* Dropdown menu links: full width, with padding and border */
 .nav-dropdown > li > a {
+    position: relative;
     width: 100%;
     padding: 12px 20px 12px 30px;
     font-size: 15px;
     border-bottom: 1px solid #e4e8ec;
     display: block;
     float: left;
-    color: #333c56;
+    color: var(--text);
     transition: all 0.3s ease 0s;
 }
 
-/* Hover/focus/JS-active state for dropdown links: blue color */
 .nav-dropdown > li > a:hover,
 .nav-dropdown > li > a:focus,
 .nav-dropdown > li:hover > a,
-.nav-dropdown > .focus > a,
-.nav-menu > li:hover > a {
-    color: #0d6efd;
+.nav-dropdown > .focus > a {
+    color: var(--text);
+    background-color: var(--surface-subtle);
     transition: color 0.2s ease;
 }
 
-/* Mobile tap feedback for top-level Halloween link (focus/active) */
-.nav-menu > li > a:focus .text-warning,
-.nav-menu > li > a:active .text-warning,
-.nav-menu > li > a:focus i.text-warning,
-.nav-menu > li > a:active i.text-warning {
-    color: #ff6a00 !important;
+.nav-menu a:not(.nav-seasonal)::before {
+    content: var(--nav-marker-content, none);
+    position: absolute;
+    inset-block: 4px;
+    inset-inline-start: 0;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--brand-lime);
+    pointer-events: none;
 }
-/* Mobile tap feedback for Black Friday link */
-.nav-menu > li > a:focus .text-danger,
-.nav-menu > li > a:active .text-danger,
-.nav-menu > li > a:focus i.text-danger,
-.nav-menu > li > a:active i.text-danger {
-    color: #c82333 !important;
+
+@media (hover: hover) {
+    .nav-dropdown > li > a:hover { --nav-marker-content: ""; }
+}
+
+.nav-menu a.nav-seasonal {
+    --campaign-nav-text: var(--red-dark);
+    --campaign-nav-interactive: #c82333;
+    color: var(--campaign-nav-text);
+}
+
+.nav-menu a.nav-seasonal:is(:hover, :focus, :active) {
+    color: var(--campaign-nav-interactive);
+}
+
+.campaign-halloween .nav-menu a.nav-seasonal {
+    --campaign-nav-text: #b94d00;
+    --campaign-nav-interactive: var(--campaign-nav-text);
 }
 
 /* Remove border for last dropdown item */
@@ -1306,6 +1406,12 @@ h6 {
     padding: 0 2px;              /* A little padding for 2+ digit numbers */
 }
 
+.dn-counter.is-filled {
+    background-color: var(--brand-lime);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--text);
+}
+
 .wishlist-counter {
     flex: 0 0 17px;
     box-sizing: border-box;
@@ -1369,6 +1475,12 @@ h6 {
 }
 
 @media (max-width: 991.98px) {
+    .nav-menu a:not(.nav-seasonal):is(:active, .submenu-indicator-up) {
+        --nav-marker-content: "";
+        background-color: var(--surface-subtle);
+        color: var(--text);
+    }
+
     /* Deeper dropdowns: increase left padding for indentation effect */
     .nav-dropdown ul li > a { padding-left: 50px; }
     .nav-dropdown ul ul li > a { padding-left: 70px; }
@@ -1376,6 +1488,7 @@ h6 {
 
 @media (min-width: 992px) {
     .header {
+        --focus-ring: var(--surface);
         background-color: #000;
     }
 
@@ -1400,9 +1513,15 @@ h6 {
     }
 
     .nav-menu-social {
+        --action-fill: var(--surface-subtle);
+        --action-text: var(--text);
+        --action-hover: var(--surface);
+        --action-active: var(--divider);
         margin-left: auto;   /* This pushes social icons to the far right */
         gap: 10px;
     }
+
+    .nav-menu-social > li > a.btn-primary { color: var(--action-text); }
 
     .nav-menu-wrapper {
         position: static;
@@ -1437,31 +1556,49 @@ h6 {
         padding: 7px 20px 7px 10px;
     }
 
-    /* Lighten nav menu link color when active, focused, or hovered (desktop only) */
-    .nav-menu > .active > a,
-    .nav-menu > .focus > a,
-    .nav-menu > li:hover > a {
-        color: #ccc !important;
-        transition: color 0.2s ease;
+    .nav-menu > li:is(.active, .focus) > a:not(.nav-seasonal) { color: #ccc; }
+    .nav-menu > li:is(:hover, .submenu-open) > a:not(.nav-seasonal),
+    .nav-menu > li > a.submenu-indicator-up:not(.nav-seasonal) {
+        color: var(--brand-lime);
     }
 
-    /* Ensure Halloween label/icon respond to hover like other items */
-    .nav-menu > li:hover > a .text-warning,
-    .nav-menu > li:hover > a i.text-warning {
-        color: #ff6a00 !important;
-        transition: color 0.2s ease;
-    }
-    /* Ensure BF label/icon respond to hover like other items */
-    .nav-menu > li:hover > a .text-danger,
-    .nav-menu > li:hover > a i.text-danger {
-        color: #dc3545 !important;
-        transition: color 0.2s ease;
+    @media (prefers-reduced-motion: no-preference) {
+        .nav-menu > li:is(.active, .focus, :hover, .submenu-open) > a { transition: color 0.2s ease; }
     }
 
-    /* Hide submenu indicator chevrons/arrows (desktop only) */
+    .nav-menu > li > a.nav-seasonal {
+        --campaign-nav-text: var(--red-bright);
+        --campaign-nav-interactive: var(--red-medium);
+    }
+
+    .campaign-halloween .nav-menu > li > a.nav-seasonal {
+        --campaign-nav-text: #ff9b20;
+        --campaign-nav-interactive: #ff6a00;
+    }
+
     .submenu-indicator {
         display: none;
+        top: 50%;
+        right: 2px;
+        width: 6px;
+        height: 6px;
+        transform: translateY(-50%);
+        pointer-events: none;
     }
+
+    .nav-menu li:is(:hover, .submenu-open) > a > .submenu-indicator,
+    .nav-menu a.submenu-indicator-up > .submenu-indicator {
+        display: flex;
+    }
+
+    .submenu-indicator-chevron {
+        width: 6px;
+        height: 6px;
+        margin: 0;
+        border-color: transparent currentColor currentColor transparent;
+    }
+
+    .nav-dropdown .submenu-indicator-chevron { transform: rotate(-45deg); }
 }
 @media (min-width: 1200px) {
     .nav-menu-wrapper .nav-menu > li > a {
@@ -1489,14 +1626,14 @@ h6 {
     width: 0;
     height: 55%;
     border-radius: 2px;
-    background: #0d6efd;
+    background: var(--text);
     transition: width .2s ease, opacity .2s ease;
     opacity: 0;
 }
 .dashboard-nav .list-group-item:hover {
-    background: #f8f9fa;
+    background: var(--surface-subtle);
     transform: translateX(2px);
-    box-shadow: 0 4px 12px rgba(13,110,253,.08);
+    box-shadow: 0 4px 12px rgba(0,0,0,.08);
 }
 .dashboard-nav .list-group-item:hover::before {
     width: 4px;
@@ -1508,19 +1645,19 @@ h6 {
     transition: color .2s ease, transform .2s ease;
 }
 .dashboard-nav .list-group-item:hover i {
-    color: #0d6efd;
+    color: currentColor;
     transform: translateX(1px);
 }
 .dashboard-nav .list-group-item.active {
-    background: #0d6efd;
-    color: #fff;
-    box-shadow: 0 6px 14px rgba(13,110,253,.18);
+    background: var(--action-fill);
+    color: var(--action-text);
+    box-shadow: 0 6px 14px rgba(0,0,0,.18);
 }
 .dashboard-nav .list-group-item.active i { color: #fff; }
 .dashboard-nav .list-group-item.active::before { width: 4px; opacity: 1; background: rgba(255,255,255,.9); }
-.dashboard-nav .list-group-item:focus {
-    outline: none;
-    box-shadow: 0 0 0 .2rem rgba(13,110,253,.25);
+.dashboard-nav .list-group-item:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
     .dashboard-nav .list-group-item,
@@ -1610,9 +1747,9 @@ h6 {
 .form-option-label {
     padding: 0.25rem 0.5rem;
     transition: color 0.2s ease-in-out, border-color 0.2s ease-in-out;
-    border: 1px solid #e3e9ef;
+    border: 1px solid var(--control-border);
     border-radius: 0.25rem;
-    color: #4b566b;
+    color: var(--text);
     font-size: 0.875rem;
     font-weight: 500;
     cursor: pointer;
@@ -1625,18 +1762,17 @@ h6 {
 }
 
 .form-option-label:hover {
-    background: #f0f4ff;
-    color: #2c3e50;
+    background: var(--surface-subtle);
     transition: background 0.2s, color 0.2s;
 }
 
 .form-check-input:checked ~ .form-option-label {
-    border-color: #121212;
-    color: #121212;
+    border-color: var(--brand-mark);
+    box-shadow: inset 0 0 0 1px var(--brand-mark);
 }
 
 .form-option .form-check-input:focus-visible ~ .form-option-label {
-    outline: 2px solid #121212;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
 
@@ -1667,6 +1803,14 @@ h6 {
 }
 .hero-cta { bottom: 0.75rem; left: 0; right: 0; }
 
+.campaign-valentine .hero-cta .btn-primary {
+    --action-fill: var(--surface-subtle);
+    --action-text: var(--text);
+    --action-border: var(--text);
+    --action-hover: var(--surface);
+    --action-active: var(--divider);
+}
+
 @media (min-width: 992px) and (orientation: landscape) {
     .hero { aspect-ratio: 3 / 1; }
     .hero-cta { bottom: 1.5rem; }
@@ -1676,8 +1820,8 @@ h6 {
     display: inline-flex;
     align-items: center;
     gap: .5rem;
-    background: rgba(13,110,253,.09);
-    color: #0d6efd;
+    background: var(--surface-subtle);
+    color: var(--red-bright);
     border-radius: 999px;
     padding: .5rem .9rem;
     font-weight: 700;
@@ -1686,14 +1830,27 @@ h6 {
 
 /*-------------- Form Elements (Bootstrap defaults with minimal tweaks) ----------------*/
 
-/* Optional: brand focus color */
-.form-control:focus,
-.form-select:focus {
-    border-color: #151515;
-    box-shadow: 0 0 0 .2rem rgba(21,21,21,.08);
+.form-control,
+.form-select,
+.form-check-input {
+    border-color: var(--control-border);
 }
 
-/* Optional: larger textarea without forcing exact height */
+:is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--text); }
+
+.form-check-input:checked,
+.form-check-input[type="checkbox"]:indeterminate {
+    background-color: var(--action-fill);
+    border-color: var(--action-fill);
+}
+
+:is(.form-control, .form-select, .form-check-input):focus {
+    border-color: var(--focus-ring);
+    box-shadow: none;
+}
+
+.btn-close:focus { box-shadow: none; }
+
 textarea.form-control { min-height: 8rem; }
 
 #storefront-navigation-loader:not([hidden]) {
@@ -2120,7 +2277,7 @@ textarea.form-control { min-height: 8rem; }
 }
 
 .botw-selected {
-    outline: 2px solid #0ea5e9;
+    outline: 2px solid var(--control-border);
     box-shadow: 0 8px 22px rgba(2,6,23,.12);
 }
 
@@ -2146,17 +2303,17 @@ textarea.form-control { min-height: 8rem; }
 
 /* BOTW mobile load-more */
 .botw-load-more {
-    border: 1px solid #0d6efd;
-    color: #0d6efd;
-    background: #fff;
+    border: 1px solid var(--control-border);
+    color: var(--text);
+    background: var(--surface);
     padding: 10px 16px;
     border-radius: 999px;
     font-weight: 700;
-    box-shadow: 0 4px 14px rgba(13,110,253,.15);
+    box-shadow: 0 4px 14px rgba(0,0,0,.15);
 }
 .botw-load-more:hover {
-    background: #0d6efd;
-    color: #fff;
+    background: var(--action-fill);
+    color: var(--action-text);
 }
 .botw-load-more.disabled {
     opacity: .6;
@@ -2220,10 +2377,12 @@ textarea.form-control { min-height: 8rem; }
     border: 1px solid transparent;
     border-radius: .25rem;
     background: #f4f5f7;
+    color: var(--text);
 }
 .nav-tabs .nav-link:hover,
 .nav-tabs .nav-link:focus {
     background: #edeff3;
+    color: var(--text);
     cursor: pointer;
 }
 .nav-tabs .nav-link.active {
@@ -2260,6 +2419,8 @@ textarea.form-control { min-height: 8rem; }
 /*---------- Small footer -------------------*/
 
 footer {
+    --focus-ring: var(--surface);
+    --text-muted: #a7a7a7;
     z-index: 99;
     position: relative;
     background: #252525;
@@ -2287,14 +2448,12 @@ footer {
 
 footer .footer_widget ul li a,
 footer {
-    color: #a7a7a7;
+    color: var(--text-muted);
     transition: all ease 0.4s;
     font-size: 15px;
 }
 
-a[href^="tel"] {
-    color: #a7a7a7;
-  }
+footer a[href^="tel"] { color: var(--text-muted); }
 
 footer .footer_widget ul li a:hover,
 footer .footer_widget ul li a:focus {
@@ -2334,6 +2493,8 @@ footer h4 {
     background: #424141;
     color: #ffffff;
 }
+
+.foot-news-last .form-control::placeholder { color: #c6c6c6; }
 
 .foot-news-last .input-group-text {
     background: #424141;
@@ -2416,26 +2577,28 @@ input[type="number"] {
 }
 
 .shipping-card-inner {
-    border: 2px solid #e9ecef;
+    border: 2px solid var(--control-border);
     border-radius: 10px;
     padding-right: 16px;
     display: flex;
     align-items: center;
     gap: 12px;
     transition: border-color .2s, box-shadow .2s, background-color .2s;
-    background-color: #fff;
+    background-color: var(--surface);
     height: 56px;
     overflow: hidden;
 }
 
-.shipping-card input[type="radio"]:checked + .shipping-card-inner {
-    border-color: #0d6efd;
-    box-shadow: 0 0 0 3px rgba(13,110,253,.15);
-    background-color: #f8fbff;
+.shipping-card input[type="radio"]:checked + .shipping-card-inner,
+.delivery-mode input:checked + label {
+    border-color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--text);
+    background-color: var(--surface-subtle);
 }
 
-.shipping-card input:focus-visible + .shipping-card-inner {
-    outline: 2px solid #0d6efd;
+.shipping-card input:focus-visible + .shipping-card-inner,
+.delivery-mode input:focus-visible + label {
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }
 
@@ -2510,13 +2673,13 @@ input[type="number"] {
 .delivery-mode label {
     display: block;
     margin: 0;
-    border: 2px solid #e9ecef;
+    border: 2px solid var(--control-border);
     border-radius: 10px;
     padding: 10px 12px;
     text-align: center;
     font-weight: 600;
     cursor: pointer;
-    background: #fff;
+    background: var(--surface);
 }
 
 @media (max-width: 339.98px) {
@@ -2526,10 +2689,13 @@ input[type="number"] {
     }
 }
 
-.delivery-mode input:checked + label {
-    border-color: #0d6efd;
-    background: #f8fbff;
-    box-shadow: 0 0 0 3px rgba(13, 110, 253, .15);
+@media (forced-colors: active) {
+    .form-check-input:checked ~ .form-option-label,
+    .shipping-card input[type="radio"]:checked + .shipping-card-inner,
+    .delivery-mode input:checked + label {
+        border-color: Highlight;
+        border-style: dashed;
+    }
 }
 
 .delivery-suggest {
@@ -2554,8 +2720,8 @@ input[type="number"] {
    Global announcement bar
    ========================== */
 .site-announcement {
-    background: linear-gradient(180deg, #f0fff4 0%, #e9ffeb 100%);
-    border-bottom: 1px solid #d7f7dc;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--divider);
 }
 .ann-wrap {
     display: flex;
@@ -2568,9 +2734,9 @@ input[type="number"] {
     display: inline-flex;
     align-items: center;
     font-weight: 600;
-    color: #0f5132;
+    color: var(--text);
 }
-.ann-item i { color: #198754; }
+.ann-item i { color: var(--brand-mark); }
 
 /* Responsive sizing for announcement bar */
 @media (max-width: 991.98px) {
@@ -2668,7 +2834,7 @@ input[type="number"] {
 .halloween-section .product_grid .price span { color: #fff; }
 .halloween-section .discount-badge {
     background: #ff4d00;
-    color: #fff;
+    color: #1a0f00;
 }
 .halloween-section .btn-primary,
 .halloween-section .btn-dark {
@@ -3028,7 +3194,7 @@ input[type="number"] {
 .bf-section .pagination > li > a:focus,
 .bf-section .pagination > li > a:hover,
 .bf-section .pagination .page-link:hover {
-    color: #dc3545;
+    color: #e64553;
     background-color: transparent;
     border-color: #dc3545;
 }
@@ -3086,19 +3252,19 @@ input[type="number"] {
 .valentine-section .product_grid .price span { color: #fff; }
 .valentine-section .discount-badge {
     background: #e91e63;
-    color: #fff;
+    color: #0a0a0a;
 }
 .valentine-section .btn-primary,
 .valentine-section .btn-dark {
     background: #ff4d88;
     border-color: #ff4d88;
-    color: #fff;
+    color: #0a0a0a;
 }
 .valentine-section .btn-primary:hover,
 .valentine-section .btn-dark:hover {
     background: #e91e63;
     border-color: #e91e63;
-    color: #fff;
+    color: #0a0a0a;
 }
 
 .valentine-section .pagination .page-link {
@@ -3113,7 +3279,7 @@ input[type="number"] {
 .valentine-section .pagination > .active > span:focus,
 .valentine-section .pagination > .active > span:hover,
 .valentine-section .page-item.active .page-link {
-    color: #fff;
+    color: #0a0a0a;
     background-color: #ff4d88;
     border-color: #ff4d88;
 }
@@ -3279,6 +3445,7 @@ input[type="number"] {
     .product-card .product-img-hover-wrapper .main-img,
     .product-card .product-img-hover-wrapper .hover-img,
     .btn,
+    .dn-counter,
     .header,
     .nav-menu > li > a,
     .nav-menu-social > li > a {

@@ -36,8 +36,8 @@ class OrderPageTests(TestCase):
 
     def test_order_detail_displays_the_saved_payment_status(self):
         for method, status, label, badge_style in (
-            ("card", "paid", "Платено", "bg-light-primary text-primary"),
-            ("cash_on_delivery", "cash_on_delivery", "Потвърден наложен платеж", "bg-light-primary text-primary"),
+            ("card", "paid", "Платено", "status-info"),
+            ("cash_on_delivery", "cash_on_delivery", "Потвърден наложен платеж", "status-info"),
             ("card", "failed", "Неуспешно плащане", "alert-danger"),
         ):
             with self.subTest(status=status):

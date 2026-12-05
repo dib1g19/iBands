@@ -32,7 +32,7 @@
                 <div class="col-12 col-md-10 col-lg-12 col-xl-12 text-center">
                     {% if payment_status == 'paid' %}
                         <!-- Icon -->
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-primary text-primary mx-auto mb-4">
+                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle status-info mx-auto mb-4">
                             <i class="fas fa-heart fs-lg"></i>
                         </div>
                         <!-- Heading -->
@@ -79,7 +79,7 @@
                 <div class="col-12 col-md-10 col-lg-8 col-xl-6 text-center">
                     {% if payment_status == 'failed' %}
                         <!-- Icon -->
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-danger text-danger mx-auto mb-4">
+                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-danger payment-error-icon mx-auto mb-4">
                             <i class="fas fa-ban fs-lg"></i>
                         </div>
                         <!-- Heading -->

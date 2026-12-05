@@ -40,7 +40,7 @@
                                 <img class="d-block w-100 hero" src="{% static 'assets/img/cover-3x1.avif' %}" alt="Hero Cover" />
                             </picture>
                             <div class="hero-cta position-absolute text-center w-100">
-                                <a href="{% url 'store:shop' %}" class="btn fs-lg btn-primary btn-pill px-3 py-2 px-sm-5 py-sm-3" data-button-roll>Пазарувай сега</a>
+                                <a href="{% url 'store:shop' %}" class="btn fs-lg btn-promo btn-pill px-3 py-2 px-sm-5 py-sm-3" data-button-roll>Пазарувай сега</a>
                             </div>
                             {% endif %}
                         </div>
@@ -52,7 +52,7 @@
                                 <img class="d-block w-100 hero" src="{% static 'assets/img/mystery-box-3x1.avif' %}" alt="Mystery Box" onerror="this.onerror=null;this.src='{% static 'assets/img/wheel-cover.avif' %}';" />
                             </picture>
                             <div class="hero-cta position-absolute text-center w-100">
-                                <a href="{% url 'store:category' 'mystery-box' %}" class="btn fs-lg btn-primary btn-pill px-3 py-2 px-sm-5 py-sm-3" data-button-roll>Купи Mystery Box</a>
+                                <a href="{% url 'store:category' 'mystery-box' %}" class="btn fs-lg btn-promo btn-pill px-3 py-2 px-sm-5 py-sm-3" data-button-roll>Купи Mystery Box</a>
                             </div>
                         </div>
                     </div>
@@ -175,13 +175,14 @@
                             <div class="mb-3 flex-column align-items-center">
                                 {% if band_price %}
                                     <span class="text-muted text-decoration-line-through me-2">{{ band_of_the_week.price|dual_price }}</span>
-                                    <span class="fw-semibold text-danger fs-4">{{ band_price|dual_price }}</span>
+                                    <span class="fw-semibold promo-price fs-4">{{ band_price|dual_price }}</span>
                                 {% else %}
                                     <span class="fw-semibold fs-4">{{ band_of_the_week.price|dual_price }}</span>
                                 {% endif %}
                             </div>
                             <div class="d-flex flex-wrap gap-2">
-                                <a class="btn btn-primary rounded px-4" href="{{ band_of_the_week_url }}" data-button-roll>Купи сега</a>
+                                <a class="btn btn-pill fw-bold {% if campaign.key == 'default' %}btn-promo{% else %}btn-primary{% endif %}"
+                                   href="{{ band_of_the_week_url }}" data-button-roll>Купи сега</a>
                             </div>
                         </div>
                     </div>

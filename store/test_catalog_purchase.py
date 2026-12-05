@@ -94,9 +94,11 @@ class CatalogPurchaseTests(TestCase):
                 "cart_id": "client-supplied"}
         self.assertEqual(shopper.get(add_url, data).status_code, 405)
         self.assertEqual(shopper.post(add_url, data).status_code, 403)
-        shopper.get(self.product.get_absolute_url())
+        product_url = self.product.get_absolute_url()
+        self.assertContains(shopper.get(product_url), 'class="dn-counter total_cart_items">0</span>')
         csrf = {"X-CSRFToken": shopper.cookies["csrftoken"].value}
         self.assertEqual(shopper.post(add_url, data, headers=csrf).status_code, 200)
+        self.assertContains(shopper.get(product_url), 'class="dn-counter total_cart_items is-filled">1</span>')
         line = Cart.objects.get()
         self.assertNotEqual(line.cart_id, "client-supplied")
         other = Client()
@@ -107,6 +109,7 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(shopper.get(delete_url, payload).status_code, 405)
         self.assertEqual(shopper.post(delete_url, payload, headers=csrf).status_code, 200)
         self.assertFalse(Cart.objects.exists())
+        self.assertContains(shopper.get(product_url), 'class="dn-counter total_cart_items">0</span>')
 
     def test_weekly_deal_and_product_page_show_the_same_purchase_price(self):
         from django.utils import timezone

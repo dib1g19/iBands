@@ -70,7 +70,6 @@ MENU_SECTIONS = [
         "items": [
             "store.staffupdate",
             "store.storethemesettings",
-            "stats",
             "store.servererrorlog",
         ],
     },

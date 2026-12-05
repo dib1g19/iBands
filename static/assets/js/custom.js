@@ -1,109 +1,160 @@
 $(function () {
     "use strict";
 
-    // Recursive hover for all levels of nav-dropdown (desktop only)
-    if ($(window).width() > 992) {
-        var closeTimeout;
-        var $navMenu = $("#main-nav .nav-menu");
-        var $mainItems = $navMenu.children("li");
+    $(".sp-wrap").smoothproducts();
 
-        // First level hover
-        $mainItems.on("mouseenter", function () {
-            clearTimeout(closeTimeout);
-            $mainItems.removeClass("submenu-open").children(".nav-dropdown").hide();
-            $(this).children(".nav-dropdown").show().parent().addClass("submenu-open");
-        });
+    const drawer = document.querySelector("#main-nav .nav-menu-wrapper");
+    const toggle = document.querySelector(".nav-toggle");
+    const $menu = $(drawer).children(".nav-menu");
+    const $categoryToggles = $menu.find("a.header-chevron-toggle");
+    const desktop = window.matchMedia("(min-width: 992px)");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let closeTimeout;
 
-        // Second level hover
-        $navMenu.find(".nav-dropdown > li").on("mouseenter", function () {
-            $(this).siblings("li").children(".nav-dropdown").hide();
-            $(this).children(".nav-dropdown").show();
-        });
+    $categoryToggles.each(function (index) {
+        const submenu = this.nextElementSibling;
+        submenu.id = `main-nav-category-${index + 1}`;
+        this.setAttribute("aria-controls", submenu.id);
+    });
 
-        // Third level hover (if you have sub-subcategories)
-        $navMenu.find(".nav-dropdown .nav-dropdown > li").on("mouseenter", function () {
-            $(this).siblings("li").children(".nav-dropdown").hide();
-            $(this).children(".nav-dropdown").show();
-        });
+    function setSubmenu($item, open, animate) {
+        const $trigger = $item.children(".header-chevron-toggle");
+        const $submenu = $trigger.next(".nav-dropdown");
+        if (!$submenu.length || $item.hasClass("submenu-open") === open) return;
 
-        // Hide all submenus when leaving the nav menu
-        $navMenu.on("mouseleave", function () {
-            closeTimeout = setTimeout(function () {
-                $navMenu.find(".nav-dropdown").hide();
-                $mainItems.removeClass("submenu-open");
-            }, 400);
-        });
+        $item.toggleClass("submenu-open", open);
+        $trigger.attr("aria-expanded", String(open)).toggleClass("submenu-indicator-up", open && !desktop.matches);
+        if (!open && $submenu[0].contains(document.activeElement)) $trigger[0].focus();
+        $submenu[0].inert = !open;
 
-        $navMenu.on("mouseenter", function () {
-            if (closeTimeout) {
-                clearTimeout(closeTimeout);
-                closeTimeout = null;
-            }
+        $submenu.stop(true, true);
+        if (animate && !reducedMotion.matches) {
+            if (open) $submenu.slideDown(300);
+            else $submenu.slideUp(300);
+        } else {
+            $submenu.toggle(open);
+        }
+    }
+
+    function closeBranches($items, animate = false) {
+        $items.find(".submenu-open").addBack(".submenu-open").each(function () {
+            setSubmenu($(this), false, animate);
         });
     }
 
-    // Product Preview
-    $(".sp-wrap").smoothproducts();
+    function openBranch($item, animate = false) {
+        closeBranches($item.siblings(), animate);
+        setSubmenu($item, true, animate);
+    }
 
-    // Hamburger menu toggle logic (open/close mobile nav)
-    $(document).on("click", ".nav-toggle", function (e) {
-        var $wrapper = $(".nav-menu-wrapper");
-        var $toggle = $(this);
-        var isOpen = $wrapper.hasClass("nav-menu-wrapper-open");
+    function menuControls($container) {
+        return $container.find("a:visible, button:visible").filter(function () {
+            return !this.closest("[inert]");
+        });
+    }
 
-        if (!isOpen) {
-            // Opening: animate both at the same time
-            $wrapper.addClass("nav-menu-wrapper-open");
-            $("body").addClass("no-scroll");
-            $toggle.attr("aria-expanded", "true").addClass("active");
+    function setDrawer(open) {
+        if (!open && !desktop.matches && drawer.contains(document.activeElement)) toggle.focus();
+        drawer.classList.toggle("nav-menu-wrapper-open", open);
+        drawer.inert = !desktop.matches && !open;
+        toggle.classList.toggle("active", open);
+        toggle.setAttribute("aria-expanded", String(open));
+        document.body.classList.toggle("no-scroll", open);
+        if (open) menuControls($menu)[0]?.focus();
+    }
+
+    function updateNavigationLayout() {
+        clearTimeout(closeTimeout);
+        const focused = document.activeElement;
+        if (desktop.matches && (focused === toggle || focused.closest(".nav-dropdown"))) {
+            const topItem = focused.closest(".nav-menu > li");
+            (topItem?.firstElementChild || $menu.find("button.header-chevron-toggle")[0])?.focus();
+        }
+        setDrawer(false);
+        closeBranches($menu.children());
+        $menu.find(".nav-dropdown").stop(true, true).hide();
+        $categoryToggles.attr("role", desktop.matches ? null : "button");
+    }
+
+    desktop.addEventListener("change", updateNavigationLayout);
+    updateNavigationLayout();
+
+    $menu.on("mouseenter", "li", function () {
+        if (!desktop.matches) return;
+        clearTimeout(closeTimeout);
+        openBranch($(this));
+    });
+    $menu.on("mouseenter", () => clearTimeout(closeTimeout));
+    $menu.on("mouseleave", function () {
+        if (!desktop.matches) return;
+        closeTimeout = setTimeout(() => {
+            const focused = document.activeElement;
+            if (!this.contains(focused) || !focused.matches(":focus-visible")) closeBranches($menu.children());
+        }, 400);
+    });
+    $menu.on("focusout", function (event) {
+        if (!desktop.matches) return;
+        $(event.target).parentsUntil(this, ".submenu-open").each(function () {
+            if (!this.contains(event.relatedTarget) && !this.matches(":hover")) closeBranches($(this));
+        });
+    });
+
+    $(toggle).on("click", function () {
+        if (!desktop.matches) setDrawer(drawer.inert);
+    });
+    $(document).on("mousedown touchstart", function (event) {
+        if (toggle.getAttribute("aria-expanded") === "true" && !$(event.target).closest(".nav-menu-wrapper, .nav-toggle").length) {
+            setDrawer(false);
+        }
+    });
+
+    $menu.on("click", ".header-chevron-toggle", function (event) {
+        if (desktop.matches && this.matches("a")) return;
+        event.preventDefault();
+        const $item = $(this).parent();
+        if ($item.hasClass("submenu-open") && !(desktop.matches && event.originalEvent?.detail > 0)) {
+            closeBranches($item, !desktop.matches);
         } else {
-            // Closing: remove .active immediately so X animates back *with* menu
-            $wrapper.removeClass("nav-menu-wrapper-open");
-            $("body").removeClass("no-scroll");
-            $toggle.attr("aria-expanded", "false").removeClass("active");
+            openBranch($item, !desktop.matches);
+        }
+    });
+    $menu.on("keydown", ".header-chevron-toggle", function (event) {
+        const $item = $(this).parent();
+        if (event.key === "ArrowDown" || (desktop.matches && event.key === "ArrowRight")) {
+            event.preventDefault();
+            openBranch($item, !desktop.matches);
+            menuControls($item.children(".nav-dropdown"))[0]?.focus();
+        } else if (event.key === " " && this.matches("a")) {
+            event.preventDefault();
+            if (event.originalEvent?.repeat) return;
+            if (!desktop.matches) this.click();
+            else if ($item.hasClass("submenu-open")) closeBranches($item);
+            else openBranch($item);
         }
     });
 
-    // Click outside nav-menu-wrapper closes the menu (mobile/off-canvas only)
-    $(document).on("mousedown touchstart", function (e) {
-        var $wrapper = $(".nav-menu-wrapper");
-        var $toggle = $(".nav-toggle");
-        if (
-            $wrapper.hasClass("nav-menu-wrapper-open") &&
-            !$(e.target).closest(".nav-menu-wrapper, .nav-toggle").length
-        ) {
-            $wrapper.removeClass("nav-menu-wrapper-open");
-            $("body").removeClass("no-scroll");
-            $toggle.attr("aria-expanded", "false").removeClass("active");
-        }
-    });
-
-    $(document).on('click', '.header-chevron-toggle', function (e) {
-        if (window.innerWidth > 992) {
-            return; // desktop: use hover and native links
-        }
-        e.preventDefault();
-        var $button = $(this);
-        var $chevron = $button.find('.submenu-indicator');
-        var $submenu = $button.parent().children('.nav-dropdown');
-
-        if ($submenu && $submenu.length) {
-            var isOpen = $submenu.is(':visible');
-
-            if (isOpen) {
-                // Closing: also collapse descendants and clear indicators
-                $submenu.find('.nav-dropdown').slideUp(300);
-                $submenu.find('.submenu-indicator-chevron, .submenu-indicator').closest('button, a').removeClass('submenu-indicator-up');
+    $(document).on("keydown", function (event) {
+        if (event.isDefaultPrevented()) return;
+        const drawerOpen = toggle.getAttribute("aria-expanded") === "true";
+        if (event.key === "Escape") {
+            const $branch = $(event.target).closest(".nav-menu li.submenu-open");
+            if ($branch.length) closeBranches($branch, !desktop.matches);
+            else if (drawerOpen) setDrawer(false);
+            else if ($menu.find(".submenu-open").length) closeBranches($menu.children());
+            else return;
+            clearTimeout(closeTimeout);
+            event.preventDefault();
+        } else if (event.key === "Tab" && drawerOpen) {
+            const controls = menuControls($menu);
+            const first = controls[0] || toggle;
+            const last = controls[controls.length - 1] || toggle;
+            if (event.target === toggle) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            } else if (event.target === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                toggle.focus();
             }
-
-            // Toggle current submenu and rotate indicator
-            $submenu.slideToggle(300);
-            $chevron.closest('button, a').toggleClass('submenu-indicator-up');
-
-            // Close visible siblings at this level and reset their indicators
-            var $parentLi = $button.closest('li');
-            $parentLi.siblings().children('.nav-dropdown:visible').slideUp(300);
-            $parentLi.siblings().find('.submenu-indicator-chevron, .submenu-indicator').closest('button, a').removeClass('submenu-indicator-up');
         }
     });
 

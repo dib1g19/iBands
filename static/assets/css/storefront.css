@@ -30,6 +30,8 @@
     --error-icon: #f63c32;
     --success-fill: #2ecc40;
     --success-contrast: #176b3a;
+    --info-fill: #e6f0fe;
+    --info-text: #164568;
     --motion-ease: cubic-bezier(.22, 1, .36, 1);
     --motion-fast: 180ms;
     --motion-slow: 420ms;
@@ -185,10 +187,14 @@ h6 {
     background-color: #f4f8fa !important;
 }
 
-.status-info {
-    background-color: #e6f0fe;
-    color: #164568;
+.status-info,
+.alert-info {
+    background-color: var(--info-fill);
+    color: var(--info-text);
 }
+
+.alert-info { border-color: var(--info-fill); }
+.alert-info .alert-link { color: inherit; }
 
 .bg-light-warning {
     background-color: #fff8ec;
@@ -1170,12 +1176,15 @@ h6 {
     background: #fff;
     z-index: 1000;
     overflow-y: auto;
-    transition: left 0.8s cubic-bezier(.76,0,.24,1);
+    visibility: hidden;
+    transition: left 0.8s cubic-bezier(.76,0,.24,1), visibility 0s linear 0.8s;
 }
 
 /* When the off-canvas nav is open (slide in from left) */
 .nav-menu-wrapper.nav-menu-wrapper-open {
     left: 0;
+    visibility: visible;
+    transition-delay: 0s;
 }
 
 /* Mobile nav menu items: stack vertically, full width, border between items */
@@ -1185,7 +1194,7 @@ h6 {
 }
 
 /* Inner padding for the sidebar nav */
-.nav-menu-wrapper .nav-menu > li > a {
+.nav-menu-wrapper .nav-menu > li > :is(a, button) {
     padding: 15px 18px !important;
 }
 
@@ -1211,7 +1220,7 @@ h6 {
 }
 
 /* Main navigation links styling */
-.nav-menu > li > a {
+.nav-menu > li > :is(a, button) {
     position: relative;
     width: 100%;
     padding: 22px 12px;
@@ -1220,7 +1229,14 @@ h6 {
     transition: color var(--motion-fast) var(--motion-ease);
 }
 
-.nav-menu > li > a:active,
+.nav-menu > li > button {
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: start;
+}
+
+.nav-menu > li > :is(a, button):active,
 .nav-menu-social > li > a:active {
     transform: translateY(1px);
 }
@@ -1236,13 +1252,10 @@ h6 {
 }
 
 /* Change chevron color for active, focus, or hovered menu items */
-.nav-menu > .active > a .submenu-indicator-chevron,
-.nav-menu > .focus > a .submenu-indicator-chevron,
-.nav-menu > .submenu-open > a .submenu-indicator-chevron,
-.nav-menu > li:hover > a .submenu-indicator-chevron,
+.nav-menu > :is(.active, .focus, .submenu-open, li:hover) > :is(a, button) .submenu-indicator-chevron,
 .nav-dropdown > .focus > a .submenu-indicator-chevron,
 .nav-dropdown > li:hover > a .submenu-indicator-chevron,
-.nav-menu a:is(.submenu-indicator-up, :active) .submenu-indicator-chevron {
+.nav-menu :is(a, button):is(.submenu-indicator-up, :active) .submenu-indicator-chevron {
     border-color: transparent currentColor currentColor transparent;
 }
 
@@ -1293,7 +1306,7 @@ h6 {
     transition: color 0.2s ease;
 }
 
-.nav-menu a:not(.nav-seasonal)::before {
+.nav-menu :is(a, button):not(.nav-seasonal)::before {
     content: var(--nav-marker-content, none);
     position: absolute;
     inset-block: 4px;
@@ -1474,8 +1487,12 @@ h6 {
     }
 }
 
-@media (max-width: 991.98px) {
-    .nav-menu a:not(.nav-seasonal):is(:active, .submenu-indicator-up) {
+@media (max-width: 339.98px) {
+    .nav-logo .storefront-logo-art { width: 96px; }
+}
+
+@media (width < 992px) {
+    .nav-menu :is(a, button):not(.nav-seasonal):is(:active, .submenu-indicator-up) {
         --nav-marker-content: "";
         background-color: var(--surface-subtle);
         color: var(--text);
@@ -1507,7 +1524,7 @@ h6 {
         display: none;
     }
     .nav-menu-social > li > a,
-    .nav-menu > li > a {
+    .nav-menu > li > :is(a, button) {
         color: #fff;
         width: auto;
     }
@@ -1532,11 +1549,13 @@ h6 {
         padding-top: 0;
         background: transparent;
         overflow: visible;
+        visibility: visible;
+        transition: none;
     }
     .nav-menu-wrapper .nav-menu > li {
         width: auto;
     }
-    .nav-menu-wrapper .nav-menu > li > a {
+    .nav-menu-wrapper .nav-menu > li > :is(a, button) {
         padding: 10px !important;
     }
 
@@ -1556,14 +1575,13 @@ h6 {
         padding: 7px 20px 7px 10px;
     }
 
-    .nav-menu > li:is(.active, .focus) > a:not(.nav-seasonal) { color: #ccc; }
-    .nav-menu > li:is(:hover, .submenu-open) > a:not(.nav-seasonal),
-    .nav-menu > li > a.submenu-indicator-up:not(.nav-seasonal) {
+    .nav-menu > li:is(.active, .focus) > :is(a, button):not(.nav-seasonal) { color: #ccc; }
+    .nav-menu > li:is(:hover, .submenu-open) > :is(a, button):not(.nav-seasonal) {
         color: var(--brand-lime);
     }
 
     @media (prefers-reduced-motion: no-preference) {
-        .nav-menu > li:is(.active, .focus, :hover, .submenu-open) > a { transition: color 0.2s ease; }
+        .nav-menu > li:is(.active, .focus, :hover, .submenu-open) > :is(a, button) { transition: color 0.2s ease; }
     }
 
     .nav-menu > li > a.nav-seasonal {
@@ -1586,8 +1604,8 @@ h6 {
         pointer-events: none;
     }
 
-    .nav-menu li:is(:hover, .submenu-open) > a > .submenu-indicator,
-    .nav-menu a.submenu-indicator-up > .submenu-indicator {
+    .nav-menu li:is(:hover, .submenu-open) > :is(a, button) > .submenu-indicator,
+    .nav-dropdown a.header-chevron-toggle:focus-visible > .submenu-indicator {
         display: flex;
     }
 
@@ -1601,7 +1619,7 @@ h6 {
     .nav-dropdown .submenu-indicator-chevron { transform: rotate(-45deg); }
 }
 @media (min-width: 1200px) {
-    .nav-menu-wrapper .nav-menu > li > a {
+    .nav-menu-wrapper .nav-menu > li > :is(a, button) {
         padding: 12px !important;
     }
 }
@@ -3424,6 +3442,10 @@ input[type="number"] {
     transition: transform var(--motion-fast) var(--motion-ease), box-shadow var(--motion-slow) var(--motion-ease);
 }
 
+:where(.halloween-section, .bf-section, .valentine-section) .product-card h5 a {
+    color: var(--text);
+}
+
 .product-card .product-img-hover-wrapper .main-img,
 .product-card .product-img-hover-wrapper .hover-img {
     transition: transform var(--motion-slow) var(--motion-ease), opacity 0.25s ease;
@@ -3447,7 +3469,11 @@ input[type="number"] {
     .btn,
     .dn-counter,
     .header,
-    .nav-menu > li > a,
+    .nav-menu-wrapper,
+    .nav-toggle,
+    .nav-toggle > span,
+    .submenu-indicator-chevron,
+    .nav-menu > li > :is(a, button),
     .nav-menu-social > li > a {
         transition: none;
     }
@@ -3455,7 +3481,7 @@ input[type="number"] {
     .product-card:hover .product-img-hover-wrapper .main-img,
     .product-card:hover .product-img-hover-wrapper .hover-img,
     .btn:active,
-    .nav-menu > li > a:active,
+    .nav-menu > li > :is(a, button):active,
     .nav-menu-social > li > a:active {
         transform: none;
     }

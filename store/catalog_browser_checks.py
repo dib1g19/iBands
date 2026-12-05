@@ -195,6 +195,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     row.focus()
                     expect(row).to_have_css("outline-color", "rgb(17, 17, 17)")
                     expect(row).to_have_css("outline-style", "solid")
+                    page.locator(".nav-logo").focus()
                     page.mouse.move(0, 100)
                     expect(row).to_be_hidden()
                     expect(trigger).to_have_css("color", "rgb(255, 255, 255)")
@@ -242,6 +243,99 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     touch.close()
                     browser.close()
 
+    def test_navigation_keyboard_drawer_and_breakpoint(self):
+        bands = Category.objects.get(slug="bands")
+        Category.objects.create(title="Текстилни", slug="woven", sku="WOVEN", parent=bands)
+
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, viewport={"width": 992, "height": 844}, reduced_motion="reduce")
+                    page = context.new_page()
+                    page.goto(self.live_server_url)
+                    drawer = page.locator("#main-nav-menu")
+                    toggle = page.get_by_role("button", name="Toggle navigation", include_hidden=True)
+                    categories = drawer.locator('button[aria-controls="main-nav-categories"]')
+                    help_menu = drawer.get_by_role("button", name="Помощ")
+                    bands_link = drawer.locator("a.header-chevron-toggle").filter(has_text="Каишки").first
+                    expect(toggle).to_be_hidden()
+                    expect(drawer).to_have_js_property("inert", False)
+
+                    categories.hover()
+                    expect(categories).to_have_attribute("aria-expanded", "true")
+                    page.mouse.move(0, 140)
+                    expect(categories).to_have_attribute("aria-expanded", "false")
+
+                    help_menu.press("Space")
+                    expect(help_menu).to_have_attribute("aria-expanded", "true")
+                    help_menu.press("Escape")
+                    expect(help_menu).to_have_attribute("aria-expanded", "false")
+                    categories.press("Enter")
+                    expect(categories).to_have_attribute("aria-expanded", "true")
+                    bands_link.press("ArrowRight")
+                    expect(bands_link).to_have_attribute("aria-expanded", "true")
+                    expect(drawer.get_by_role("link", name="Всички Каишки", exact=True)).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(bands_link).to_be_focused()
+                    expect(bands_link).to_have_attribute("aria-expanded", "false")
+                    page.keyboard.press("Escape")
+                    expect(categories).to_be_focused()
+                    expect(categories).to_have_attribute("aria-expanded", "false")
+
+                    categories.press("Enter")
+                    page.set_viewport_size({"width": 991, "height": 844})
+                    expect(toggle).to_be_focused()
+                    expect(toggle).to_have_attribute("aria-controls", "main-nav-menu")
+                    expect(drawer).to_have_js_property("inert", True)
+                    expect(categories).to_have_attribute("aria-expanded", "false")
+                    toggle.press("Tab")
+                    expect(page.locator(".nav-logo")).to_be_focused()
+                    page.keyboard.press("Tab")
+                    self.assertFalse(drawer.evaluate("nav => nav.contains(document.activeElement)"))
+
+                    toggle.press("Enter")
+                    expect(drawer).to_have_js_property("inert", False)
+                    expect(toggle).to_have_attribute("aria-expanded", "true")
+                    self.assertTrue(drawer.evaluate("nav => nav.contains(document.activeElement)"))
+                    page.keyboard.press("Shift+Tab")
+                    expect(toggle).to_be_focused()
+                    page.keyboard.press("Tab")
+                    self.assertTrue(drawer.evaluate("nav => nav.contains(document.activeElement)"))
+                    categories.press("Space")
+                    expect(bands_link).to_have_attribute("role", "button")
+                    submenu_id = bands_link.get_attribute("aria-controls")
+                    expect(page.locator(f"#{submenu_id}")).to_have_count(1)
+                    bands_link.press("Enter")
+                    expect(bands_link).to_have_attribute("aria-expanded", "true")
+                    bands_link.press("Escape")
+                    expect(bands_link).to_have_attribute("aria-expanded", "false")
+                    page.keyboard.press("Escape")
+                    expect(categories).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(toggle).to_be_focused()
+                    expect(drawer).to_have_js_property("inert", True)
+
+                    toggle.press("Space")
+                    categories.press("Enter")
+                    bands_link.focus()
+                    page.set_viewport_size({"width": 992, "height": 844})
+                    expect(categories).to_be_focused()
+                    expect(categories).to_have_attribute("aria-expanded", "false")
+                    expect(drawer).to_have_js_property("inert", False)
+                    expect(page.locator("body")).not_to_have_class(re.compile(r"\bno-scroll\b"))
+                    page.mouse.move(0, 140)
+                    categories.hover()
+                    expect(categories).to_have_attribute("aria-expanded", "true")
+
+                    page.set_viewport_size({"width": 320, "height": 700})
+                    # The Bootstrap CDN is blocked in browser tests. Retain the header gutter and hidden sign-up action.
+                    page.add_style_tag(content=".header .container-fluid { padding-inline: .75rem; } .nav-menu-social .d-none { display: none; }")
+                    sign_in = page.get_by_role("link", name="Влез", exact=True)
+                    expect(sign_in).to_be_in_viewport(ratio=1)
+                    context.close()
+                    browser.close()
+
     def test_sale_filters_have_readable_contrast_in_every_campaign(self):
         product = Product.objects.get(sku="MID-00")
         product.on_sale = True
@@ -277,40 +371,72 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     (max(levels) + 0.05) / (min(levels) + 0.05), 4.5, (label, foreground, background),
                 )
 
-        for campaign, _ in StoreThemeSettings.CAMPAIGN_CHOICES:
-            theme.active_campaign = campaign
-            theme.save(update_fields=["active_campaign"])
-            with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
-                for width in (390, 1280):
-                    with self.subTest(campaign=campaign, width=width):
-                        context = self.open_context(browser, viewport={"width": width, "height": 844})
-                        try:
-                            page = context.new_page()
-                            page.goto(f"{self.live_server_url}/sale/?color={group.pk}")
-                            price = page.locator(".catalog-grid .promo-price")
-                            expect(price).to_have_css("color", "rgb(218, 52, 43)")
-                            check_contrast(price)
-                            page.add_style_tag(content=".header { position: static } #main-wrapper { padding-top: 0 }")
-                            panel = page.locator("#catalog-filters")
-                            sort = page.locator(".catalog-sort")
-                            if width < 992:
-                                panel.locator(":scope > summary").click()
-                            panel.locator(".catalog-color > summary").click()
-                            if campaign != StoreThemeSettings.CAMPAIGN_DEFAULT:
-                                expect(panel).to_have_css("background-color", "rgb(255, 255, 255)")
-                                expect(sort.locator("summary")).to_have_css("background-color", "rgb(255, 255, 255)")
-                            expect(panel.locator(".catalog-color label")).to_be_visible()
-                            check_contrast(panel.locator("summary, legend, label, small, .catalog-apply button, .catalog-apply a"))
-                            sort.locator("summary").click()
-                            check_contrast(sort.locator("summary, a"))
-                            check_contrast(page.locator(".catalog-chips a"))
-                            expect(page.locator(".catalog-chips a")).to_have_css(
-                                "box-shadow", re.compile(r"(?=.*rgb\(82, 100, 0\))(?=.*\binset\b)"),
-                            )
-                        finally:
-                            context.close()
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                browser = getattr(playwright, name).launch()
+                for campaign, _ in StoreThemeSettings.CAMPAIGN_CHOICES:
+                    theme.active_campaign = campaign
+                    theme.save(update_fields=["active_campaign"])
+                    for width in (390, 1280):
+                        with self.subTest(browser=name, campaign=campaign, width=width):
+                            context = self.open_context(browser, viewport={"width": width, "height": 844})
+                            try:
+                                page = context.new_page()
+                                page.goto(f"{self.live_server_url}/sale/?color={group.pk}")
+                                price = page.locator(".catalog-grid .promo-price")
+                                title = page.locator(".catalog-grid .product-card h5 a")
+                                expect(title).to_have_css("color", "rgb(17, 17, 17)")
+                                expect(price).to_have_css("color", "rgb(218, 52, 43)")
+                                check_contrast(price)
+                                page.add_style_tag(content=".header { position: static } #main-wrapper { padding-top: 0 }")
+                                panel = page.locator("#catalog-filters")
+                                sort = page.locator(".catalog-sort")
+                                if width < 992:
+                                    panel.locator(":scope > summary").click()
+                                panel.locator(".catalog-color > summary").click()
+                                if campaign != StoreThemeSettings.CAMPAIGN_DEFAULT:
+                                    expect(panel).to_have_css("background-color", "rgb(255, 255, 255)")
+                                    expect(sort.locator("summary")).to_have_css("background-color", "rgb(255, 255, 255)")
+                                expect(panel.locator(".catalog-color label")).to_be_visible()
+                                check_contrast(panel.locator("summary, legend, label, small, .catalog-apply button, .catalog-apply a"))
+                                sort.locator("summary").click()
+                                check_contrast(sort.locator("summary, a"))
+                                check_contrast(page.locator(".catalog-chips a"))
+                                expect(page.locator(".catalog-chips a")).to_have_css(
+                                    "box-shadow", re.compile(r"(?=.*rgb\(82, 100, 0\))(?=.*\binset\b)"),
+                                )
+                            finally:
+                                context.close()
                 browser.close()
+
+    def test_information_alerts_use_storefront_colours(self):
+        buyer = get_user_model().objects.create_user(email="alerts@example.test", username="alerts")
+        self.client.force_login(buyer)
+        order = Order.objects.create(customer=buyer, sub_total=Decimal("20.00"), total=Decimal("20.00"))
+        session_cookie = settings.SESSION_COOKIE_NAME
+
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, viewport={"width": 1440, "height": 900})
+                    context.add_cookies([{
+                        "name": session_cookie,
+                        "value": self.client.cookies[session_cookie].value,
+                        "url": self.live_server_url,
+                    }])
+                    page = context.new_page()
+                    for path, selector in (
+                        (reverse("store:checkout", args=[order.order_id]), "#payment-card-alert"),
+                        (reverse("store:band_of_the_week"), ".alert-info"),
+                    ):
+                        page.goto(self.live_server_url + path)
+                        alert = page.locator(selector)
+                        expect(alert).to_have_attribute("role", "alert")
+                        expect(alert).to_have_css("background-color", "rgb(230, 240, 254)")
+                        expect(alert).to_have_css("color", "rgb(22, 69, 104)")
+                    context.close()
+                    browser.close()
 
     def test_search_and_paging_restore_the_url_and_controls(self):
         with sync_playwright() as playwright:

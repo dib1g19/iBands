@@ -1,9 +1,9 @@
 {% for category in categories %}
     <li>
-        <a href="{{ category.url }}"{% if category.children %} class="header-chevron-toggle"{% endif %}>
+        <a href="{{ category.url }}"{% if category.children %} class="header-chevron-toggle" aria-expanded="false"{% endif %}>
             {{ category.title }}
             {% if category.children %}
-                <span class="submenu-indicator"><span class="submenu-indicator-chevron"></span></span>
+                <span class="submenu-indicator" aria-hidden="true"><span class="submenu-indicator-chevron"></span></span>
             {% endif %}
         </a>
         {% if category.children %}

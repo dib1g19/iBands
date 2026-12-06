@@ -97,6 +97,14 @@ class Category(models.Model):
     meta_title = models.CharField(max_length=150, blank=True, null=True)
     meta_description = models.CharField(max_length=300, blank=True, null=True)
     is_color_family = models.BooleanField(default=False, help_text="Products in this category are named colourways of one design.")
+    product_heading = models.CharField(
+        "Product page heading", max_length=255, blank=True,
+        help_text="Shared H1 for all colours in this family. Defaults to the category title.",
+    )
+    product_subtitle = models.CharField(
+        "Product page subtitle", max_length=255, blank=True,
+        help_text="Optional sentence below the heading on all product pages in this colour family.",
+    )
     is_popular = models.BooleanField(default=False, verbose_name="Популярна категория")
     status = models.CharField(choices=STATUS, max_length=50, default="published")
 

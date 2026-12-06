@@ -55,7 +55,7 @@ class ProductAdminForm(forms.ModelForm):
     class Meta:
         model = store_models.Product
         fields = "__all__"
-        help_texts = {"h1_override": "Colour families use the category title. For other products, this replaces the product heading."}
+        help_texts = {"h1_override": "Colour families use the heading set on their category. For other products, this replaces the product heading."}
 
 
 def add_gallery_uploads(product, files):
@@ -319,6 +319,8 @@ class CategoryAdmin(iBandsModelAdmin):
         "hover_image",
         "show_banner",
         "is_color_family",
+        "product_heading",
+        "product_subtitle",
         "slug",
         "meta_title",
         "meta_description",

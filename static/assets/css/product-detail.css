@@ -33,6 +33,7 @@
 }
 .pdp-heading { grid-area: heading; min-width: 0; }
 .pdp-heading p { color: var(--muted); font-weight: 500; margin: 0 0 6px; }
+.pdp-heading .pdp-subtitle { margin: 10px 0 0; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 .pdp-heading h1 { font-size: clamp(32px, 3.4vw, 54px); line-height: 1.08; letter-spacing: -.035em; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .pdp-gallery { grid-area: gallery; position: sticky; top: 78px; }
 .pdp-stage {

@@ -98,6 +98,27 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(result["current_qty"], 2)
         self.assertEqual(result["cart_sub_total"], "20.00")
 
+    def test_family_heading_and_subtitle_are_shared_only_within_colour_families(self):
+        family = Category.objects.filter(pk=self.category.pk)
+        family.update(is_color_family=True)
+        url = self.product.get_absolute_url()
+        fallback = self.client.get(url)
+        self.assertContains(fallback, "<h1>Bands</h1>", html=True)
+        self.assertNotContains(fallback, 'class="pdp-subtitle"')
+
+        sibling = Product.objects.create(name="Silver", sku="SILVER", category=self.category)
+        family.update(product_heading="Метална каишка за Apple Watch", product_subtitle="С магнитно закопчаване.")
+        for product in (self.product, sibling):
+            page = self.client.get(product.get_absolute_url())
+            self.assertContains(page, "<h1>Метална каишка за Apple Watch</h1>", html=True)
+            self.assertContains(page, '<p class="pdp-subtitle">С магнитно закопчаване.</p>', html=True)
+
+        family.update(is_color_family=False)
+        Product.objects.filter(pk=self.product.pk).update(h1_override="Individual heading")
+        individual = self.client.get(url)
+        self.assertContains(individual, "<h1>Individual heading</h1>", html=True)
+        self.assertNotContains(individual, 'class="pdp-subtitle"')
+
     def test_colour_links_require_curated_family_and_public_product(self):
         sibling = Product.objects.create(name="Orange", sku="ORANGE", category=self.category)
         hidden = Product.objects.create(name="Hidden", sku="HIDDEN", category=self.category, status="disabled")

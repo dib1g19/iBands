@@ -1,11 +1,12 @@
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
 from customer.models import Address
-from store.models import Cart, Category, DeviceModel, Order, Product, ProductItem, Size
+from store.models import Cart, Category, DeviceModel, Order, Product, ProductItem, ProductURLAlias, Size
 
 
 class CatalogPurchaseTests(TestCase):
@@ -97,6 +98,23 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(result["lines"][str(line.pk)]["max_qty"], 1)
         self.assertEqual(result["current_qty"], 2)
         self.assertEqual(result["cart_sub_total"], "20.00")
+
+    def test_old_product_links_resolve_directly_to_current_public_colour_and_keep_selection(self):
+        ProductURLAlias.objects.create(path="bands/old-name", product=self.product)
+        ProductURLAlias.objects.create(path="old-category/old-name", product=self.product)
+        Product.objects.filter(pk=self.product.pk).update(slug="new-colour")
+        query = "?model=Watch+6&size=Small"
+        target = "/products/bands/new-colour/" + query
+        for path in ("bands/old-name", "old-category/old-name"):
+            old = f"/products/{path}/" + query
+            self.assertRedirects(self.client.get(old), target, status_code=301)
+            self.assertRedirects(self.client.head(old), target, status_code=301, fetch_redirect_response=False)
+            self.assertRedirects(self.client.post(old), target, status_code=308, fetch_redirect_response=False)
+        other = Product(name="Other", category=self.category, slug="old-name")
+        with self.assertRaisesMessage(ValidationError, "reserved"):
+            other.clean()
+        Product.objects.filter(pk=self.product.pk).update(status="disabled")
+        self.assertEqual(self.client.get(old).status_code, 404)
 
     def test_family_heading_and_subtitle_are_shared_only_within_colour_families(self):
         family = Category.objects.filter(pk=self.category.pk)

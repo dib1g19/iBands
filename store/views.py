@@ -1677,10 +1677,22 @@ def listing_taxonomy(request, category):
     return taxonomy
 
 
+def redirect_old_product(request, category_path, product_slug):
+    alias = get_object_or_404(store_models.ProductURLAlias, path=f"{category_path}/{product_slug}")
+    product = get_object_or_404(public_products(Taxonomy()), pk=alias.product_id)
+    destination = product.get_absolute_url()
+    query = request.META.get("QUERY_STRING")
+    if query:
+        destination += "?" + query
+    return redirect(destination, permanent=True, preserve_request=request.method == "POST")
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def product_detail(request, category_path, product_slug):
-    # Traverse the category path to resolve the correct category
-    category = category_from_path(request, category_path)
+    try:
+        category = category_from_path(request, category_path)
+    except Http404:
+        return redirect_old_product(request, category_path, product_slug)
     candidates = (
         Product.objects.filter(slug=product_slug, category=category).with_catalog_price()
         .select_related("category", "category__parent", "category__parent__parent")
@@ -1691,7 +1703,7 @@ def product_detail(request, category_path, product_slug):
     if product is None and request.user.is_staff:
         product = candidates.first()
     if product is None:
-        raise Http404
+        return redirect_old_product(request, category_path, product_slug)
 
     inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
     cart_lines = session_cart(request).filter(product=product).values_list("size", "model", "qty")

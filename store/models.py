@@ -427,6 +427,10 @@ class Product(models.Model):
             category_id=self.category_id, slug=slug,
         ).exclude(pk=self.pk).exists():
             errors["slug"] = "A product with this URL already exists in the category."
+        elif self.category_id and ProductURLAlias.objects.filter(
+            path=f"{self.category.get_full_path()}/{slug}",
+        ).exclude(product_id=self.pk).exists():
+            errors["slug"] = "This URL is reserved for another product’s permanent redirect."
         for name in ("price", "sale_price"):
             value = getattr(self, name)
             if value is not None and value < 0:
@@ -489,6 +493,12 @@ class Product(models.Model):
             q = 0
         free_units = self.compute_promo_free_units(q)
         return max(0, q - free_units)
+
+
+class ProductURLAlias(models.Model):
+    # Category path and old product slug, relative to the products route.
+    path = models.TextField(unique=True)
+    product = models.ForeignKey(Product, on_delete=models.CASCADE)
 
 
 class Variant(models.Model):

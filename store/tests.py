@@ -1521,6 +1521,22 @@ class OrderAdminProductLabelTests(TestCase):
         self.assertContains(page, "Карта")
         self.assertNotContains(page, "order-status-pill")
 
+    def test_packing_labels_show_family_and_colour_linked_to_product_beside_sku(self):
+        order, product = self._order_with_item("Black", "MIL-BLACK")
+        family = store_models.Category.objects.create(title="Milanese Loop", is_color_family=True)
+        store_models.Product.objects.filter(pk=product.pk).update(category=family)
+        group = store_models.ColorGroup.objects.create(name_bg="Черна", name_en="Black", hex_code="#000000")
+        product.colors.add(store_models.Color.objects.create(
+            group=group, name_bg="Черна", name_en="Black", hex_code="#000000",
+        ))
+        product_url = reverse("admin:store_product_change", args=[product.pk])
+        label = (f'<span class="order-product-label"><a href="{product_url}">Milanese Loop - Черна</a> '
+                 '<span class="sku">(MIL-BLACK)</span></span>')
+        for url in (reverse("admin:store_order_changelist"), reverse("admin:store_order_change", args=[order.pk]),
+                    reverse("admin:store_orderitem_changelist")):
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), label, html=True)
+
     def test_order_page_shows_the_full_product_from_the_loaded_row(self):
         long_name = "Силиконова каишка за Apple Watch Ultra 2 с много дълго име"
         order, first = self._order_with_item(long_name, "SKU-ULTRA-49")

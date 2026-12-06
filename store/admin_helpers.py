@@ -3,14 +3,10 @@ from django.utils.html import format_html
 
 
 def order_product_label(product, *, link=False):
-    """Full product name and SKU for an order line.
-
-    Uses the product already loaded on the row. Callers prefetch or
-    select_related the product so this does not query.
-    """
+    """Shopper-facing item name and the product SKU used in the order admin."""
     if not product:
         return "-"
-    name = product.name or "-"
+    name = product.selected_product_name or "-"
     sku = (product.sku or "").strip()
     if link and product.pk:
         url = reverse("admin:store_product_change", args=[product.pk])

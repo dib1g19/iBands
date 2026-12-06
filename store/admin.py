@@ -440,7 +440,7 @@ class OrderItemInline(admin.TabularInline):
     extra = 0
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("product")
+        return super().get_queryset(request).select_related("product__category").prefetch_related("product__colors")
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         if db_field.name == "product":
@@ -574,7 +574,7 @@ class OrderAdmin(iBandsModelAdmin):
             qs = qs.prefetch_related(
                 Prefetch(
                     "order_items",
-                    queryset=store_models.OrderItem.objects.select_related("product"),
+                    queryset=store_models.OrderItem.objects.select_related("product__category").prefetch_related("product__colors"),
                 )
             )
         return qs
@@ -626,7 +626,10 @@ class OrderItemAdmin(iBandsModelAdmin):
     list_display = ["order", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
     list_filter = ["order__date"]
     search_fields = ["order__order_id", "product__name", "product__sku"]
-    list_select_related = ["order", "product"]
+    list_select_related = ["order", "product__category"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("product__colors")
 
     @admin.display(description="Product")
     def product_label(self, obj):

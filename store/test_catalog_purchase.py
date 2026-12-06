@@ -103,20 +103,23 @@ class CatalogPurchaseTests(TestCase):
         family.update(is_color_family=True)
         url = self.product.get_absolute_url()
         fallback = self.client.get(url)
-        self.assertContains(fallback, "<h1>Bands</h1>", html=True)
+        self.assertContains(fallback, '<header class="pdp-heading"><h1>Bands</h1></header>', html=True)
+        self.assertContains(fallback, "<title>Bands | iBands</title>", html=True)
         self.assertNotContains(fallback, 'class="pdp-subtitle"')
 
         sibling = Product.objects.create(name="Silver", sku="SILVER", category=self.category)
         family.update(product_heading="Метална каишка за Apple Watch", product_subtitle="С магнитно закопчаване.")
         for product in (self.product, sibling):
             page = self.client.get(product.get_absolute_url())
+            self.assertContains(page, "<title>Метална каишка за Apple Watch | iBands</title>", html=True)
             self.assertContains(page, "<h1>Метална каишка за Apple Watch</h1>", html=True)
             self.assertContains(page, '<p class="pdp-subtitle">С магнитно закопчаване.</p>', html=True)
 
         family.update(is_color_family=False)
         Product.objects.filter(pk=self.product.pk).update(h1_override="Individual heading")
         individual = self.client.get(url)
-        self.assertContains(individual, "<h1>Individual heading</h1>", html=True)
+        self.assertContains(individual, '<header class="pdp-heading"><h1>Individual heading</h1></header>', html=True)
+        self.assertContains(individual, "<title>Bands - Midnight</title>", html=True)
         self.assertNotContains(individual, 'class="pdp-subtitle"')
 
     def test_colour_links_require_curated_family_and_public_product(self):

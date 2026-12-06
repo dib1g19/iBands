@@ -4,7 +4,11 @@
 
 
 {% block title %}
-    {{ product.category.get_full_name_path }} - {{ product.name }}
+    {% if product.category.is_color_family %}
+        {% with colour=product.colour_label %}{{ product.category.product_heading|default:product.category.title }}{% if colour %} – {{ colour|lower }}{% endif %} | iBands{% endwith %}
+    {% else %}
+        {{ product.category.get_full_name_path }} - {{ product.name }}
+    {% endif %}
 {% endblock %}
 
 {% block meta_description %}
@@ -28,13 +32,11 @@
     <div class="pdp-layout">
         <header class="pdp-heading">
             {% if product.category.is_color_family %}
-                <p>{{ product.category.parent.parent.title }}{% if product.category.parent.parent %} · {% endif %}{{ product.category.parent.title }}</p>
                 <h1>{{ product.category.product_heading|default:product.category.title }}</h1>
                 {% if product.category.product_subtitle %}
                     <p class="pdp-subtitle">{{ product.category.product_subtitle }}</p>
                 {% endif %}
             {% else %}
-                <p>{{ product.category.title }}</p>
                 <h1>{{ product.h1_override|default:product.name }}</h1>
             {% endif %}
         </header>

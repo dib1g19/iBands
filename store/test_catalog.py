@@ -74,6 +74,7 @@ class CatalogTests(TestCase):
         hx = self.client.get(self.silicone.get_absolute_url(), filters, headers={"HX-Request": "true"})
         self.assertEqual(hx["HX-Redirect"], card.catalog_url)
         detail = self.client.get(card.catalog_url)
+        self.assertContains(detail, "<title>Silicone – сребърна | iBands</title>", html=True)
         self.assertContains(detail, "<h1>Silicone</h1>", html=True)
         self.assertContains(detail, "<h2>Цвят <span>Сребърна</span></h2>", html=True)
         self.assertEqual(detail.context["chosen_model"], watch.name)

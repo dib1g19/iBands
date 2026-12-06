@@ -164,9 +164,10 @@ body.model-product.change-form #id_sku {
     width: 32ch;
 }
 
-body.model-product.change-form #id_name,
-body.model-product.change-form #id_slug {
-    width: 56ch;
+body.model-category.change-form :is(#id_title, #id_slug, #id_product_heading, #id_product_subtitle, #id_meta_title, #id_meta_description),
+body.model-product.change-form :is(#id_name, #id_slug, #id_h1_override, #id_meta_description) {
+    width: 100%;
+    box-sizing: border-box;
 }
 
 body.model-product.change-list #result_list td.field-view_on_site_link {

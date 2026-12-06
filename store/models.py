@@ -366,6 +366,10 @@ class Product(models.Model):
         return Gallery.objects.filter(product=self)
 
     @property
+    def colour_label(self):
+        return " / ".join(color.name_bg for color in self.colors.all())
+
+    @property
     def has_sale_price(self):
         return self.sale_price is not None and self.price is not None and 0 < self.sale_price < self.price
 

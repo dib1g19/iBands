@@ -1,7 +1,9 @@
 from collections import defaultdict
 from dataclasses import replace
+from urllib.parse import urlencode
 
-from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
+from django.db.models import BigIntegerField, Case, Count, Exists, F, OuterRef, Prefetch, Q, When, Window
+from django.db.models.functions import RowNumber
 from django.urls import reverse
 
 from store.models import ColorGroup, DeviceModel, Gallery, Product, ProductItem, Size
@@ -60,12 +62,26 @@ def filtered_products(products, state, taxonomy):
     return products
 
 
+def card_key(prefix=""):
+    # Negative category IDs group colourways without colliding with individual product IDs.
+    return Case(
+        When(**{prefix + "category__is_color_family": True}, then=-F(prefix + "category_id")),
+        default=F(prefix + "pk"), output_field=BigIntegerField(),
+    )
+
+
+def family_cards(products, *order):
+    return products.alias(family_position=Window(
+        RowNumber(), partition_by=[card_key()], order_by=list(order),
+    )).filter(family_position=1).order_by(*order)
+
+
 def category_counts(products, taxonomy):
     ids = products.values("pk")
-    primary = products.values_list("pk", "category_id")
+    primary = products.values_list(card_key(), "category_id")
     additional = PLACEMENTS.objects.filter(
         product_id__in=ids, category_id__in=taxonomy.paths,
-    ).values_list("product_id", "category_id")
+    ).values_list(card_key("product__"), "category_id")
     options_by_category = defaultdict(list)
     for option in taxonomy.paths:
         for category_id in taxonomy.descendants(option):
@@ -79,7 +95,7 @@ def category_counts(products, taxonomy):
 
 def color_options(products):
     return ColorGroup.objects.annotate(count=Count(
-        "colors__products", filter=Q(colors__products__in=products.values("pk")), distinct=True,
+        card_key("colors__products__"), filter=Q(colors__products__in=products.values("pk")), distinct=True,
     )).values("id", "name_bg", "hex_code", "count").order_by("name_bg", "pk")
 
 
@@ -92,7 +108,7 @@ def compatibility_options(products, state, taxonomy):
         other = replace(state, **{key: ()})
         matches = matching_items(other).filter(product_id__in=candidates.values("pk"))
         options[key] = list(model.objects.annotate(count=Count(
-            f"{relation}__product_id", filter=Q(**{f"{relation}__in": matches}), distinct=True,
+            card_key(f"{relation}__product__"), filter=Q(**{f"{relation}__in": matches}), distinct=True,
         )).values("id", "name", "count").order_by("sort_order", "name"))
     return options
 
@@ -105,14 +121,17 @@ def product_cards(products, state):
         "price-desc": (F("catalog_price").desc(nulls_last=True), "sku", "pk"),
     }
     order = orders.get(state.sort, ("search_rank", "sku", "pk") if state.q else ("sku", "pk"))
-    return products.order_by(*order).defer("description").prefetch_related(Prefetch(
+    return family_cards(products, *order).defer("description").prefetch_related(Prefetch(
         "gallery_images", queryset=Gallery.objects.exclude(image="").order_by("position", "pk")[:1],
         to_attr="catalog_gallery",
     ))
 
 
-def prepare_cards(cards, taxonomy):
+def prepare_cards(cards, taxonomy, selection):
     for product in cards:
         root_id = taxonomy.ancestors[product.category_id][0]
         product.catalog_root = taxonomy.categories[root_id].title
+        product.category = taxonomy.categories[product.category_id]
         product.catalog_url = reverse("store:product_detail", args=[taxonomy.paths[product.category_id], product.slug])
+        if selection and product.category.is_color_family:
+            product.catalog_url += "?" + urlencode(selection)

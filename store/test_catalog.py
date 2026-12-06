@@ -42,6 +42,59 @@ class CatalogTests(TestCase):
         cls.band.colors.add(blue)
         cls.case.colors.add(blue)
 
+    def test_family_cards_and_old_links_use_the_matching_colour(self):
+        self.silicone.is_color_family = True
+        self.silicone.save(update_fields=["is_color_family"])
+        silver = ColorGroup.objects.create(name_bg="Сребърен", name_en="Silver", hex_code="#aaaaaa")
+        silver_colour = Color.objects.create(group=silver, name_bg="Сребърна", name_en="Silver", hex_code="#aaaaaa")
+        colour = Product.objects.create(name="Long legacy product title - Silver", h1_override="Legacy heading",
+                                        category=self.silicone, sku="ZZ-SILVER", on_sale=True)
+        colour.colors.add(silver_colour)
+        watch = DeviceModel.objects.create(name="Series 7/8/9 45mm")
+        size = Size.objects.create(name="Large")
+        for product in (self.band, colour):
+            ProductItem.objects.create(product=product, size=size, quantity=2).device_models.add(watch)
+        filters = {"color": silver.pk, "device": watch.pk}
+        for url in ("/shop/", "/sale/", "/categories/bands/", "/categories/bands/all/"):
+            page = self.client.get(url, filters)
+            self.assertEqual(page.context["cards"], [colour])
+            card = page.context["cards"][0]
+            self.assertEqual(card.catalog_url, colour.get_absolute_url() + "?model=Series+7%2F8%2F9+45mm")
+            self.assertContains(page, f'href="{card.catalog_url}">Silicone</a>')
+        page = self.client.get("/shop/")
+        self.assertEqual(page.context["products"].paginator.count, 3)
+        self.assertIn(self.band, page.context["cards"])
+        category_options = next(group["options"] for group in page.context["groups"] if group["key"] == "category")
+        self.assertEqual(next(value["count"] for value in category_options if value["id"] == self.bands.pk), 1)
+        for group in page.context["groups"]:
+            if group["key"] in ("device", "size"):
+                self.assertEqual(group["options"][0]["count"], 1)
+        self.assertRedirects(self.client.get(self.silicone.get_absolute_url()), self.band.get_absolute_url())
+        self.assertRedirects(self.client.get(self.silicone.get_absolute_url(), filters), card.catalog_url)
+        hx = self.client.get(self.silicone.get_absolute_url(), filters, headers={"HX-Request": "true"})
+        self.assertEqual(hx["HX-Redirect"], card.catalog_url)
+        detail = self.client.get(card.catalog_url)
+        self.assertContains(detail, "<h1>Silicone</h1>", html=True)
+        self.assertContains(detail, "<h2>Цвят <span>Сребърна</span></h2>", html=True)
+        self.assertEqual(detail.context["chosen_model"], watch.name)
+        self.assertFalse(detail.context["can_purchase"])
+        self.assertIsNone(detail.context["chosen_size"])
+        self.assertTrue(self.client.get(colour.get_absolute_url(), {"model": watch.name, "size": size.name}).context["can_purchase"])
+        colour.items.update(quantity=0)
+        unavailable = self.client.get(colour.get_absolute_url(), {"model": watch.name, "size": size.name})
+        self.assertEqual(unavailable.context["selected"]["qty"], 0)
+        self.assertFalse(unavailable.context["can_purchase"])
+
+    def test_family_grouping_precedes_pagination_and_respects_sort(self):
+        Category.objects.filter(pk=self.silicone.pk).update(is_color_family=True)
+        for i in range(22):
+            Product.objects.create(name=f"Band {i}", sku=f"AA-{i:02}", category=self.silicone, price=i + 1)
+        page = self.client.get("/shop/", {"sort": "price-desc"})
+        self.assertEqual(page.context["products"].paginator.count, 3)
+        self.assertEqual([p.catalog_price for p in page.context["cards"]], [25, 22, 10])
+        self.assertEqual(page.context["cards"][1].name, "Band 21")
+        self.assertFalse(page.context["products"].has_next())
+
     def test_scopes_counts_and_cycles(self):
         self.band.additional_categories.add(self.bands)
         CategoryLink.objects.create(parent=self.bands, child=self.cases)

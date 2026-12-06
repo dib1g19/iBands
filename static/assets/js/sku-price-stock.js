@@ -88,8 +88,8 @@
         for (const link of document.querySelectorAll(".pdp-color:not([aria-current])")) {
             const url = new URL(link.href);
             url.search = "";
-            if (limit && size) url.searchParams.set("size", size);
-            if (limit && model) url.searchParams.set("model", model);
+            if (size) url.searchParams.set("size", size);
+            if (model) url.searchParams.set("model", model);
             link.href = url.href;
         }
     }

@@ -29,7 +29,7 @@
         <header class="pdp-heading">
             {% if product.category.is_color_family %}
                 <p>{{ product.category.parent.parent.title }}{% if product.category.parent.parent %} · {% endif %}{{ product.category.parent.title }}</p>
-                <h1>{{ product.h1_override|default:product.category.title }}</h1>
+                <h1>{{ product.category.title }}</h1>
             {% else %}
                 <p>{{ product.category.title }}</p>
                 <h1>{{ product.h1_override|default:product.name }}</h1>
@@ -67,7 +67,7 @@
             </div>
             {% if product.category.is_color_family or product.colors.all %}
                 <div class="pdp-colors">
-                    <h2>Цвят <span>{% if product.category.is_color_family %}{{ product.name }}{% else %}{% for color in product.colors.all %}{{ color.name_bg }}{% if not forloop.last %} / {% endif %}{% endfor %}{% endif %}</span></h2>
+                    <h2>Цвят <span>{{ product.colour_label }}</span></h2>
                     {% if colorways %}
                         <div class="pdp-swatches">
                             {% include 'store/_product_color.html' with color=product current=True category_path=category_path only %}
@@ -200,7 +200,7 @@
             requiresModel: {{ device_models|yesno:"true,false" }}
         };
     </script>
-    <script src="{% static 'assets/js/sku-price-stock.js' %}?v=5"></script>
+    <script src="{% static 'assets/js/sku-price-stock.js' %}?v=6"></script>
     <script src="{% static 'assets/js/product-gallery.js' %}"></script>
     <script>
       window.dataLayer = window.dataLayer || [];

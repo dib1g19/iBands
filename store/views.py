@@ -43,7 +43,7 @@ from userauths import forms as userauths_forms
 from userauths import models as userauths_models
 from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import send_contact_notification_email, send_order_notification_email
-from store.catalog.queries import public_products
+from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
 from store.inventory import PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_items, validate_order_stock, validate_purchase
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
@@ -1313,7 +1313,7 @@ def index(request):
     public = public_products(Taxonomy()).with_catalog_price().order_by("sku", "pk")
     # Featured products
     products_list = (
-        public.filter(featured=True)
+        family_cards(public.filter(featured=True), "sku", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')
     )
@@ -1321,7 +1321,7 @@ def index(request):
 
     # Sale products (manually marked)
     sale_products = (
-        public.filter(on_sale=True)
+        family_cards(public.filter(on_sale=True), "sku", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')[:12]
     )
@@ -1700,10 +1700,6 @@ def product_detail(request, category_path, product_slug):
     data = request.POST if request.method == "POST" else request.GET
     size, model = data.get("size") or None, data.get("model") or None
     selected = next((row for row in choices if (row["size"], row["model"]) == (size, model)), None)
-    if request.method != "POST" and (size or model):
-        if not selected or not selected["qty"] or product.catalog_price is None or product.catalog_price + Decimal(str(selected["delta"])) < 0:
-            return redirect(product.get_absolute_url())
-
     error = ""
     if request.method == "POST" and "review" not in data:
         if data.get("id") != str(product.pk) or data.get("item_id"):
@@ -1716,11 +1712,15 @@ def product_detail(request, category_path, product_slug):
         else:
             error = "Проверете избрания вариант и цената преди добавяне."
 
-    deltas = [
-        row["delta"] for row in choices if row["qty"] and product.catalog_price is not None
+    matching_choices = [
+        row for row in choices if product.catalog_price is not None
         and (not size or row["size"] == size) and (not model or row["model"] == model)
         and product.catalog_price + Decimal(str(row["delta"])) >= 0
     ]
+    deltas = [row["delta"] for row in matching_choices if row["qty"]]
+    if request.method != "POST" and (size or model):
+        if not matching_choices or (not category.is_color_family and not (selected and deltas)):
+            return redirect(product.get_absolute_url())
     delta = Decimal(str(selected["delta"] if selected else min(deltas, default=0)))
     regular = product.price + delta if product.price is not None else None
     price = product.catalog_price + delta if product.catalog_price is not None else None
@@ -1728,7 +1728,8 @@ def product_detail(request, category_path, product_slug):
     cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
     colors = []
     if category.is_color_family:
-        colors = list(others.filter(category=category).only("slug", "sku", "name", "image").order_by("sku", "pk"))
+        colors = list(others.filter(category=category).only("slug", "sku", "name", "image")
+                      .prefetch_related("colors").order_by("sku", "pk"))
         related_products = []
         if category.parent_id:
             # Show different designs instead of repeating their colourways in the recommendations.
@@ -1745,15 +1746,16 @@ def product_detail(request, category_path, product_slug):
     breadcrumbs = [{"label": "Начална Страница", "url": reverse("store:index")}]
     for ancestor in ancestors:
         breadcrumbs.append({"label": ancestor.title, "url": ancestor.get_absolute_url})
-    breadcrumbs.append({"label": product.category.title, "url": product.category.get_absolute_url})
-    breadcrumbs.append({"label": product.name, "url": ""})
+    breadcrumbs.append({"label": category.title, "url": "" if category.is_color_family else category.get_absolute_url})
+    if not category.is_color_family:
+        breadcrumbs.append({"label": product.name, "url": ""})
 
     context = {
         "product": product,
         "gallery": gallery,
         "colorways": colors,
         "category_path": category_path,
-        "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if selected and selected["qty"] else "",
+        "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if matching_choices else "",
         "products": related_products,
         "user_wishlist_products": get_user_wishlist_products(request),
         "breadcrumbs": breadcrumbs,

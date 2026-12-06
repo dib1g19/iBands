@@ -6,8 +6,8 @@ from time import perf_counter
 from django.conf import settings
 from django.core.paginator import EmptyPage, Paginator
 from django.db.models import Value
-from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
 from django.utils.translation import gettext_lazy as _
@@ -51,6 +51,9 @@ def scoped_products(taxonomy, kind, category):
         return products.filter(on_sale=True)
     if category is not None:
         ids = taxonomy.descendants(category.pk) if kind == "category_all_sub" else {category.pk}
+        if kind == "category" and not category.is_color_family:
+            ids.update(pk for pk in taxonomy.children.get(category.pk, ())
+                       if pk in taxonomy.paths and taxonomy.categories[pk].is_color_family)
         return queries.scope_products(products, ids or {category.pk})
     return products
 
@@ -128,7 +131,12 @@ def facet_context(products, state, taxonomy, category, path):
                 "label": names[key][pk],
                 "url": remaining.url(path),
             })
-    return groups, chips
+    selection = {
+        param: names[key][selected[0]]
+        for key, param, selected in (("device", "model", state.device), ("size", "size", state.size))
+        if len(selected) == 1
+    }
+    return groups, chips, selection
 
 
 @require_safe
@@ -162,13 +170,21 @@ def listing(request, kind="shop", category_path=None):
             else:
                 products = search_products(products, state.q, taxonomy, rank=True)
         matching = queries.filtered_products(products, state, taxonomy)
+        family_page = category and category.is_color_family and not preview
+        if family_page:
+            matching = matching.filter(category=category)
         paginator = Paginator(queries.product_cards(matching, state), 12 if category else 20)
-        page = paginator.page(state.page)
+        page = paginator.page(1 if family_page else state.page)
         cards = list(page.object_list)
         if state.page > 1 and not cards:
             raise Http404
-        queries.prepare_cards(cards, taxonomy)
-        groups, chips = facet_context(products, state, taxonomy, category, path)
+        groups, chips, selection = facet_context(products, state, taxonomy, category, path)
+        queries.prepare_cards(cards, taxonomy, selection)
+        if family_page and cards:
+            url = cards[0].catalog_url
+            if fragment:
+                return catalog_response(HttpResponse(headers={"HX-Redirect": url}))
+            return catalog_response(redirect(url))
     except (EmptyPage, Http404):
         request.catalog_menu = taxonomy.menu()
         return catalog_response(render(request, "store/catalog/invalid.html", {
@@ -238,7 +254,7 @@ def full_listing(request, kind, category, taxonomy, context, preview):
             "title": child.title, "marketing_image": child.marketing_image, "hover_image": child.hover_image,
             "url": reverse("store:category", args=[taxonomy.paths[pk]]),
         } for pk in taxonomy.children.get(category.pk, ()) if pk in taxonomy.paths
-          for child in (taxonomy.categories[pk],)]
+          for child in (taxonomy.categories[pk],) if not child.is_color_family]
         if children:
             children.insert(0, {
                 "title": _("Всички %(category)s") % {"category": editor.title},

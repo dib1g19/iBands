@@ -1740,8 +1740,8 @@ def product_detail(request, category_path, product_slug):
     cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
     colors = []
     if category.is_color_family:
-        colors = list(others.filter(category=category).only("slug", "sku", "name", "image")
-                      .prefetch_related("colors").order_by("sku", "pk"))
+        siblings = others.filter(category=category).only("slug", "sku", "name", "image").prefetch_related("colors")
+        colors = sorted([product, *siblings], key=lambda color: (color.sku, color.pk))
         related_products = []
         if category.parent_id:
             # Show different designs instead of repeating their colourways in the recommendations.

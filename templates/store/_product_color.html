@@ -1,5 +1,5 @@
 {% with label=color.colour_label|default:color.sku %}
-<a class="pdp-color" href="{% url 'store:product_detail' category_path color.slug %}{% if color_query and not current %}?{{ color_query }}{% endif %}" title="{{ label }}" aria-label="{{ label }}" {% if current %}aria-current="page"{% endif %}>
+<a class="pdp-color" href="{% url 'store:product_detail' category_path color.slug %}{% if color_query and color.pk != selected_id %}?{{ color_query }}{% endif %}" title="{{ label }}" aria-label="{{ label }}" {% if color.pk == selected_id %}aria-current="page"{% endif %}>
     {% if color.image %}<img src="{{ color.image.url }}" loading="lazy" width="56" height="56" alt="">{% else %}{{ label }}{% endif %}
 </a>
 {% endwith %}

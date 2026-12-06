@@ -1,4 +1,5 @@
 from decimal import Decimal
+import re
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -147,7 +148,14 @@ class CatalogPurchaseTests(TestCase):
         self.assertFalse(self.client.get(url).context["colorways"])
         Category.objects.filter(pk=self.category.pk).update(is_color_family=True)
         page = self.client.get(url)
-        self.assertEqual(page.context["colorways"], [sibling])
+        for current in (self.product, sibling):
+            with self.subTest(current=current.name):
+                rendered = self.client.get(current.get_absolute_url()).content.decode()
+                swatches = re.findall(r'<a class="pdp-color" href="([^"]+)"([^>]*)>', rendered)
+                self.assertEqual(
+                    [(href, 'aria-current="page"' in attrs) for href, attrs in swatches],
+                    [(p.get_absolute_url(), p == current) for p in (self.product, sibling)],
+                )
         self.assertContains(page, sibling.get_absolute_url())
         self.assertNotContains(page, hidden.get_absolute_url())
         self.assertFalse(page.context["products"])

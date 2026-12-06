@@ -73,11 +73,10 @@
             {% if product.category.is_color_family or product.colors.all %}
                 <div class="pdp-colors">
                     <h2>Цвят <span>{{ product.colour_label }}</span></h2>
-                    {% if colorways %}
+                    {% if colorways|length > 1 %}
                         <div class="pdp-swatches">
-                            {% include 'store/_product_color.html' with color=product current=True category_path=category_path only %}
                             {% for color in colorways %}
-                                {% include 'store/_product_color.html' with color=color category_path=category_path color_query=color_query only %}
+                                {% include 'store/_product_color.html' with color=color selected_id=product.pk category_path=category_path color_query=color_query only %}
                             {% endfor %}
                         </div>
                     {% endif %}

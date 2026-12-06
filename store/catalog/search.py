@@ -4,9 +4,9 @@ from unicodedata import normalize
 from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.db.models import BigIntegerField, Case, Exists, F, Func, Min, OuterRef, Q, TextField, Value, When
 
-from store.catalog.queries import ITEM_DEVICES, matching_items
+from store.catalog.queries import COLORS, ITEM_DEVICES, matching_items
 from store.catalog.text import search_text
-from store.models import DeviceModel, Product, ProductItem
+from store.models import Color, DeviceModel, Product, ProductItem
 
 ALIASES = (
     # Product types used in listing titles and categories.
@@ -28,7 +28,9 @@ ALIASES = (
     ("неръждаем", "неръждаема", "неръждаемо", "неръждаеми", "nerazhdaema", "stainless"),
     ("титан", "титанов", "титанова", "титаново", "титанови", "titanov", "titanium"),
     ("стъкло", "стъклен", "стъклена", "стъклено", "стъклени", "staklo", "staklen", "glass"),
-    # Colour words in the catalog's English product names.
+    ("apple", "aple"),
+)
+COLOUR_ALIASES = (
     ("черен", "черна", "черно", "черни", "cheren", "cherna", "black"),
     ("бял", "бяла", "бяло", "бели", "byal", "byala", "white"),
     ("син", "синя", "синьо", "сини", "sinya", "sinyo", "blue"),
@@ -41,11 +43,11 @@ ALIASES = (
     ("кафяв", "кафява", "кафяво", "кафяви", "kafyav", "brown"),
     ("лилав", "лилава", "лилаво", "лилави", "lilav", "purple"),
     ("бежов", "бежова", "бежово", "бежови", "bezhov", "beige"),
-    ("сребрист", "сребриста", "сребристо", "сребристи", "srebrist", "silver"),
+    ("сребрист", "сребриста", "сребристо", "сребристи", "сребърен", "сребърна", "srebrist", "silver"),
     ("златист", "златиста", "златисто", "златисти", "zlatist", "gold"),
     ("прозрачен", "прозрачна", "прозрачно", "прозрачни", "prozrachen", "clear", "transparent"),
-    ("apple", "aple"),
 )
+ALIASES += COLOUR_ALIASES
 UNITS = r"(?<=[0-9])\s*(?:мм|mm)\b"
 TOKEN = re.compile(r"[^\W_]+")
 STOP_WORDS = {"за", "for", "на", "the"}
@@ -115,12 +117,28 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
     }
     matches = Q()
     strong = Q()
+    families = {pk for pk in taxonomy.paths if taxonomy.categories[pk].is_color_family}
+    palette = {
+        pk: set(tokens(" ".join(names)))
+        for pk, *names in Color.objects.values_list("pk", "name_en", "name_bg", "group__name_en", "group__name_bg")
+    } if families else {}
+    colour_results = set()
     for word, variants, partial, term in search_terms(words, prefix=prefix):
         category_ids = [
             pk for pk, names in category_words.items()
             if names.intersection(variants) or (partial and any(name.startswith(word) for name in names))
         ]
         direct = Q(search_title=term) | Q(category_id__in=category_ids)
+        colour_ids = [pk for pk, names in palette.items() if names.intersection(variants)
+                      or (partial and any(name.startswith(word) for name in names))]
+        # A family name such as Rose Gold may itself contain a colour word.
+        shade_families = families.difference(category_ids)
+        if shade_families and (colour_ids or variants in COLOUR_ALIASES):
+            assigned = Q(pk__in=COLORS.objects.filter(color_id__in=colour_ids).values("product_id"))
+            in_family = Q(category_id__in=shade_families)
+            direct |= in_family & assigned
+            matches &= ~in_family | assigned | Q(search_title=term)
+            colour_results.update(shade_families)
         if not prefix:
             # Match device names before joining the variants that share them.
             device_ids = device_models.filter(device_text=term).values("pk")
@@ -160,6 +178,8 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
         )
         matches &= Q(search_name__regex=pattern) | description | Q(category_id__in=category_ids) | Q(Exists(device))
     products = products.filter(sku | matches)
+    if colour_results and not prefix:
+        products = products.annotate(matched_colour=Q(category_id__in=colour_results))
     if rank:
         products = products.annotate(search_rank=Case(
             When(sku, then=0),

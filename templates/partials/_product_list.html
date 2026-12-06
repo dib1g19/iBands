@@ -21,7 +21,9 @@
                         </div>
                     {% endif %}
                     <a class="card-img-top d-block overflow-hidden" href="{% if catalog_card %}{{ product.catalog_url }}{% else %}{{ product_url|default:product.get_absolute_url }}{% endif %}">
-                        {% if catalog_card %}
+                        {% if product.category.is_color_family and product.category.marketing_image and not show_remove_wishlist and not product.show_product_photo %}
+                            {% include 'store/_hover_image.html' with image=product.category.marketing_image hover_image=product.category.hover_image alt=product.category.title lazy=lazy only %}
+                        {% elif catalog_card %}
                             {% if product.image %}{% include 'store/_hover_image.html' with image=product.image gallery_list=product.catalog_gallery alt=product.name lazy=lazy %}{% endif %}
                         {% elif product.image %}
                             {% include 'store/_hover_image.html' with image=product.image gallery_list=product.gallery_images.all alt=wishlist_name|default:product.name lazy=lazy %}

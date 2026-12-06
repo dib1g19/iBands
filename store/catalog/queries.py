@@ -121,17 +121,27 @@ def product_cards(products, state):
         "price-desc": (F("catalog_price").desc(nulls_last=True), "sku", "pk"),
     }
     order = orders.get(state.sort, ("search_rank", "sku", "pk") if state.q else ("sku", "pk"))
-    return family_cards(products, *order).defer("description").prefetch_related(Prefetch(
+    # Keep the best search match within each family even when sorting the cards by price or date.
+    family_order = ("search_rank", *order) if state.q and state.sort else order
+    return family_cards(products, *family_order).order_by(*order).defer("description").prefetch_related(Prefetch(
         "gallery_images", queryset=Gallery.objects.exclude(image="").order_by("position", "pk")[:1],
         to_attr="catalog_gallery",
     ))
 
 
-def prepare_cards(cards, taxonomy, selection):
+def prepare_cards(cards, taxonomy, selection, state):
+    query = f" {state.q.casefold()} "
     for product in cards:
         root_id = taxonomy.ancestors[product.category_id][0]
         product.catalog_root = taxonomy.categories[root_id].title
         product.category = taxonomy.categories[product.category_id]
+        named_product = state.q and product.name.casefold() != product.category.title.casefold() and (
+            f" {product.name.casefold()} " in query
+        )
+        product.show_product_photo = (
+            state.color or getattr(product, "matched_colour", False) or named_product
+            or getattr(product, "search_rank", None) == 0
+        )
         product.catalog_url = reverse("store:product_detail", args=[taxonomy.paths[product.category_id], product.slug])
         if selection and product.category.is_color_family:
             product.catalog_url += "?" + urlencode(selection)

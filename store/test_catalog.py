@@ -86,6 +86,47 @@ class CatalogTests(TestCase):
         self.assertEqual(unavailable.context["selected"]["qty"], 0)
         self.assertFalse(unavailable.context["can_purchase"])
 
+    def test_family_cover_and_matching_colour_photos(self):
+        family = Category.objects.filter(pk=self.silicone.pk)
+        family.update(is_color_family=True, marketing_image="family-cover.jpg", hover_image="family-hover.jpg")
+        Product.objects.filter(pk=self.band.pk).update(image="midnight.jpg", description="Also comes in Blush and Rose Quartz")
+        Gallery.objects.create(product=self.band, image="midnight-hover.jpg")
+        group = ColorGroup.objects.create(name_bg="Розов", name_en="Pink", hex_code="#ffdddd")
+        shade = Color.objects.create(group=group, name_bg="Розов кварц", name_en="Rose Quartz", hex_code="#ffdddd")
+        pink = Product.objects.create(name="Blush", sku="ZZ-BLUSH", category=self.silicone, price=30)
+        pink.colors.add(shade)
+        Product.objects.filter(pk=pink.pk).update(image="blush.jpg")
+        Gallery.objects.create(product=pink, image="blush-hover.jpg")
+
+        def listing(**params):
+            return self.client.get("/shop/", {"category": self.silicone.pk, **params}, headers={"HX-Request": "true"})
+
+        for params in ({}, {"q": "Silicone"}):
+            page = listing(**params)
+            self.assertContains(page, "family-cover.jpg")
+            self.assertContains(page, "family-hover.jpg")
+            self.assertNotContains(page, "midnight.jpg")
+        for params in ({"color": group.pk}, {"q": "Silicone розов кварц"}, {"q": "pink"}, {"q": "Blush"},
+                       {"q": "Silicone Blush", "sort": "price-asc"}, {"q": "rose quartz", "sort": "price-asc"}):
+            with self.subTest(params=params):
+                page = listing(**params)
+                self.assertEqual(page.context["cards"], [pink])
+                self.assertContains(page, f'href="{pink.get_absolute_url()}"')
+                self.assertContains(page, "blush.jpg")
+                self.assertContains(page, "blush-hover.jpg")
+                self.assertNotContains(page, "family-cover.jpg")
+                self.assertNotContains(page, "family-hover.jpg")
+
+        family.update(hover_image="")
+        cover_only = listing()
+        self.assertContains(cover_only, "family-cover.jpg")
+        self.assertNotContains(cover_only, "midnight-hover.jpg")
+        family.update(marketing_image="", hover_image="family-hover.jpg")
+        fallback = listing()
+        self.assertContains(fallback, "midnight.jpg")
+        self.assertContains(fallback, "midnight-hover.jpg")
+        self.assertNotContains(fallback, "family-hover.jpg")
+
     def test_family_grouping_precedes_pagination_and_respects_sort(self):
         Category.objects.filter(pk=self.silicone.pk).update(is_color_family=True)
         for i in range(22):

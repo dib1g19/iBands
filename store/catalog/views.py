@@ -179,7 +179,7 @@ def listing(request, kind="shop", category_path=None):
         if state.page > 1 and not cards:
             raise Http404
         groups, chips, selection = facet_context(products, state, taxonomy, category, path)
-        queries.prepare_cards(cards, taxonomy, selection)
+        queries.prepare_cards(cards, taxonomy, selection, state)
         if family_page and cards:
             url = cards[0].catalog_url
             if fragment:

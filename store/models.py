@@ -378,6 +378,14 @@ class Product(models.Model):
         return " / ".join(color.name_bg for color in self.colors.all())
 
     @property
+    def selected_product_name(self):
+        if not self.category_id or not self.category.is_color_family:
+            return self.name
+        family = self.category.title
+        colour = self.colour_label or self.name
+        return family if colour.casefold() == family.casefold() else f"{family} - {colour}"
+
+    @property
     def has_sale_price(self):
         return self.sale_price is not None and self.price is not None and 0 < self.sale_price < self.price
 

@@ -34,7 +34,7 @@ def _account_orders():
                 "product__category",
                 "product__category__parent",
                 "product__category__parent__parent",
-            ),
+            ).prefetch_related("product__colors"),
         ),
     )
 
@@ -87,7 +87,7 @@ def _wishlist_entries(request):
         product__in=public_products(Taxonomy()).values("pk"),
     ).select_related(
         "product__category", "product__category__parent", "product__category__parent__parent"
-    ).order_by("pk")
+    ).prefetch_related("product__colors").order_by("pk")
 
 
 def wishlist(request):

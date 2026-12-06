@@ -33,7 +33,7 @@ def _validated_email(email_value):
 def send_order_notification_email(order, email_heading, email_title, to_email, unlocked=None):
     context = {
         "order": order,
-        "order_items": order.order_items.all,
+        "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
         "email_heading": email_heading,
         "email_title": email_title,
         "unlocked": unlocked or [],

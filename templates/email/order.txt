@@ -15,7 +15,7 @@
 
 Продукти:
 {% for item in order_items %}
-- {{ item.product.name }} {{ item.product.category.title }}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %} — {{ item.qty }} x {{ item.price|dual_price }}
+- {{ item.product.selected_product_name }}{% if item.product.category and not item.product.category.is_color_family %} {{ item.product.category.title }}{% endif %}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %} — {{ item.qty }} x {{ item.price|dual_price }}
 {% endfor %}
 
 Междинна сума: {{ order.sub_total|dual_price }}

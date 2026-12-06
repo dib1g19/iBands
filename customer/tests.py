@@ -1,10 +1,12 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
-from store.models import Category, Coupon, Order, OrderItem, Product
+from customer.models import Wishlist
+from store.models import Cart, Category, Color, ColorGroup, Coupon, Order, OrderItem, Product
 from store.templatetags.pricing import dual_price
 
 
@@ -20,6 +22,26 @@ class OrderPageTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.buyer)
+
+    def test_selected_colourway_has_the_same_label_in_shopping_and_order_history(self):
+        family = Category.objects.create(title="Milanese Loop", slug="milanese", is_color_family=True)
+        band = Product.objects.create(name="Black", sku="MIL-BLACK", category=family, price=20, stock=5)
+        self.assertEqual(band.selected_product_name, "Milanese Loop - Black")
+        group = ColorGroup.objects.create(name_bg="Черна", name_en="Black", hex_code="#000000")
+        band.colors.add(Color.objects.create(group=group, name_bg="Черна", name_en="Black", hex_code="#000000"))
+        label = "Milanese Loop - Черна"
+        session = self.client.session
+        session["cart_id"] = "family-cart"
+        session.save()
+        Cart.objects.create(product=band, user=self.buyer, cart_id="family-cart", qty=1, price=20, sub_total=20)
+        Wishlist.objects.create(product=band, user=self.buyer)
+        line = OrderItem.objects.create(order=self.order, product=band, qty=1, price=20, sub_total=20)
+        for url in (reverse("store:cart"), reverse("customer:wishlist"), self.detail_url,
+                    reverse("customer:dashboard"), reverse("store:checkout", args=[self.order.order_id])):
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), label)
+        for template in ("email/order.html", "email/order.txt"):
+            self.assertIn(label, render_to_string(template, {"order": self.order, "order_items": [line]}))
 
     def test_selected_method_is_visible_while_awaiting_confirmation(self):
         detail = self.client.get(self.detail_url)

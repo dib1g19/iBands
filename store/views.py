@@ -1893,7 +1893,7 @@ def add_to_cart(request):
 def cart(request):
     lines = session_cart(request)
     recalc_cart_group_promos(lines)
-    items = list(lines.select_related("product__category__parent__parent"))
+    items = list(lines.select_related("product__category__parent__parent").prefetch_related("product__colors"))
     limits = cart_quantity_limits(items)
     for item in items:
         item.max_qty = limits[item.pk]
@@ -2054,7 +2054,16 @@ def _coupon_change_denied(request, order):
     return None
 
 
+def _prefetch_checkout_items(order):
+    models.prefetch_related_objects([order], models.Prefetch(
+        "order_items",
+        queryset=store_models.OrderItem.objects.select_related("product__category__parent__parent")
+        .prefetch_related("product__colors"),
+    ))
+
+
 def _coupon_json(order, message):
+    _prefetch_checkout_items(order)
     return JsonResponse({
         "success": True,
         "message": message,
@@ -2162,18 +2171,7 @@ def checkout(request, order_id):
     if order.order_status != "initiated":
         return redirect("store:payment_status", order_id)
 
-    models.prefetch_related_objects(
-        [order],
-        models.Prefetch(
-            "order_items",
-            queryset=store_models.OrderItem.objects.select_related(
-                "product",
-                "product__category",
-                "product__category__parent",
-                "product__category__parent__parent",
-            ),
-        )
-    )
+    _prefetch_checkout_items(order)
     breadcrumbs = [
         {"label": "Начална Страница", "url": reverse("store:index")},
         {"label": "Магазин", "url": reverse("store:shop")},

@@ -24,7 +24,7 @@
                         {% if catalog_card %}
                             {% if product.image %}{% include 'store/_hover_image.html' with image=product.image gallery_list=product.catalog_gallery alt=product.name lazy=lazy %}{% endif %}
                         {% elif product.image %}
-                            {% include 'store/_hover_image.html' with image=product.image gallery_list=product.gallery_images.all alt=product.name lazy=lazy %}
+                            {% include 'store/_hover_image.html' with image=product.image gallery_list=product.gallery_images.all alt=wishlist_name|default:product.name lazy=lazy %}
                         {% endif %}
                     </a>
                 </div>
@@ -35,7 +35,7 @@
                     <span class="small text-muted">
                         {% if catalog_card %}{{ product.catalog_root }}{% else %}{{ product.category.root.title }}{% endif %}
                     </span>
-                    <h5 class="fs-md mb-0"><a href="{% if catalog_card %}{{ product.catalog_url }}{% else %}{{ product_url|default:product.get_absolute_url }}{% endif %}">{% if product.category.is_color_family and not show_remove_wishlist %}{{ product.category.title }}{% else %}{{ product.name }}{% endif %}</a></h5>
+                    <h5 class="fs-md mb-0"><a href="{% if catalog_card %}{{ product.catalog_url }}{% else %}{{ product_url|default:product.get_absolute_url }}{% endif %}">{% if wishlist_name %}{{ wishlist_name }}{% elif product.category.is_color_family %}{{ product.category.title }}{% else %}{{ product.name }}{% endif %}</a></h5>
                     <div class="d-flex align-items-center justify-content-start gap-2">
                         <!-- Price -->
                         <div class="elis_rty mb-2">

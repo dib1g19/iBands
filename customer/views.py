@@ -133,7 +133,11 @@ def toggle_wishlist(request, id):
             )
     else:
         wishlist_owner(request).filter(product_id=id).delete()
-    return JsonResponse(_wishlist_update(request, action))
+    result = _wishlist_update(request, action)
+    if request.get_preferred_type(["application/json", "text/html"]) == "text/html":
+        messages.success(request, result["message"])
+        return redirect("customer:wishlist")
+    return JsonResponse(result)
 
 
 @require_POST

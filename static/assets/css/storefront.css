@@ -269,7 +269,7 @@ h6 {
         --button-arrow-repeat: infinite;
     }
 
-    :is(.nav-menu-social a:not(.btn), .wishlist-action, .update_cart_qty, .delete_cart_item, #coupon-form button,
+    :is(.nav-menu-social a:not(.btn), .wishlist-action, .delete_cart_item, #coupon-form button,
         .btn:has(> .fa-edit, > .fa-trash), .catalog-branch > summary) > :is(i, .catalog-chevron) {
         display: inline-block;
         translate: 0 var(--button-icon-offset, 0px);
@@ -1307,7 +1307,21 @@ h6 {
     padding: 0 2px;              /* A little padding for 2+ digit numbers */
 }
 
-.wishlist-counter {
+.pdp-stepper { display: inline-flex; align-items: center; border: 1px solid #9ca8b3; border-radius: 12px; }
+.pdp-quantity-field { position: relative; display: inline-flex; overflow: hidden; }
+.pdp-quantity-field:has(:focus-visible) { outline: 3px solid #0062c4; outline-offset: 3px; border-radius: 6px; }
+.pdp-quantity-field .counter-outgoing { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-variant-numeric: tabular-nums; }
+.pdp-stepper .quantity { width: 4ch; height: 42px; border: 0; border-radius: 12px; padding: 0; text-align: center; background: transparent; color: var(--ink, #15202d); font: inherit; font-variant-numeric: tabular-nums; }
+.pdp-stepper:has(button:not([hidden])) .quantity { appearance: textfield; }
+.pdp-stepper:has(button:not([hidden])) .quantity::-webkit-inner-spin-button { appearance: none; }
+.pdp-stepper button { width: 44px; height: 44px; border: 0; border-radius: 11px; background: transparent; color: var(--ink, #15202d); font-size: 1.25rem; line-height: 1; }
+.pdp-stepper button:enabled:hover { background: var(--surface, #f4f6f8); }
+.pdp-stepper button:disabled { color: #9ca8b3; }
+
+.cart-amount { display: inline-grid; overflow: hidden; vertical-align: bottom; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cart-amount > span { grid-area: 1 / 1; }
+
+.nav-counter {
     flex: 0 0 17px;
     box-sizing: border-box;
     width: 17px;
@@ -1315,10 +1329,10 @@ h6 {
     padding: 0;
     overflow: hidden;
 }
-.wishlist-counter-value {
+.nav-counter-value, .nav-counter .counter-outgoing {
     position: absolute;
     inset: 0;
-    font-size: min(10px, calc(26px / var(--wishlist-count-digits, 1)));
+    font-size: min(10px, calc(26px / var(--nav-count-digits, 1)));
     white-space: nowrap;
 }
 

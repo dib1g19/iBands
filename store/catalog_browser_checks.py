@@ -745,7 +745,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                             exiting = true;
                             const watch = loader.querySelector(".storefront-navigation-watch");
                             const elapsed = parseFloat(watch.style.getPropertyValue("--watch-offset"));
-                            const heading = document.querySelector("section.middle h1");
+                            const heading = document.querySelector("main h1");
                             const fade = getComputedStyle(loader);
                             console.debug(`watch handoff | ${heading?.textContent.trim()} | ${elapsed} | ${fade.opacity} | ${watch.dataset.readyFaces} | ${fade.animationName} | ${fade.animationDuration} | ${fade.pointerEvents}`);
                         }).observe(document, {subtree: true, attributes: true, attributeFilter: ["hidden", "data-handoff"]});
@@ -817,7 +817,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             with page.expect_navigation(url=product, wait_until="domcontentloaded"):
                 held.pop().continue_()
             page.unroute(product)
-            expect(page.locator("section.middle h1")).to_contain_text("Sunset")
+            expect(page.locator("main h1")).to_contain_text("Sunset")
             expect(watch).to_be_hidden()
             self.assertEqual(shown_messages, [])
             self.assertTrue(photos)
@@ -1130,8 +1130,8 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         product.save(update_fields=["price"])
         small = Size.objects.create(name="Small")
         large = Size.objects.create(name="Large")
-        watch = DeviceModel.objects.create(name="Watch 6")
-        other = DeviceModel.objects.create(name="Watch 7")
+        watch = DeviceModel.objects.create(name="Series 1/2/3 42mm")
+        other = DeviceModel.objects.create(name="Series 10 42mm")
         ProductItem.objects.create(product=product, size=small, quantity=0).device_models.add(watch)
         ProductItem.objects.create(
             product=product, size=small, quantity=3, price_delta=Decimal("4.50"),
@@ -1146,23 +1146,144 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     page = context.new_page()
                     page.goto(self.live_server_url + product_path)
                     button = page.locator("button.add_to_cart")
+                    plus = page.get_by_role("button", name="Увеличи количеството")
+                    minus = page.get_by_role("button", name="Намали количеството")
                     expect(button).to_be_disabled()
+                    expect(plus).to_be_disabled()
+                    expect(minus).to_be_disabled()
+                    expect(page.get_by_label(other.name, exact=True)).not_to_be_checked()
                     page.get_by_text("Large", exact=True).click()
-                    page.get_by_label("Watch 6", exact=True).press("Space")
+                    page.get_by_label(watch.name, exact=True).press("Space")
                     expect(button).to_be_disabled()
+                    expect(plus).to_be_disabled()
+                    expect(minus).to_be_disabled()
                     expect(page.locator(".stock-indicator")).to_have_text("Няма наличност")
                     page.get_by_text("Small", exact=True).click()
                     expect(button).to_be_enabled()
                     expect(page.locator(".stock-indicator")).to_have_text("В наличност")
                     expect(page.locator(".price-regular").first).to_contain_text("29,50")
+                    quantity = page.locator("#pdp-quantity")
+                    expect(quantity).to_have_attribute("max", "3")
+                    quantity.fill("4")
+                    self.assertFalse(quantity.evaluate("el => el.checkValidity()"))
+                    expect(plus).to_be_disabled()
+                    quantity.fill("1")
+                    expect(minus).to_be_disabled()
+                    page.locator(".pdp-stepper").evaluate("""stepper => {
+                        window.quantityRolls = [];
+                        stepper.addEventListener("click", () => {
+                            const field = stepper.querySelector(".quantity");
+                            const old = stepper.querySelector(".counter-outgoing");
+                            const start = field.getAnimations()[0]?.effect.getKeyframes()[0].transform;
+                            window.quantityRolls.push([old?.textContent, field.value, start]);
+                        });
+                    }""")
+                    plus.click()
+                    plus.press("Enter")
+                    expect(quantity).to_have_value("3")
+                    expect(plus).to_be_disabled()
+                    minus.click()
+                    expect(quantity).to_have_value("2")
+                    rolls = page.evaluate("window.quantityRolls")
+                    self.assertEqual([(old, new) for old, new, _ in rolls], [("1", "2"), ("2", "3"), ("3", "2")])
+                    for (_, _, transform), direction in zip(rolls, [100, 100, -100]):
+                        self.assertEqual(re.findall(r"-?\d+%", transform), [f"{direction}%"])
+                    expect(page.locator(".pdp-stepper .counter-outgoing")).to_have_count(0)
+                    held = []
+                    page.route("**/add-to-cart/", lambda route: held.append(route))
+                    with page.expect_request("**/add-to-cart/"):
+                        button.click()
+                    expect(button).to_have_attribute("aria-busy", "true")
+                    expect(button).to_have_css("background-color", "rgb(0, 113, 227)")
+                    expect(plus).to_be_disabled()
+                    expect(minus).to_be_disabled()
+                    check = button.locator(".pdp-cart-check")
+                    expect(check).to_have_css("visibility", "hidden")
+                    held.pop().fulfill(status=409, content_type="application/json", body='{"error":"Недостатъчна наличност."}')
+                    expect(page.locator(".pdp-feedback")).to_have_text("Недостатъчна наличност.")
+                    expect(button).to_be_enabled()
+                    expect(page.get_by_label(watch.name, exact=True)).to_be_checked()
+                    expect(page.locator(".pdp-cart-link")).to_be_hidden()
+                    expect(check).to_have_css("visibility", "hidden")
+                    expect(page.locator("#cart-count")).to_have_text("0")
+                    page.unroute("**/add-to-cart/")
+                    page.evaluate("""$(document).one('ajaxSuccess', () => {
+                        window.headerCartMoved = ['.cart-nav-icon', '#cart-count .nav-counter-value']
+                            .every(selector => document.querySelector(selector).getAnimations().length > 0);
+                    })""")
+                    page.evaluate("""$(document).one('ajaxSend', () => {
+                        const form = document.getElementById('purchase');
+                        window.buyWasPending = form.getAttribute('aria-busy') === 'true'
+                            && form.querySelector('button.add_to_cart').disabled
+                            && form.querySelector('[name=model]:checked').disabled;
+                        form.requestSubmit();
+                    })""")
                     with page.expect_response("**/add-to-cart/") as response:
                         button.click()
                     self.assertEqual(response.value.request.method, "POST")
                     self.assertEqual(response.value.status, 200)
+                    self.assertTrue(page.evaluate("window.buyWasPending"))
+                    self.assertEqual(response.value.json()["current_qty"], 2)
+                    expect(page.locator("#cart-count")).to_have_text("2")
+                    self.assertTrue(page.evaluate("window.headerCartMoved"))
+                    expect(page.locator(".pdp-cart-link")).to_be_visible()
+                    expect(check).to_have_css("visibility", "visible")
+                    expect(check).to_have_css("animation-name", "pdp-cart-check")
+                    page.emulate_media(reduced_motion="reduce")
+                    expect(check).to_have_css("visibility", "visible")
+                    expect(check).to_have_css("animation-name", "none")
+                    expect(quantity).to_have_attribute("max", "1")
+                    expect(quantity).to_have_value("1")
+                    expect(plus).to_be_disabled()
+                    expect(minus).to_be_disabled()
                     page.goto(self.live_server_url + "/cart/")
                     expect(page.locator("[data-unit-price]")).to_have_attribute("data-unit-price", "29.50")
-                    page.locator('.update_cart_qty[data-update_type="increase"]').click()
-                    expect(page.locator('[class^="item_sub_total_"]')).to_contain_text("59,00")
+                    cart_stepper = page.locator("[data-cart-item]")
+                    cart_quantity = cart_stepper.locator("input")
+                    cart_plus = cart_stepper.get_by_role("button", name="Увеличи количеството")
+                    cart_minus = cart_stepper.get_by_role("button", name="Намали количеството")
+                    expect(cart_quantity).to_have_value("2")
+                    expect(cart_quantity).to_have_attribute("max", "3")
+                    page.emulate_media(reduced_motion="no-preference")
+                    page.evaluate("""$(document).on('ajaxSuccess', () => {
+                        const values = document.querySelectorAll('[data-cart-item] input, .cart-amount > [data-value]');
+                        window.cartRolls = Array.from(values, el => el.getAnimations()[0]?.effect.getKeyframes()[0].transform);
+                    })""")
+                    cart_plus.click()
+                    expect(cart_quantity).to_have_value("3")
+                    expect(cart_plus).to_be_disabled()
+                    rolls = page.evaluate("window.cartRolls")
+                    self.assertEqual(len(rolls), 3)
+                    self.assertTrue(all(re.findall(r"-?\d+%", roll) == ["100%"] for roll in rolls))
+                    expect(page.locator("#cart-order-subtotal")).to_have_text("88,50 €")
+                    cart_minus.press("Enter")
+                    expect(cart_quantity).to_have_value("2")
+                    expect(cart_plus).to_be_enabled()
+                    self.assertTrue(all("-100%" in roll for roll in page.evaluate("window.cartRolls")))
+                    expect(page.locator("#cart-order-subtotal")).to_have_text("59,00 €")
+                    page.emulate_media(reduced_motion="reduce")
+                    cart_minus.click()
+                    expect(cart_minus).to_be_disabled()
+                    expect(cart_quantity).to_have_value("1")
+                    self.assertEqual(page.evaluate("window.cartRolls"), [None, None, None])
+                    expect(page.locator('[class^="item_sub_total_"]')).to_contain_text("29,50")
+                    expect(page.locator("#cart-count .nav-counter-value")).to_have_text("1")
+                    page.goto(self.live_server_url + product_path)
+                    expect(page.locator("#cart-count")).to_have_text("1")
+                    page.get_by_label(watch.name, exact=True).check()
+                    page.get_by_text("Small", exact=True).click()
+                    plus.click()
+                    expect(page.locator(".pdp-stepper .counter-outgoing")).to_have_count(0)
+                    self.assertEqual(quantity.evaluate("el => el.getAnimations().length"), 0)
+                    expect(plus).to_be_disabled()
+                    page.evaluate("""$(document).one('ajaxSuccess', () => {
+                        window.headerCartStill = ['.cart-nav-icon', '#cart-count .nav-counter-value']
+                            .every(selector => document.querySelector(selector).getAnimations().length === 0);
+                    })""")
+                    button.click()
+                    expect(page.locator(".pdp-cart-link")).to_be_visible()
+                    expect(page.locator("#cart-count")).to_have_text("3")
+                    self.assertTrue(page.evaluate("window.headerCartStill"))
                     context.close()
                     browser.close()
 

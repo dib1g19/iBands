@@ -23,45 +23,107 @@ $(document).ready(function () {
     }
     const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
-    $(document).on("click", ".add_to_cart", function () {
-        const button_el = $(this);
-        const id = button_el.attr("data-id");
-        const qty = $(".quantity").val();
-        const size = $("input[name='size']:checked").val();
-        const model = $("input[name='model']:checked").val();
-        // Mystery box extras (if present on page)
-        const note = $("#mystery-note").length ? $("#mystery-note").val() : undefined;
-        const selectedDevices = $("input[name='mystery_devices[]']:checked, input[name='mystery_devices']:checked").map(function () { return $(this).val(); }).get();
+    const motionAllowed = window.matchMedia("(prefers-reduced-motion: no-preference)");
 
-        const payload = {
-            id: id,
-            qty: qty,
-            size: size,
-            model: model,
-        };
-        if (note) payload.note = note;
-        if (selectedDevices && selectedDevices.length) payload.mystery_devices = selectedDevices;
+    function animateStorefront(element, keyframes, options) {
+        if (!motionAllowed.matches || !element?.animate) return;
+        const styles = getComputedStyle(document.documentElement);
+        return element.animate(keyframes, {
+            duration: parseFloat(styles.getPropertyValue("--motion-fast")) || 180,
+            easing: styles.getPropertyValue("--motion-ease").trim() || "ease-out",
+            ...options,
+        });
+    }
 
+    function updateHeaderCounter(badge, count, replay = false) {
+        if (!badge) return;
+        const value = badge.querySelector(".nav-counter-value");
+        if (!value) {
+            badge.textContent = count;
+            return;
+        }
+        const previous = value.textContent;
+        if (!replay && previous === String(count)) return;
+
+        value.textContent = count;
+        value.style.setProperty("--nav-count-digits", String(count).length);
+        rollStorefrontCount(value, previous, count);
+    }
+
+    function rollStorefrontCount(value, previous, count, previousText = previous) {
+        const badge = value.parentElement;
+        badge.querySelector(".counter-outgoing")?.remove();
+        value.getAnimations?.().forEach(animation => animation.cancel());
+        const direction = Number(count) >= Number(previous) ? 1 : -1;
+        if (!animateStorefront(value, {transform: [`translateY(${direction * 100}%)`, "translateY(0)"]})) return;
+        const outgoing = document.createElement("span");
+        outgoing.className = "counter-outgoing";
+        outgoing.textContent = previousText;
+        outgoing.style.setProperty("--nav-count-digits", String(previous).length);
+        outgoing.setAttribute("aria-hidden", "true");
+        badge.append(outgoing);
+        const slide = animateStorefront(outgoing, {transform: ["translateY(0)", `translateY(${-direction * 100}%)`]});
+        const removeOutgoing = () => outgoing.remove();
+        slide.finished.then(removeOutgoing, removeOutgoing);
+    }
+
+    window.rollStorefrontCount = rollStorefrontCount;
+
+    function pulseHeaderIcon(selector, added) {
+        const icon = document.querySelector(selector);
+        icon?.getAnimations?.().forEach(animation => animation.cancel());
+        if (added) {
+            animateStorefront(icon, [
+                {transform: "scale(.92)", easing: "ease-out"},
+                {transform: "scale(1.15)", offset: .45, easing: "ease-out"},
+                {transform: "scale(1)"},
+            ], {duration: 250, easing: "linear"});
+        }
+    }
+
+    function addToCart(button, form) {
+        const button_el = $(button);
+        if (button.disabled || button.getAttribute("aria-busy") === "true") return;
+        const id = button.dataset.id;
+        const qty = Number($(".quantity", form || document).val());
+        const price = Number(button.dataset.price);
+        const size = $("input[name='size']:checked", form || document).val() || null;
+        const model = $("input[name='model']:checked", form || document).val() || null;
+        const feedback = form?.querySelector(".pdp-feedback");
+        const cartLink = form?.querySelector(".pdp-cart-link");
+        const data = form ? $(form).serialize() : {id, qty, size, model};
+        const fields = form ? $(form).find("input:enabled:not([type=hidden]), textarea:enabled, [data-quantity-step]:enabled") : $();
+        fields.prop("disabled", true);
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        form?.setAttribute("aria-busy", "true");
+        if (feedback) feedback.textContent = "Добавяне в количката…";
+        if (cartLink) cartLink.hidden = true;
+        let added = null;
         $.ajax({
-            url: "/add-to-cart/",
+            url: form?.dataset.cartUrl || "/add-to-cart/",
             type: "POST",
             headers: {"X-CSRFToken": csrfToken},
-            data: payload,
+            dataType: "json",
+            data,
             success: function (response) {
-                console.log(response);
-                Toast.fire({
-                    icon: "success",
-                    html:
-                        response.message +
-                        '<br><a href="/cart/" class="btn btn-sm btn-primary mt-2 w-100">Виж количката</a>',
-                });
+                added = {size, model, qty};
+                updateHeaderCounter(document.querySelector(".total_cart_items"), response.total_cart_items, true);
+                pulseHeaderIcon(".cart-nav-icon", true);
+                if (feedback) {
+                    feedback.textContent = response.message;
+                    cartLink.hidden = false;
+                } else {
+                    Toast.fire({icon: "success", html: response.message +
+                        '<br><a href="/cart/" class="btn btn-sm btn-primary mt-2 w-100">Виж количката</a>'});
+                }
                 if (typeof gtag === "function") {
                     const gtagData = {
                         "items": [{
                             "id": id,
                             "name": button_el.attr("data-name") || "",
                             "category": button_el.attr("data-category") || "",
-                            "price": parseFloat(button_el.attr("data-price")),
+                            "price": price,
                             "quantity": parseInt(qty),
                             "currency": "EUR"
                         }]
@@ -73,7 +135,7 @@ $(document).ready(function () {
                         content_ids: [id],
                         content_name: button_el.attr("data-name") || "",
                         content_category: button_el.attr("data-category") || "",
-                        value: parseFloat(button_el.attr("data-price")),
+                        value: price,
                         currency: "EUR",
                         contents: [{
                             id: id,
@@ -82,36 +144,53 @@ $(document).ready(function () {
                     };
                     fbq('track', 'AddToCart', fbqData);
                 }
-                $(".total_cart_items").text(response.total_cart_items);
             },
-            error: function (xhr, status, error) {
-                console.log("Error Status: " + xhr.status); // Logs the status code, e.g., 400
-                console.log("Response Text: " + xhr.responseText); // Logs the actual response text (JSON string)
-                try {
-                    let errorResponse = JSON.parse(xhr.responseText);
-                    console.log("Error Message: " + errorResponse.error);
-                    Toast.fire({
-                        icon: "error",
-                        title: errorResponse.error,
-                    });
-                } catch (e) {
-                    console.log("Could not parse JSON response");
-                }
-                console.log("Error: " + xhr.status + " - " + error);
+            error: function (xhr) {
+                const message = xhr.responseJSON?.error || "Количката не можа да се обнови. Опитайте отново.";
+                if (feedback) feedback.textContent = message;
+                else Toast.fire({icon: "error", title: message});
+            },
+            complete: function () {
+                fields.prop("disabled", false);
+                form?.removeAttribute("aria-busy");
+                button.removeAttribute("aria-busy");
+                button.disabled = false;
+                (form || document).dispatchEvent(new CustomEvent("product-cart-complete", {detail: added}));
             },
         });
+    }
+
+    $(document).on("submit", "#purchase", function (event) {
+        event.preventDefault();
+        addToCart(this.querySelector(".add_to_cart"), this);
     });
+    $(document).on("click", ".add_to_cart[type=button]", function () { addToCart(this); });
+
+    function updateCartAmount(element, amount) {
+        const previous = Number(element.dataset.value);
+        const next = parseNumber(amount);
+        if (previous === next) return;
+        const previousText = element.textContent;
+        element.dataset.value = String(next);
+        element.textContent = formatDualCurrency(next);
+        rollStorefrontCount(element, previous, next, previousText);
+    }
 
     function updateCartTotals(response) {
-        $(".total_cart_items").text(response.total_cart_items);
-        $(".cart_sub_total").text(formatDualCurrency(response.cart_sub_total));
-        const subtotal = document.getElementById("cart-order-subtotal");
-        if (subtotal) subtotal.dataset.value = String(response.cart_sub_total).replace(/[,\s]/g, "");
+        updateHeaderCounter(document.querySelector(".total_cart_items"), response.total_cart_items);
+        updateCartAmount(document.getElementById("cart-order-subtotal"), response.cart_sub_total);
         for (const [id, line] of Object.entries(response.lines)) {
             const unit = document.getElementById("item-price-" + id);
             if (!unit) continue;
-            $(".item-qty-" + id).val(line.qty);
-            $(".item_sub_total_" + id).text(formatDualCurrency(line.sub_total));
+            const quantity = document.getElementById("cart-qty-" + id);
+            const previous = quantity.value;
+            quantity.value = line.qty;
+            quantity.max = line.max_qty;
+            const stepper = quantity.closest("[data-cart-item]");
+            stepper.querySelector('[data-quantity-step="-1"]').disabled = line.qty <= 1;
+            stepper.querySelector('[data-quantity-step="1"]').disabled = line.qty >= line.max_qty;
+            if (previous !== quantity.value) rollStorefrontCount(quantity, previous, line.qty);
+            updateCartAmount(document.querySelector(".item_sub_total_" + id), line.sub_total);
             unit.dataset.unitPrice = line.unit_price;
             unit.textContent = formatDualCurrency(line.free_units >= line.qty ? 0 : line.unit_price);
             const promo = document.getElementById("promo-free-" + id);
@@ -121,155 +200,53 @@ $(document).ready(function () {
         window.FreeShippingWidget?.update?.();
     }
 
-    $(document).on("click", ".update_cart_qty", function () {
-        const button_el = $(this);
-        const update_type = button_el.attr("data-update_type");
-        const item_id = button_el.attr("data-item_id");
-        var current_qty = parseInt($(".item-qty-" + item_id).val());
-
-        // Default to increment/decrement by 1
-        var change_by = update_type === "increase" ? 1 : -1;
-
-        // Prevent decreasing below 1
-        if (update_type === "decrease" && current_qty <= 1) {
-            return;
-        }
-
-        // Optimistically update the input field for UX
-        $(".item-qty-" + item_id).val(current_qty + change_by);
-
+    $(document).on("click", "[data-cart-item] [data-quantity-step], .delete_cart_item", function () {
+        const controls = this.closest("#cart-controls");
+        if (controls.disabled || this.disabled) return;
+        const stepper = this.closest("[data-cart-item]");
+        const itemId = stepper ? stepper.dataset.cartItem : this.dataset.item_id;
+        const data = {item_id: itemId};
+        if (stepper) data.qty = this.dataset.quantityStep;
+        const focused = document.activeElement;
+        controls.disabled = true;
         $.ajax({
-            url: "/add-to-cart/",
+            url: stepper ? "/add-to-cart/" : "/delete-cart-item/",
             type: "POST",
             headers: {"X-CSRFToken": csrfToken},
-            data: {
-                item_id: item_id,
-                qty: change_by,
-            },
-            success: function (response) {
-                Toast.fire({
-                    icon: "success",
-                    title: response.message,
-                });
-                if (update_type === "increase") {
-                    button_el.html('<i class="fas fa-plus fa-xs"></i>');
-                } else {
-                    button_el.html('<i class="fas fa-minus fa-xs"></i>');
-                }
+            dataType: "json",
+            data,
+            success: response => {
                 updateCartTotals(response);
-                if (!response.current_qty) $(".item_div_" + item_id).addClass("d-none");
+                if (!response.lines[itemId]) $(".item_div_" + itemId).addClass("d-none");
+                Toast.fire({icon: "success", title: response.message});
             },
-            error: function (xhr, status, error) {
-                // Rollback change if there is an error
-                $(".item-qty-" + item_id).val(current_qty);
-                try {
-                    let errorResponse = JSON.parse(xhr.responseText);
-                    console.log("Error Message: " + errorResponse.error);
-                    alert(errorResponse.error);
-                } catch (e) {
-                    console.log("Could not parse JSON response");
+            error: xhr => {
+                if (xhr.responseJSON?.lines) updateCartTotals(xhr.responseJSON);
+                Toast.fire({icon: "error", title: xhr.responseJSON?.error || "Количката не можа да се обнови. Опитайте отново."});
+            },
+            complete: () => {
+                controls.disabled = false;
+                if (focused === this && document.activeElement === document.body && stepper) {
+                    const target = this.disabled ? stepper.querySelector(".quantity") : this;
+                    target?.focus({preventScroll: true});
                 }
-                console.log("Error: " + xhr.status + " - " + error);
             },
         });
     });
 
-    $(document).on("click", ".delete_cart_item", function () {
-        const button_el = $(this);
-        const item_id = button_el.attr("data-item_id");
-
-        $.ajax({
-            url: "/delete-cart-item/",
-            type: "POST",
-            headers: {"X-CSRFToken": csrfToken},
-            data: {
-                item_id: item_id,
-            },
-            beforeSend: function () {
-                button_el.html('<i class="fas fa-spinner fa-spin"></i>');
-            },
-            success: function (response) {
-                Toast.fire({
-                    icon: "success",
-                    title: response.message,
-                });
-                updateCartTotals(response);
-                $(".item_div_" + item_id).addClass("d-none");
-            },
-            error: function (xhr, status, error) {
-                console.log("Error Status: " + xhr.status);
-                console.log("Response Text: " + xhr.responseText);
-                try {
-                    let errorResponse = JSON.parse(xhr.responseText);
-                    console.log("Error Message: " + errorResponse.error);
-                    alert(errorResponse.error);
-                } catch (e) {
-                    console.log("Could not parse JSON response");
-                }
-                console.log("Error: " + xhr.status + " - " + error);
-            },
-        });
-    });
-
-    const wishlistMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
     const wishlistButton = ".add_to_wishlist[data-product_id]";
     const pendingWishlistProducts = new Set();
     const confirmedWishlistProducts = new Map();
     const wishlistSwaps = new WeakMap();
     let wishlistRevision = 0;
     let wishlistQueue = Promise.resolve();
-    let wishlistPulse;
-
-    function animateWishlist(element, keyframes, options) {
-        if (!wishlistMotion.matches || !element?.animate) return;
-        const styles = getComputedStyle(document.documentElement);
-        return element.animate(keyframes, {
-            duration: parseFloat(styles.getPropertyValue("--motion-fast")) || 180,
-            easing: styles.getPropertyValue("--motion-ease").trim() || "ease-out",
-            ...options,
-        });
-    }
-
-    function updateWishlistCounter(badge, count) {
-        const value = badge.querySelector(".wishlist-counter-value");
-        if (!value) {
-            badge.textContent = count;
-            return;
-        }
-        const previous = value.textContent;
-        if (previous === String(count)) return;
-
-        badge.querySelector(".wishlist-counter-outgoing")?.remove();
-        value.getAnimations?.().forEach(animation => animation.cancel());
-        const outgoing = value.cloneNode(true);
-        value.textContent = count;
-        value.style.setProperty("--wishlist-count-digits", String(count).length);
-        const direction = count > Number(previous) ? 1 : -1;
-
-        if (!animateWishlist(value, {transform: [`translateY(${direction * 100}%)`, "translateY(0)"]})) return;
-        outgoing.classList.add("wishlist-counter-outgoing");
-        outgoing.setAttribute("aria-hidden", "true");
-        badge.append(outgoing);
-        const slide = animateWishlist(outgoing, {transform: ["translateY(0)", `translateY(${-direction * 100}%)`]});
-        const removeOutgoing = () => outgoing.remove();
-        slide.finished.then(removeOutgoing, removeOutgoing);
-    }
 
     function confirmWishlistUpdate(response) {
         $("#wishlist-status").text(response.message);
         if (response.total_wishlist_items !== undefined) {
-            document.querySelectorAll(".total_wishlist_items").forEach(badge => {
-                updateWishlistCounter(badge, response.total_wishlist_items);
-            });
+            updateHeaderCounter(document.querySelector(".total_wishlist_items"), response.total_wishlist_items);
         }
-        wishlistPulse?.cancel();
-        if (response.status === "added") {
-            wishlistPulse = animateWishlist(document.querySelector(".wishlist-nav-icon"), [
-                {transform: "scale(.92)", easing: "ease-out"},
-                {transform: "scale(1.15)", offset: .45, easing: "ease-out"},
-                {transform: "scale(1)"},
-            ], {duration: 250, easing: "linear"});
-        }
+        pulseHeaderIcon(".wishlist-nav-icon", response.status === "added");
     }
 
     function updateWishlist(url, data, onSuccess, onComplete) {
@@ -346,7 +323,8 @@ $(document).ready(function () {
         }
     });
 
-    $(document).on("click", wishlistButton, function () {
+    $(document).on("click", wishlistButton, function (event) {
+        event.preventDefault();
         const button = this;
         const productId = button.dataset.product_id;
         if (pendingWishlistProducts.has(productId) || button.closest('#catalog-shell[aria-busy="true"]')) return;
@@ -378,9 +356,9 @@ $(document).ready(function () {
         const grid = list.querySelector("[data-wishlist-grid]");
         const nextGrid = updated.querySelector("[data-wishlist-grid]");
         const heading = list.querySelector("[data-wishlist-heading]");
-        const fade = card.isConnected && animateWishlist(card, {opacity: [1, 0]}, {fill: "forwards"});
+        const fade = card.isConnected && animateStorefront(card, {opacity: [1, 0]}, {fill: "forwards"});
         if (fade) {
-            animateWishlist(card.querySelector("[data-wishlist-remove] .fa-trash"), [
+            animateStorefront(card.querySelector("[data-wishlist-remove] .fa-trash"), [
                 {transform: "rotate(0deg)"},
                 {transform: "rotate(-15deg)", offset: .4},
                 {transform: "rotate(0deg)"},
@@ -408,7 +386,7 @@ $(document).ready(function () {
             const to = entry.getBoundingClientRect();
             const x = from.left - to.left;
             const y = from.top - to.top;
-            if (x || y) animateWishlist(entry, {transform: [`translate(${x}px, ${y}px)`, "translate(0, 0)"]});
+            if (x || y) animateStorefront(entry, {transform: [`translate(${x}px, ${y}px)`, "translate(0, 0)"]});
         }
 
         if (focusNext) {

@@ -37,7 +37,7 @@
       var saved = parseNumeric(savedElem && savedElem.dataset && savedElem.dataset.value)
       return Math.max(0, subtotal - saved)
     }
-    // Cart page hidden span
+    // Cart merchandise total
     var cartSub = document.getElementById('cart-order-subtotal')
     if (cartSub) {
       return parseNumeric(cartSub.dataset && cartSub.dataset.value)

@@ -158,13 +158,11 @@
     baseSale: {{ display_sale|default:0|floatformat:"2u" }},
     hasSale: {% if display_sale is not None %}true{% else %}false{% endif %},
     skuData: JSON.parse(document.getElementById("sku-data").textContent),
-        hasSkus: {{ has_skus|yesno:"true,false" }},
-        requiresSize: {{ sizes|yesno:"true,false" }},
-        requiresModel: {{ device_models|yesno:"true,false" }},
-    fallbackMaxQty: {{ product.stock|default:0|floatformat:"0u" }}
+    requiresSize: {{ sizes|yesno:"true,false" }},
+    requiresModel: {{ device_models|yesno:"true,false" }},
   };
 </script>
-<script src="{% static 'assets/js/sku-price-stock.js' %}?v=2"></script>
+<script src="{% static 'assets/js/sku-price-stock.js' %}?v=3"></script>
 <script src="{% static 'assets/js/botw_countdown.js' %}"></script>
 <script src="{% static 'assets/js/botw_history.js' %}"></script>
 {% endblock %}

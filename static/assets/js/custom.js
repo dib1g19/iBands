@@ -41,7 +41,8 @@ $(function () {
     }
 
     // Product Preview
-    $(".sp-wrap").smoothproducts();
+    const preview = $(".sp-wrap");
+    if (preview.length) preview.smoothproducts();
 
     // Hamburger menu toggle logic (open/close mobile nav)
     $(document).on("click", ".nav-toggle", function (e) {

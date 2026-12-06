@@ -1,0 +1,12 @@
+<fieldset class="pdp-options">
+    <legend>{{ label }}</legend>
+    {% if help %}<p class="pdp-hint">{{ help }}</p>{% endif %}
+    <div class="pdp-choices">
+        {% for option in options %}
+            <label for="{{ field }}-{{ option.pk }}">
+                <input type="radio" name="{{ field }}" id="{{ field }}-{{ option.pk }}" value="{{ option.name }}" required {% if option.name == current %}checked{% endif %}>
+                <span>{{ option.name }}</span>
+            </label>
+        {% endfor %}
+    </div>
+</fieldset>

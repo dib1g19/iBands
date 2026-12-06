@@ -2,6 +2,7 @@ import time
 
 from django.core.cache import cache
 from django.conf import settings
+from django.db.models import Sum
 from customer.utils import wishlist_owner
 from store.catalog.taxonomy import Taxonomy
 from store.utils import session_cart
@@ -34,7 +35,7 @@ def navigation_context(request):
         category_tree = get_category_tree()
     return {
         "category_tree": category_tree,
-        "total_cart_items": session_cart(request).count(),
+        "total_cart_items": session_cart(request).aggregate(units=Sum("qty", default=0))["units"],
         "wishlist_count": wishlist_owner(request).filter(product__status="published").count(),
     }
 

@@ -39,7 +39,7 @@ class CatalogPurchaseTests(TestCase):
     def test_page_and_cart_use_same_purchasable_variant_when_duplicate_is_sold_out(self):
         page = self.client.get(self.product.get_absolute_url())
         self.assertEqual([item for item in page.context["sku_data"] if item["model"] == "Watch 6"],
-                         [{"size": "Small", "model": "Watch 6", "delta": 4.50, "qty": 3}])
+                         [{"size": "Small", "model": "Watch 6", "delta": 4.50, "stock": 3, "qty": 3, "pool": self.available.pk, "fit": ""}])
         self.assertContains(page, "25.00")
         self.assertEqual(self.add(model="Watch 8").status_code, 409)
         self.assertEqual(self.add(model="").status_code, 409)
@@ -54,6 +54,97 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(self.client.post(reverse("store:add_to_cart"), update).status_code, 409)
         line.refresh_from_db()
         self.assertEqual((line.qty, line.price, line.sub_total), (3, Decimal("29.50"), Decimal("88.50")))
+
+    def test_cart_count_tracks_units_across_variants_and_removals(self):
+        self.assertEqual(self.add().json()["total_cart_items"], 1)
+        self.assertEqual(self.add().json()["total_cart_items"], 2)
+        self.assertEqual(self.add(qty=2, size="Large", model="Watch 8").json()["total_cart_items"], 4)
+        self.assertEqual(self.client.get(self.product.get_absolute_url()).context["total_cart_items"], 4)
+        large = Cart.objects.get(size="Large")
+        update = self.client.post(reverse("store:add_to_cart"), {"item_id": large.pk, "qty": -1})
+        self.assertEqual(update.json()["total_cart_items"], 3)
+        for line, remaining in [(large, 2), (Cart.objects.get(size="Small"), 0)]:
+            removed = self.client.post(reverse("store:delete_cart_item"), {"item_id": line.pk})
+            self.assertEqual(removed.json()["total_cart_items"], remaining)
+        self.assertEqual(self.client.get(self.product.get_absolute_url()).context["total_cart_items"], 0)
+
+    def test_cart_limits_follow_shared_stock_after_edits_and_stock_changes(self):
+        self.add(qty=2)
+        result = self.add(model="Watch 7").json()
+        first = Cart.objects.get(model="Watch 6")
+        second = Cart.objects.get(model="Watch 7")
+        self.assertEqual(result["lines"][str(first.pk)]["max_qty"], 2)
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 1)
+        page = self.client.get(reverse("store:cart"))
+        self.assertEqual({row.pk: row.max_qty for row in page.context["items"]}, {first.pk: 2, second.pk: 1})
+        edit = reverse("store:add_to_cart")
+        result = self.client.post(edit, {"item_id": first.pk, "qty": -1}).json()
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 2)
+        ProductItem.objects.filter(pk=self.available.pk).update(quantity=1)
+        conflict = self.client.post(edit, {"item_id": second.pk, "qty": 1})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["lines"][str(second.pk)]["max_qty"], 0)
+        result = self.client.post(reverse("store:delete_cart_item"), {"item_id": first.pk}).json()
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 1)
+
+    def test_cart_can_reduce_a_line_when_product_stock_has_dropped(self):
+        product = Product.objects.create(name="Cable", sku="CABLE", category=self.category, stock=3, price=10)
+        edit = reverse("store:add_to_cart")
+        self.client.post(edit, {"id": product.pk, "qty": 3})
+        line = Cart.objects.get()
+        Product.objects.filter(pk=product.pk).update(stock=1)
+        result = self.client.post(edit, {"item_id": line.pk, "qty": -1}).json()
+        self.assertEqual(result["lines"][str(line.pk)]["max_qty"], 1)
+        self.assertEqual(result["current_qty"], 2)
+        self.assertEqual(result["cart_sub_total"], "20.00")
+
+    def test_colour_links_require_curated_family_and_public_product(self):
+        sibling = Product.objects.create(name="Orange", sku="ORANGE", category=self.category)
+        hidden = Product.objects.create(name="Hidden", sku="HIDDEN", category=self.category, status="disabled")
+        url = self.product.get_absolute_url()
+        self.assertFalse(self.client.get(url).context["colorways"])
+        Category.objects.filter(pk=self.category.pk).update(is_color_family=True)
+        page = self.client.get(url)
+        self.assertEqual(page.context["colorways"], [sibling])
+        self.assertContains(page, sibling.get_absolute_url())
+        self.assertNotContains(page, hidden.get_absolute_url())
+        self.assertFalse(page.context["products"])
+        ProductItem.objects.create(product=sibling, size=self.small, quantity=1).device_models.add(self.watch6)
+        selection = {"size": "Small", "model": "Watch 6"}
+        selected = self.client.get(url, selection)
+        self.assertContains(selected, sibling.get_absolute_url() + "?size=Small&amp;model=Watch+6")
+        self.assertEqual(self.client.get(sibling.get_absolute_url(), selection).context["selected"]["qty"], 1)
+
+    def test_exact_generation_selects_its_price_fit_and_remaining_shared_stock(self):
+        newer = "Series 10 42mm"
+        legacy = "Series 1/2/3 42mm"
+        DeviceModel.objects.filter(pk=self.watch6.pk).update(name=newer)
+        DeviceModel.objects.filter(pk=self.watch8.pk).update(name=legacy)
+        ProductItem.objects.filter(pk=self.available.pk).update(wrist_fit="150–185 mm")
+        url = self.product.get_absolute_url()
+        self.assertIsNone(self.client.get(url).context["selected"])
+        self.assertIsNone(self.client.get(url, {"size": "Large", "model": newer}, follow=True).context["selected"])
+        self.assertEqual(self.add(qty=2, model="Watch 7").status_code, 200)
+        page = self.client.get(url, {"size": "Small", "model": newer})
+        self.assertEqual(page.context["selected"]["qty"], 1)
+        self.assertEqual(page.context["selected"]["fit"], "150–185 mm")
+        self.assertEqual(page.context["display_price"], Decimal("29.50"))
+        older = self.client.get(url, {"size": "Large", "model": legacy})
+        self.assertEqual(older.context["selected"]["fit"], "")
+        self.assertEqual(older.context["display_price"], Decimal("25"))
+
+    def test_native_form_reviews_then_purchases_the_same_selection(self):
+        url = self.product.get_absolute_url()
+        fields = {"id": self.product.pk, "size": "Small", "model": "Watch 6", "qty": 2}
+        page = self.client.post(url, {**fields, "review": "1"})
+        self.assertEqual(page.context["display_price"], Decimal("29.50"))
+        self.assertFalse(Cart.objects.exists())
+        fields.update(reviewed_size="Small", reviewed_model="Watch 6")
+        failure = self.client.post(url, {**fields, "qty": 4})
+        self.assertContains(failure, "Недостатъчна наличност.")
+        self.assertEqual(failure.context["selected"]["model"], "Watch 6")
+        self.assertRedirects(self.client.post(url, fields), reverse("store:cart"), fetch_redirect_response=False)
+        self.assertEqual(Cart.objects.get().qty, 2)
 
     def test_checkout_reprices_promotions_and_rejects_stale_stock_before_payment(self):
         Product.objects.filter(pk=self.product.pk).update(promo_type="buy_x_get_y", promo_buy_qty=1, promo_get_qty=1)
@@ -132,6 +223,6 @@ class CatalogPurchaseTests(TestCase):
         paid = Cart.objects.exclude(pk=free.pk).get()
         result = self.client.post(reverse("store:delete_cart_item"), {"item_id": paid.pk}).json()
         self.assertEqual(result["lines"][str(free.pk)], {
-            "qty": 1, "unit_price": "24.50", "sub_total": "24.50", "free_units": 0,
+            "qty": 1, "max_qty": 3, "unit_price": "24.50", "sub_total": "24.50", "free_units": 0,
         })
         self.assertEqual(result["cart_sub_total"], "24.50")

@@ -1,6 +1,6 @@
 from django.core.cache import cache
 from django.core import signing
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
@@ -45,7 +45,7 @@ from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import send_contact_notification_email, send_order_notification_email
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
-from store.inventory import PurchaseOptions, UnavailableSelection, product_items, validate_order_stock, validate_purchase
+from store.inventory import PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_items, validate_order_stock, validate_purchase
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -1677,6 +1677,7 @@ def listing_taxonomy(request, category):
     return taxonomy
 
 
+@require_http_methods(["GET", "HEAD", "POST"])
 def product_detail(request, category_path, product_slug):
     # Traverse the category path to resolve the correct category
     category = category_from_path(request, category_path)
@@ -1692,27 +1693,53 @@ def product_detail(request, category_path, product_slug):
     if product is None:
         raise Http404
 
-    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context()
+    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
+    cart_lines = session_cart(request).filter(product=product).values_list("size", "model", "qty")
+    variant_context = inventory.detail_context(cart_lines)
+    choices = variant_context["sku_data"]
+    data = request.POST if request.method == "POST" else request.GET
+    size, model = data.get("size") or None, data.get("model") or None
+    selected = next((row for row in choices if (row["size"], row["model"]) == (size, model)), None)
+    if request.method != "POST" and (size or model):
+        if not selected or not selected["qty"] or product.catalog_price is None or product.catalog_price + Decimal(str(selected["delta"])) < 0:
+            return redirect(product.get_absolute_url())
 
-    # Prepare related products (from the same category, exclude self)
-    related_products_list = (
-        public_products(listing_taxonomy(request, category)).filter(category=category).with_catalog_price()
-        .exclude(id=product.id)
-        .order_by("sku", "pk")
-        .select_related('category', 'category__parent', 'category__parent__parent')
-        .prefetch_related('gallery_images')
-    )
-    related_products = paginate_queryset(request, related_products_list, 12)
+    error = ""
+    if request.method == "POST" and "review" not in data:
+        if data.get("id") != str(product.pk) or data.get("item_id"):
+            return HttpResponseBadRequest()
+        if selected and (size or "", model or "") == (data.get("reviewed_size", ""), data.get("reviewed_model", "")):
+            response = add_to_cart(request)
+            if response.status_code == 200:
+                return redirect("store:cart")
+            error = json.loads(response.content)["error"]
+        else:
+            error = "Проверете избрания вариант и цената преди добавяне."
 
-    # Stock/variant details (all preloaded)
-    has_length_variant = any(
-        v.variant_type == "length" for v in product.variants.all()
-    )
-    has_specification_variant = any(
-        v.variant_type == "specification" for v in product.variants.all()
-    )
-    product_stock_range = range(1, variant_context["total_stock"] + 1)
+    deltas = [
+        row["delta"] for row in choices if row["qty"] and product.catalog_price is not None
+        and (not size or row["size"] == size) and (not model or row["model"] == model)
+        and product.catalog_price + Decimal(str(row["delta"])) >= 0
+    ]
+    delta = Decimal(str(selected["delta"] if selected else min(deltas, default=0)))
+    regular = product.price + delta if product.price is not None else None
+    price = product.catalog_price + delta if product.catalog_price is not None else None
+    others = public_products(listing_taxonomy(request, category)).exclude(pk=product.pk)
+    cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
+    colors = []
+    if category.is_color_family:
+        colors = list(others.filter(category=category).only("slug", "sku", "name", "image").order_by("sku", "pk"))
+        related_products = []
+        if category.parent_id:
+            # Show different designs instead of repeating their colourways in the recommendations.
+            related_products = (
+                cards.filter(category__parent_id=category.parent_id).exclude(category=category)
+                .order_by("category_id", "sku", "pk").distinct("category_id")[:4]
+            )
+    else:
+        related_products = paginate_queryset(request, cards.filter(category=category).order_by("sku", "pk"), 12)
 
+    gallery = [field for field in [product.image, *(shot.image for shot in product.gallery_images.all())] if field]
     # Breadcrumbs (use full path, using select_related category for zero extra queries)
     ancestors = get_category_ancestors(product.category)
     breadcrumbs = [{"label": "Начална Страница", "url": reverse("store:index")}]
@@ -1723,12 +1750,25 @@ def product_detail(request, category_path, product_slug):
 
     context = {
         "product": product,
-        "product_stock_range": product_stock_range,
+        "gallery": gallery,
+        "colorways": colors,
+        "category_path": category_path,
+        "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if selected and selected["qty"] else "",
         "products": related_products,
         "user_wishlist_products": get_user_wishlist_products(request),
         "breadcrumbs": breadcrumbs,
-        "has_length_variant": has_length_variant,
-        "has_specification_variant": has_specification_variant,
+        "selected": selected,
+        "display_regular": regular,
+        "display_price": price,
+        "price_varies": len(set(deltas)) > 1,
+        "can_purchase": selected and selected["qty"] and price is not None and price >= 0,
+        "cart_error": error,
+        "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
+        "posted_devices": request.POST.getlist("mystery_devices[]"),
+        "chosen_size": size,
+        "chosen_model": model,
+        "length_guide": next((v for v in product.variants.all() if v.variant_type == "length" and v.variant_items.all()), None),
+        "pickup_city": PICKUP_CITY,
         **variant_context,
         "display_sale": product.catalog_price if product.catalog_weekly or product.catalog_sale else None,
         "staff_preview": request.user.is_staff and product.status != "published",
@@ -1819,7 +1859,14 @@ def add_to_cart(request):
             matching = [item for item in siblings if item.pk != line.pk]
             price = validate_purchase([line, *matching])[0]
         except UnavailableSelection as exc:
-            return JsonResponse({"error": str(exc)}, status=409)
+            if change < 0 and line.price is not None:
+                # A cart that became overstocked can be reduced one unit at a time.
+                price = line.price
+            else:
+                result = {"error": str(exc)}
+                if item_id:
+                    result.update(cart_totals(list(lines)))
+                return JsonResponse(result, status=409)
         if not request.session.get("cart_id"):
             request.session["cart_id"] = token_hex(16)
             lines = session_cart(request)
@@ -1844,7 +1891,10 @@ def add_to_cart(request):
 def cart(request):
     lines = session_cart(request)
     recalc_cart_group_promos(lines)
-    items = lines.select_related("product__category__parent__parent")
+    items = list(lines.select_related("product__category__parent__parent"))
+    limits = cart_quantity_limits(items)
+    for item in items:
+        item.max_qty = limits[item.pk]
     cart_sub_total = lines.aggregate(sub_total=models.Sum("sub_total"))["sub_total"]
 
     if not items:
@@ -1868,11 +1918,12 @@ def cart(request):
 
 
 def cart_totals(lines):
+    limits = cart_quantity_limits(lines)
     return {
-        "total_cart_items": len(lines),
+        "total_cart_items": sum(item.qty or 0 for item in lines),
         "cart_sub_total": "{:,.2f}".format(sum(item.sub_total or 0 for item in lines)),
         "lines": {str(item.pk): {
-            "qty": item.qty,
+            "qty": item.qty, "max_qty": limits[item.pk],
             "unit_price": str(item.price),
             "sub_total": str(item.sub_total),
             "free_units": item.promo_free_units,

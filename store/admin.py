@@ -179,6 +179,7 @@ class ProductAdmin(iBandsModelAdmin):
                         size=item.size,
                         quantity=0,
                         price_delta=item.price_delta,
+                        wrist_fit=item.wrist_fit,
                     )
                     copy.device_models.set(item.device_models.all())
                 count += 1
@@ -316,6 +317,7 @@ class CategoryAdmin(iBandsModelAdmin):
         "marketing_image",
         "hover_image",
         "show_banner",
+        "is_color_family",
         "slug",
         "meta_title",
         "meta_description",
@@ -820,7 +822,7 @@ class BandOfTheWeekAdmin(iBandsModelAdmin):
 class ProductItemInline(admin.TabularInline):
     model = store_models.ProductItem
     extra = 0
-    fields = ["sku", "quantity", "price_delta", "device_models", "size"]
+    fields = ["sku", "quantity", "price_delta", "device_models", "size", "wrist_fit"]
     autocomplete_fields = ["size", "device_models"]
 
 

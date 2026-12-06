@@ -1,0 +1,7 @@
+<div class="pdp-stepper"{% if item %} data-cart-item="{{ item.pk }}" role="group" aria-label="Количество за {{ item.product.name }} {{ item.size|default:'' }} {{ item.model|default:'' }}"{% endif %}>
+    <button type="button" data-quantity-step="-1" aria-controls="{{ field_id }}" aria-label="Намали количеството" {% if not item %}hidden{% elif value <= 1 %}disabled{% endif %}>−</button>
+    <span class="pdp-quantity-field">
+        <input type="number" inputmode="numeric" class="quantity" id="{{ field_id }}" min="1" {% if max_qty != None %}max="{{ max_qty }}"{% endif %} value="{{ value }}" {% if item %}readonly aria-label="Количество"{% else %}name="qty" required{% endif %}>
+    </span>
+    <button type="button" data-quantity-step="1" aria-controls="{{ field_id }}" aria-label="Увеличи количеството" {% if not item %}hidden{% elif value >= max_qty %}disabled{% endif %}>+</button>
+</div>

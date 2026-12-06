@@ -96,6 +96,7 @@ class Category(models.Model):
     slug = models.SlugField()
     meta_title = models.CharField(max_length=150, blank=True, null=True)
     meta_description = models.CharField(max_length=300, blank=True, null=True)
+    is_color_family = models.BooleanField(default=False, help_text="Products in this category are named colourways of one design.")
     is_popular = models.BooleanField(default=False, verbose_name="Популярна категория")
     status = models.CharField(choices=STATUS, max_length=50, default="published")
 
@@ -1006,6 +1007,7 @@ class ProductItem(models.Model):
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
     sku = models.CharField(max_length=64, unique=True, null=True, blank=True)
     quantity = models.PositiveIntegerField(default=0)
+    wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this SKU, including units.")
     price_delta = models.DecimalField(
         max_digits=12,
         decimal_places=2,

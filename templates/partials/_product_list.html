@@ -23,8 +23,8 @@
                     <a class="card-img-top d-block overflow-hidden" href="{% if catalog_card %}{{ product.catalog_url }}{% else %}{{ product_url|default:product.get_absolute_url }}{% endif %}">
                         {% if catalog_card %}
                             {% if product.image %}{% include 'store/_hover_image.html' with image=product.image gallery_list=product.catalog_gallery alt=product.name lazy=lazy %}{% endif %}
-                        {% else %}
-                            {% include 'store/_hover_image.html' with image=product.image gallery_list=product.gallery_images.all alt=product.name %}
+                        {% elif product.image %}
+                            {% include 'store/_hover_image.html' with image=product.image gallery_list=product.gallery_images.all alt=product.name lazy=lazy %}
                         {% endif %}
                     </a>
                 </div>

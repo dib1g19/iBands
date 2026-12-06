@@ -1,6 +1,6 @@
 {% load i18n %}
-<button type="button" class="add_to_wishlist wishlist-action wishlist-heart" data-product_id="{{ product.id }}"
-        aria-label="{% translate 'Любими' %}" aria-pressed="{% if product.id in user_wishlist_products %}true{% else %}false{% endif %}">
+<button {% if wishlist_form %}type="submit" form="{{ wishlist_form }}"{% else %}type="button"{% endif %} class="add_to_wishlist wishlist-action wishlist-heart" data-product_id="{{ product.id }}"
+        aria-label="{% translate 'Любими' %}{% if wishlist_form %} — {{ product.name }}{% endif %}" aria-pressed="{% if product.id in user_wishlist_products %}true{% else %}false{% endif %}">
     <span class="wishlist-heart-icon" aria-hidden="true">
         <i class="far fa-heart text-dark"></i>
         <i class="fas fa-heart text-danger"></i>

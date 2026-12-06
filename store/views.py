@@ -1766,6 +1766,7 @@ def product_detail(request, category_path, product_slug):
         "product": product,
         "gallery": gallery,
         "colorways": colors,
+        "option_label": category.family_option_label if category.is_color_family else "",
         "category_path": category_path,
         "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if matching_choices else "",
         "products": related_products,

@@ -5,7 +5,7 @@
 
 {% block title %}
     {% if product.category.is_color_family %}
-        {% with colour=product.colour_label %}{{ product.category.product_heading|default:product.category.title }}{% if colour %} – {{ colour|lower }}{% endif %} | iBands{% endwith %}
+        {{ product.category.product_heading|default:product.category.title }}{% if option_label %} – {{ option_label|lower }} {{ product.name }}{% else %}{% with colour=product.colour_label %}{% if colour %} – {{ colour|lower }}{% endif %}{% endwith %}{% endif %} | iBands
     {% else %}
         {{ product.category.get_full_name_path }} - {{ product.name }}
     {% endif %}
@@ -72,11 +72,11 @@
             </div>
             {% if product.category.is_color_family or product.colors.all %}
                 <div class="pdp-colors">
-                    <h2>Цвят <span>{{ product.colour_label }}</span></h2>
+                    <h2>{{ option_label|default:"Цвят" }} <span>{% if option_label %}{{ product.name }}{% else %}{{ product.colour_label }}{% endif %}</span></h2>
                     {% if colorways|length > 1 %}
                         <div class="pdp-swatches">
                             {% for color in colorways %}
-                                {% include 'store/_product_color.html' with color=color selected_id=product.pk category_path=category_path color_query=color_query only %}
+                                {% include 'store/_product_color.html' with color=color selected_id=product.pk category_path=category_path color_query=color_query option_label=option_label only %}
                             {% endfor %}
                         </div>
                     {% endif %}

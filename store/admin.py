@@ -319,6 +319,7 @@ class CategoryAdmin(iBandsModelAdmin):
         "hover_image",
         "show_banner",
         "is_color_family",
+        "family_option_label",
         "product_heading",
         "product_subtitle",
         "slug",

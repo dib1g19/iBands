@@ -97,6 +97,10 @@ class Category(models.Model):
     meta_title = models.CharField(max_length=150, blank=True, null=True)
     meta_description = models.CharField(max_length=300, blank=True, null=True)
     is_color_family = models.BooleanField(default=False, help_text="Products in this category are named colourways of one design.")
+    family_option_label = models.CharField(
+        max_length=50, blank=True, db_default="",
+        help_text="For a family selected by name, enter the selector label (e.g. Буква). Leave blank for colours.",
+    )
     product_heading = models.CharField(
         "Product page heading", max_length=255, blank=True,
         help_text="Shared H1 for all colours in this family. Defaults to the category title.",
@@ -382,6 +386,8 @@ class Product(models.Model):
         if not self.category_id or not self.category.is_color_family:
             return self.name
         family = self.category.title
+        if self.category.family_option_label:
+            return f"{family} - {self.category.family_option_label} {self.name}"
         colour = self.colour_label or self.name
         return family if colour.casefold() == family.casefold() else f"{family} - {colour}"
 

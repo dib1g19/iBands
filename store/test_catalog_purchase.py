@@ -141,6 +141,19 @@ class CatalogPurchaseTests(TestCase):
         self.assertContains(individual, "<title>Bands - Midnight</title>", html=True)
         self.assertNotContains(individual, 'class="pdp-subtitle"')
 
+    def test_letter_family_identifies_the_selected_product_on_the_page_and_order(self):
+        self.category.is_color_family = True
+        self.category.family_option_label = "Буква"
+        self.category.save()
+        for letter in ("A", "B"):
+            option = Product.objects.create(name=letter, sku=f"PIN-{letter}", category=self.category)
+        page = self.client.get(option.get_absolute_url())
+        self.assertContains(page, "<h2>Буква <span>B</span></h2>", html=True)
+        self.assertContains(page, "<title>Bands – буква B | iBands</title>", html=True)
+        for letter in ("A", "B"):
+            self.assertContains(page, f'aria-label="Буква {letter}"')
+        self.assertEqual(option.selected_product_name, "Bands - Буква B")
+
     def test_colour_links_require_curated_family_and_public_product(self):
         sibling = Product.objects.create(name="Orange", sku="ORANGE", category=self.category)
         hidden = Product.objects.create(name="Hidden", sku="HIDDEN", category=self.category, status="disabled")

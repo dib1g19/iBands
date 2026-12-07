@@ -101,6 +101,10 @@ class Category(models.Model):
         max_length=50, blank=True, db_default="",
         help_text="For a family selected by name, enter the selector label (e.g. Буква). Leave blank for colours.",
     )
+    family_option_display = models.CharField(
+        max_length=6, choices=[("photos", "Photos"), ("text", "Text")], default="photos", db_default="photos",
+        help_text="How options appear on this family's product pages.",
+    )
     product_heading = models.CharField(
         "Product page heading", max_length=255, blank=True,
         help_text="Shared H1 for all colours in this family. Defaults to the category title.",

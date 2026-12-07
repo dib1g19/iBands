@@ -71,6 +71,7 @@
 .pdp-colors h2, .pdp-options legend, .pdp-stock label { font-size: 1rem; line-height: 1.45; color: var(--ink); font-weight: 700; margin: 0; }
 .pdp-colors h2 span { font-weight: 400; margin-left: .5em; }
 .pdp-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pdp-color:not(:has(img)) { width: fit-content; max-width: 100%; min-width: 44px; height: auto; min-height: 44px; padding-inline: 10px; text-align: center; }
 .pdp-options { padding: 0; margin: 0 0 18px; min-width: 0; border: 0; }
 .pdp-options legend { float: none; width: auto; padding: 0; }
 .pdp-hint { margin: 3px 0 8px; font-size: .94rem; line-height: 1.45; }

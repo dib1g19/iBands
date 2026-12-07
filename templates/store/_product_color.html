@@ -1,4 +1,10 @@
 {% if option_label %}{% firstof option_label|add:" "|add:color.name as label %}{% else %}{% firstof color.colour_label color.sku as label %}{% endif %}
 <a class="pdp-color" href="{% url 'store:product_detail' category_path color.slug %}{% if color_query and color.pk != selected_id %}?{{ color_query }}{% endif %}" title="{{ label }}" aria-label="{{ label }}" {% if color.pk == selected_id %}aria-current="page"{% endif %}>
-    {% if option_label %}{{ color.name }}{% elif color.image %}<img src="{{ color.image.url }}" loading="lazy" width="56" height="56" alt="">{% else %}{{ label }}{% endif %}
+    {% if display == "photos" and color.image %}
+        <img src="{{ color.image.url }}" loading="lazy" width="56" height="56" alt="">
+    {% elif option_label %}
+        {{ color.name }}
+    {% else %}
+        {{ label }}
+    {% endif %}
 </a>

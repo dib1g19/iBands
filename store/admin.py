@@ -320,6 +320,7 @@ class CategoryAdmin(iBandsModelAdmin):
         "show_banner",
         "is_color_family",
         "family_option_label",
+        "family_option_display",
         "product_heading",
         "product_subtitle",
         "slug",

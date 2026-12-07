@@ -76,7 +76,7 @@
                     {% if colorways|length > 1 %}
                         <div class="pdp-swatches">
                             {% for color in colorways %}
-                                {% include 'store/_product_color.html' with color=color selected_id=product.pk category_path=category_path color_query=color_query option_label=option_label only %}
+                                {% include 'store/_product_color.html' with color=color selected_id=product.pk category_path=category_path color_query=color_query option_label=option_label display=product.category.family_option_display only %}
                             {% endfor %}
                         </div>
                     {% endif %}

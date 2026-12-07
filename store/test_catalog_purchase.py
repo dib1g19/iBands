@@ -144,6 +144,7 @@ class CatalogPurchaseTests(TestCase):
     def test_letter_family_identifies_the_selected_product_on_the_page_and_order(self):
         self.category.is_color_family = True
         self.category.family_option_label = "Буква"
+        self.category.family_option_display = "text"
         self.category.save()
         for letter in ("A", "B"):
             option = Product.objects.create(name=letter, sku=f"PIN-{letter}", category=self.category)
@@ -151,8 +152,28 @@ class CatalogPurchaseTests(TestCase):
         self.assertContains(page, "<h2>Буква <span>B</span></h2>", html=True)
         self.assertContains(page, "<title>Bands – буква B | iBands</title>", html=True)
         for letter in ("A", "B"):
-            self.assertContains(page, f'aria-label="Буква {letter}"')
+            self.assertRegex(page.content.decode(), rf'aria-label="Буква {letter}"[^>]*>\s*{letter}\s*</a>')
         self.assertEqual(option.selected_product_name, "Bands - Буква B")
+
+    def test_coverage_options_show_product_photos_with_accessible_side_names(self):
+        Category.objects.filter(pk=self.category.pk).update(is_color_family=True, family_option_label="Покритие")
+        for side, slug in (("Предна страна", "front"), ("Задна страна", "back"), ("Двете страни", "front-and-back")):
+            Product.objects.create(name=side, slug=slug, sku=slug, category=self.category, image=f"images/{slug}.avif")
+        options = list(Product.objects.filter(category=self.category).exclude(pk=self.product.pk))
+        for selected in options:
+            page = self.client.get(selected.get_absolute_url())
+            self.assertContains(page, f"<h2>Покритие <span>{selected.name}</span></h2>", html=True)
+            for option in options:
+                label = f"Покритие {option.name}"
+                current = ' aria-current="page"' if selected == option else ""
+                self.assertContains(page, (
+                    f'<a class="pdp-color" href="{option.get_absolute_url()}" title="{label}" aria-label="{label}"{current}>'
+                    f'<img src="{option.image.url}" loading="lazy" width="56" height="56" alt=""></a>'
+                ), html=True)
+        Category.objects.filter(pk=self.category.pk).update(family_option_display="text")
+        page = self.client.get(selected.get_absolute_url())
+        for option in options:
+            self.assertRegex(page.content.decode(), rf'aria-label="Покритие {option.name}"[^>]*>\s*{option.name}\s*</a>')
 
     def test_colour_links_require_curated_family_and_public_product(self):
         sibling = Product.objects.create(name="Orange", sku="ORANGE", category=self.category)

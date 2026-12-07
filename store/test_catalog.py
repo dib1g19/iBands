@@ -86,6 +86,14 @@ class CatalogTests(TestCase):
         self.assertEqual(unavailable.context["selected"]["qty"], 0)
         self.assertFalse(unavailable.context["can_purchase"])
 
+    def test_category_banner_requires_opt_in(self):
+        category = Category.objects.filter(pk=self.silicone.pk)
+        category.update(marketing_image="silicone-banner.jpg")
+        url = self.silicone.get_absolute_url()
+        self.assertNotContains(self.client.get(url), "silicone-banner.jpg")
+        category.update(show_banner=True)
+        self.assertContains(self.client.get(url), "silicone-banner.jpg")
+
     def test_family_cover_and_matching_colour_photos(self):
         family = Category.objects.filter(pk=self.silicone.pk)
         family.update(is_color_family=True, marketing_image="family-cover.jpg", hover_image="family-hover.jpg")

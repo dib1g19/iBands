@@ -90,7 +90,7 @@ class Category(models.Model):
         verbose_name="Втора снимка (показва се при задържане)",
     )
     show_banner = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name="Показвай банера в категория",
     )
     slug = models.SlugField()

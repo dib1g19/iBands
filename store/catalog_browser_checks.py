@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
-from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, DeviceModel, Order, Product, ProductItem, Size, StoreThemeSettings
+from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, DeviceModel, Gallery, Order, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -1122,6 +1122,43 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                             expect(page.locator('.catalog-pagination [aria-current="page"]')).to_have_text("2")
                             expect(page.locator("#catalog-query")).to_have_value("Midnight")
                     context.close()
+                    browser.close()
+
+    def test_gallery_keeps_the_viewer_and_product_photo_in_sync(self):
+        product = Product.objects.get(sku="SUN")
+        Gallery.objects.create(product=product, image="images/second.jpg")
+        url = self.live_server_url + product.get_absolute_url()
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    page = self.open_context(browser).new_page()
+                    page.goto(url)
+                    stage = page.locator("a.pdp-stage")
+                    second = page.get_by_role("link", name="Снимка 2 от 2")
+                    page.get_by_role("button", name="Следваща снимка").click()
+                    expect(stage).to_have_attribute("href", second.get_attribute("href"))
+                    stage.press("Enter")
+                    viewer = page.get_by_role("dialog")
+                    expect(viewer.locator(".pdp-photo-count")).to_have_text("2 / 2")
+                    for width in (1440, 390):
+                        page.set_viewport_size({"width": width, "height": 845})
+                        box = viewer.bounding_box()
+                        self.assertAlmostEqual(box["width"], box["height"], delta=1)
+                    expect(viewer.get_by_role("button", name="Следваща снимка")).to_have_css("pointer-events", "none")
+                    viewer.get_by_role("button", name="Приближи снимката").click()
+                    expect(viewer.get_by_role("button", name="Отдалечи снимката")).to_be_visible()
+                    page.keyboard.press("ArrowLeft")
+                    expect(viewer.locator(".pdp-photo-count")).to_have_text("1 / 2")
+                    expect(viewer.get_by_role("button", name="Приближи снимката")).to_be_visible()
+                    page.keyboard.press("Escape")
+                    expect(viewer).to_have_count(0)
+                    expect(stage).to_be_focused()
+                    expect(page.get_by_role("link", name="Снимка 1 от 2")).to_have_attribute("aria-current", "true")
+                    expect(second.locator("img")).to_be_hidden()
+                    second.click()
+                    expect(second).to_have_attribute("aria-current", "true")
+                    expect(stage).to_have_attribute("href", second.get_attribute("href"))
                     browser.close()
 
     def test_variant_price_and_availability_follow_through_to_the_cart(self):

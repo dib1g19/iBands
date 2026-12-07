@@ -20,7 +20,7 @@
 {% endblock %}
 
 {% block canonical %}<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">{% endblock %}
-{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}?v=discount-1">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}?v=gallery-3">{% endblock %}
 
 {% block content %}
 {% language "bg" %}
@@ -42,10 +42,13 @@
         </header>
         <div class="pdp-gallery">
             {% if gallery %}
-                <a class="pdp-stage" href="{{ gallery.0.url }}" aria-label="Увеличете снимката на {{ product.name }}">
-                    <img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high">
-                    <span class="pdp-zoom"><i class="fas fa-expand" aria-hidden="true"></i> Увеличи</span>
-                </a>
+                <div class="pdp-gallery-frame">
+                    <a class="pdp-stage" href="{{ gallery.0.url }}" draggable="false" aria-label="Увеличете снимката на {{ product.name }}">
+                        <img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high" draggable="false">
+                        <span class="pdp-zoom"><i class="fas fa-expand" aria-hidden="true"></i> Увеличи</span>
+                    </a>
+                    {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
+                </div>
                 {% if gallery|length > 1 %}
                     <nav class="pdp-thumbs" aria-label="Снимки на продукта">
                         {% for photo in gallery %}
@@ -56,8 +59,23 @@
                     </nav>
                 {% endif %}
                 <dialog class="pdp-lightbox" aria-label="Увеличена снимка">
-                    <form method="dialog"><button autofocus aria-label="Затвори снимката">×</button></form>
-                    <img alt="{{ product.category.title }} — {{ product.name }}">
+                    <div class="pdp-viewer-tools">
+                        {% if gallery|length > 1 %}<span class="pdp-photo-count" aria-live="polite" aria-atomic="true">1 / {{ gallery|length }}</span>{% endif %}
+                        <button type="button" class="pdp-viewer-zoom" aria-label="Приближи снимката"><i class="fas fa-search-plus" aria-hidden="true"></i></button>
+                        <form method="dialog">
+                            <button autofocus aria-label="Затвори снимката">
+                                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                                    <path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            </button>
+                        </form>
+                    </div>
+                    <div class="pdp-gallery-frame">
+                        <div class="pdp-viewer-photo">
+                            <img alt="{{ product.category.title }} — {{ product.name }}" draggable="false">
+                        </div>
+                        {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
+                    </div>
                 </dialog>
             {% else %}
                 <div class="pdp-stage pdp-no-photo">Няма снимка</div>
@@ -208,7 +226,7 @@
         };
     </script>
     <script src="{% static 'assets/js/sku-price-stock.js' %}?v=7"></script>
-    <script src="{% static 'assets/js/product-gallery.js' %}"></script>
+    <script src="{% static 'assets/js/product-gallery.js' %}?v=3"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       gtag('event', 'view_item', {

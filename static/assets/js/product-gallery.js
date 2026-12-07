@@ -1,25 +1,175 @@
 (() => {
-    const stage = document.querySelector("a.pdp-stage");
+    const gallery = document.querySelector(".pdp-gallery");
+    const stage = gallery?.querySelector("a.pdp-stage");
     if (!stage) return;
+
     const image = stage.querySelector("img");
-    const dialog = document.querySelector(".pdp-lightbox");
-    const thumbs = document.querySelector(".pdp-thumbs");
-    thumbs?.addEventListener("click", event => {
-        const link = event.target.closest("a");
-        if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const description = image.alt;
+    const thumbs = [...gallery.querySelectorAll(".pdp-thumbs a")];
+    const dialog = gallery.querySelector(".pdp-lightbox");
+    const viewport = dialog.querySelector(".pdp-viewer-photo");
+    const enlarged = viewport.querySelector("img");
+    const counter = dialog.querySelector(".pdp-photo-count");
+    const zoom = dialog.querySelector(".pdp-viewer-zoom");
+    let index = 0;
+    let scale = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    function position(nextScale, x, y) {
+        scale = nextScale;
+        const fit = enlarged.naturalWidth && enlarged.naturalHeight
+            ? Math.min(viewport.clientWidth / enlarged.naturalWidth, viewport.clientHeight / enlarged.naturalHeight) : 0;
+        const maxX = Math.max(0, (enlarged.naturalWidth * fit * scale - viewport.clientWidth) / 2);
+        const maxY = Math.max(0, (enlarged.naturalHeight * fit * scale - viewport.clientHeight) / 2);
+        offsetX = Math.max(-maxX, Math.min(maxX, x));
+        offsetY = Math.max(-maxY, Math.min(maxY, y));
+        enlarged.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+        viewport.classList.toggle("is-zoomed", scale > 1);
+        zoom.setAttribute("aria-label", scale > 1 ? "Отдалечи снимката" : "Приближи снимката");
+        zoom.firstElementChild.className = scale > 1 ? "fas fa-search-minus" : "fas fa-search-plus";
+    }
+
+    // Keep the detail under the pointer (or the midpoint of two fingers) in place.
+    function zoomAt(nextScale, fromX, fromY, toX = fromX, toY = fromY) {
+        const rect = viewport.getBoundingClientRect();
+        const x = fromX - rect.left - rect.width / 2;
+        const y = fromY - rect.top - rect.height / 2;
+        const ratio = nextScale / scale;
+        position(nextScale, toX - fromX + x - (x - offsetX) * ratio,
+            toY - fromY + y - (y - offsetY) * ratio);
+    }
+
+    function select(next) {
+        if (!thumbs.length) return;
+        thumbs[index].removeAttribute("aria-current");
+        index = (next + thumbs.length) % thumbs.length;
+        const thumb = thumbs[index];
+        thumb.setAttribute("aria-current", "true");
+        image.src = stage.href = thumb.href;
+        image.alt = description + " — " + thumb.getAttribute("aria-label");
+        counter.textContent = `${index + 1} / ${thumbs.length}`;
+        if (dialog.open) {
+            enlarged.src = image.src;
+            enlarged.alt = image.alt;
+            position(1, 0, 0);
+        }
+    }
+
+    function modified(event) {
+        return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    }
+
+    thumbs.forEach((thumb, i) => thumb.addEventListener("click", event => {
+        if (modified(event)) return;
         event.preventDefault();
-        thumbs.querySelector("[aria-current]")?.removeAttribute("aria-current");
-        link.setAttribute("aria-current", "true");
-        image.src = stage.href = link.href;
-        image.alt = dialog.querySelector("img").alt + " — " + link.getAttribute("aria-label");
+        select(i);
+    }));
+    for (const arrow of gallery.querySelectorAll("[data-step]")) {
+        arrow.hidden = false;
+        arrow.addEventListener("click", () => select(index + Number(arrow.dataset.step)));
+    }
+    gallery.addEventListener("keydown", event => {
+        if (modified(event) || thumbs.length < 2) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            select(index + (event.key === "ArrowLeft" ? -1 : 1));
+        }
     });
+
     stage.addEventListener("click", event => {
-        if (!dialog.showModal || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (!dialog.showModal || modified(event)) return;
         event.preventDefault();
-        dialog.querySelector("img").src = image.src;
+        enlarged.src = image.src;
+        enlarged.alt = image.alt;
         dialog.showModal();
+        position(1, 0, 0);
     });
     dialog.addEventListener("click", event => {
         if (event.target === dialog) dialog.close();
     });
+    dialog.addEventListener("close", () => stage.focus({preventScroll: true}));
+    zoom.addEventListener("click", () => position(scale > 1 ? 1 : 2, 0, 0));
+    viewport.addEventListener("click", event => zoomAt(scale > 1 ? 1 : 2, event.clientX, event.clientY));
+    window.addEventListener("resize", () => {
+        if (dialog.open) position(scale, offsetX, offsetY);
+    });
+
+    function enableGestures(surface) {
+        const inViewer = surface === viewport;
+        const pointers = new Map();
+        let start;
+        let dragged = false;
+        let pinched = false;
+
+        surface.addEventListener("pointerdown", event => {
+            if (event.button !== 0 || modified(event)) return;
+            if (!pointers.size) {
+                start = event;
+                dragged = false;
+                pinched = false;
+            }
+            pointers.set(event.pointerId, event);
+            if (pointers.size > 1) pinched = true;
+            surface.setPointerCapture(event.pointerId);
+        });
+        surface.addEventListener("pointermove", event => {
+            const previous = pointers.get(event.pointerId);
+            if (!previous) return;
+            pointers.set(event.pointerId, event);
+            if (inViewer && pointers.size === 2) {
+                const other = [...pointers.values()].find(point => point.pointerId !== event.pointerId);
+                const distance = point => Math.hypot(point.clientX - other.clientX, point.clientY - other.clientY);
+                const before = distance(previous);
+                if (before < 1) return;
+                const nextScale = Math.max(1, Math.min(4, scale * distance(event) / before));
+                zoomAt(nextScale, (previous.clientX + other.clientX) / 2, (previous.clientY + other.clientY) / 2,
+                    (event.clientX + other.clientX) / 2, (event.clientY + other.clientY) / 2);
+            } else {
+                if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 6) dragged = true;
+                if (inViewer && scale > 1 && dragged) {
+                    position(scale, offsetX + event.clientX - previous.clientX, offsetY + event.clientY - previous.clientY);
+                }
+            }
+        });
+        surface.addEventListener("pointerup", event => {
+            if (!pointers.delete(event.pointerId) || pointers.size || pinched || (inViewer && scale > 1)) return;
+            const dx = event.clientX - start.clientX;
+            const dy = event.clientY - start.clientY;
+            if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+                dragged = true;
+                select(index + (dx < 0 ? 1 : -1));
+            }
+        });
+        surface.addEventListener("lostpointercapture", event => pointers.delete(event.pointerId));
+        surface.addEventListener("click", event => {
+            if (event.detail && (dragged || pinched)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, true);
+
+        // A trackpad swipe sends a burst of wheel events, including momentum.
+        let wheelDistance = 0;
+        let wheelTime = 0;
+        let wheelAdvanced = false;
+        surface.addEventListener("wheel", event => {
+            if (modified(event) || thumbs.length < 2 || (inViewer && scale > 1) ||
+                Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+            event.preventDefault();
+            if (event.timeStamp - wheelTime > 180) {
+                wheelDistance = 0;
+                wheelAdvanced = false;
+            }
+            wheelTime = event.timeStamp;
+            wheelDistance += event.deltaX;
+            if (!wheelAdvanced && Math.abs(wheelDistance) >= 40) {
+                select(index + Math.sign(wheelDistance));
+                wheelAdvanced = true;
+            }
+        }, {passive: false});
+    }
+
+    if (thumbs.length > 1) enableGestures(stage);
+    enableGestures(viewport);
 })();

@@ -15,6 +15,19 @@
     let scale = 1;
     let offsetX = 0;
     let offsetY = 0;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    function syncTrack(track) {
+        if (thumbs.length < 2) return;
+        track.getAnimations().forEach(animation => animation.cancel());
+        track.style.transform = "";
+        const previous = thumbs[(index + thumbs.length - 1) % thumbs.length];
+        const next = thumbs[(index + 1) % thumbs.length];
+        track.style.setProperty("--previous-photo", `url(${JSON.stringify(previous.href)})`);
+        track.style.setProperty("--next-photo", `url(${JSON.stringify(next.href)})`);
+    }
+
+    syncTrack(image.parentElement);
 
     function position(nextScale, x, y) {
         scale = nextScale;
@@ -47,10 +60,12 @@
         const thumb = thumbs[index];
         thumb.setAttribute("aria-current", "true");
         image.src = stage.href = thumb.href;
+        syncTrack(image.parentElement);
         image.alt = description + " — " + thumb.getAttribute("aria-label");
         counter.textContent = `${index + 1} / ${thumbs.length}`;
         if (dialog.open) {
             enlarged.src = image.src;
+            syncTrack(enlarged.parentElement);
             enlarged.alt = image.alt;
             position(1, 0, 0);
         }
@@ -81,6 +96,7 @@
         if (!dialog.showModal || modified(event)) return;
         event.preventDefault();
         enlarged.src = image.src;
+        syncTrack(enlarged.parentElement);
         enlarged.alt = image.alt;
         dialog.showModal();
         position(1, 0, 0);
@@ -97,10 +113,26 @@
 
     function enableGestures(surface) {
         const inViewer = surface === viewport;
+        const track = surface.querySelector(".pdp-slide-track");
         const pointers = new Map();
         let start;
         let dragged = false;
         let pinched = false;
+        let slideOffset = null;
+        let slideOrigin = 0;
+
+        function settleSlide(step = 0) {
+            if (slideOffset === null) return;
+            // After selection the incoming photo is in the middle of the track.
+            const from = slideOffset + step * surface.getBoundingClientRect().width;
+            slideOffset = null;
+            if (step) select(index + step);
+            track.style.transform = "";
+            if (from && !reducedMotion.matches) {
+                track.animate([{transform: `translateX(${from}px)`}, {transform: "translateX(0)"}],
+                    {duration: 200, easing: "ease-out"});
+            }
+        }
 
         surface.addEventListener("pointerdown", event => {
             if (event.button !== 0 || modified(event)) return;
@@ -110,7 +142,12 @@
                 pinched = false;
             }
             pointers.set(event.pointerId, event);
-            if (pointers.size > 1) pinched = true;
+            if (pointers.size > 1) {
+                pinched = true;
+                slideOffset = null;
+                track.getAnimations().forEach(animation => animation.cancel());
+                track.style.transform = "";
+            }
             surface.setPointerCapture(event.pointerId);
         });
         surface.addEventListener("pointermove", event => {
@@ -129,6 +166,17 @@
                 if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 6) dragged = true;
                 if (inViewer && scale > 1 && dragged) {
                     position(scale, offsetX + event.clientX - previous.clientX, offsetY + event.clientY - previous.clientY);
+                } else if (thumbs.length > 1 && !pinched && dragged) {
+                    const dx = event.clientX - start.clientX;
+                    if (slideOffset === null) {
+                        if (Math.abs(dx) <= Math.abs(event.clientY - start.clientY)) return;
+                        const transform = getComputedStyle(track).transform;
+                        slideOrigin = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m41;
+                        track.getAnimations().forEach(animation => animation.cancel());
+                    }
+                    const width = surface.getBoundingClientRect().width;
+                    slideOffset = Math.max(-width, Math.min(width, slideOrigin + dx));
+                    track.style.transform = `translateX(${slideOffset}px)`;
                 }
             }
         });
@@ -136,12 +184,12 @@
             if (!pointers.delete(event.pointerId) || pointers.size || pinched || (inViewer && scale > 1)) return;
             const dx = event.clientX - start.clientX;
             const dy = event.clientY - start.clientY;
-            if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
-                dragged = true;
-                select(index + (dx < 0 ? 1 : -1));
-            }
+            const advance = Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) && dx * slideOffset > 0;
+            settleSlide(advance ? -Math.sign(dx) : 0);
         });
-        surface.addEventListener("lostpointercapture", event => pointers.delete(event.pointerId));
+        surface.addEventListener("lostpointercapture", event => {
+            if (pointers.delete(event.pointerId)) settleSlide();
+        });
         surface.addEventListener("click", event => {
             if (event.detail && (dragged || pinched)) {
                 event.preventDefault();

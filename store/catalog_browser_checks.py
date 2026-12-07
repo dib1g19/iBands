@@ -1159,6 +1159,20 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     second.click()
                     expect(second).to_have_attribute("aria-current", "true")
                     expect(stage).to_have_attribute("href", second.get_attribute("href"))
+                    stage.scroll_into_view_if_needed()
+                    photo = stage.locator("img")
+                    box = photo.bounding_box()
+                    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                    for distance in (20, 100):
+                        page.mouse.move(x, y)
+                        page.mouse.down()
+                        page.mouse.move(x - distance, y, steps=4)
+                        self.assertAlmostEqual(photo.bounding_box()["x"], box["x"] - distance, delta=1)
+                        expect(second).to_have_attribute("aria-current", "true")
+                        page.mouse.up()
+                        expect(stage.locator(".pdp-slide-track")).to_have_css("transform", "none")
+                    expect(page.get_by_role("link", name="Снимка 1 от 2")).to_have_attribute("aria-current", "true")
+                    expect(viewer).to_have_count(0)
                     browser.close()
 
     def test_variant_price_and_availability_follow_through_to_the_cart(self):

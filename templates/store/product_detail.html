@@ -20,7 +20,7 @@
 {% endblock %}
 
 {% block canonical %}<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">{% endblock %}
-{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}?v=gallery-3">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}?v=gallery-4">{% endblock %}
 
 {% block content %}
 {% language "bg" %}
@@ -44,7 +44,7 @@
             {% if gallery %}
                 <div class="pdp-gallery-frame">
                     <a class="pdp-stage" href="{{ gallery.0.url }}" draggable="false" aria-label="Увеличете снимката на {{ product.name }}">
-                        <img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high" draggable="false">
+                        <span class="pdp-slide-track"><img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high" draggable="false"></span>
                         <span class="pdp-zoom"><i class="fas fa-expand" aria-hidden="true"></i> Увеличи</span>
                     </a>
                     {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
@@ -72,7 +72,7 @@
                     </div>
                     <div class="pdp-gallery-frame">
                         <div class="pdp-viewer-photo">
-                            <img alt="{{ product.category.title }} — {{ product.name }}" draggable="false">
+                            <span class="pdp-slide-track"><img alt="{{ product.category.title }} — {{ product.name }}" draggable="false"></span>
                         </div>
                         {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
                     </div>
@@ -226,7 +226,7 @@
         };
     </script>
     <script src="{% static 'assets/js/sku-price-stock.js' %}?v=7"></script>
-    <script src="{% static 'assets/js/product-gallery.js' %}?v=3"></script>
+    <script src="{% static 'assets/js/product-gallery.js' %}?v=4"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       gtag('event', 'view_item', {

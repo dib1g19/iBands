@@ -47,6 +47,13 @@
     cursor: zoom-in;
 }
 .pdp-stage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pdp-slide-track { position: absolute; inset: 0; pointer-events: none; }
+.pdp-slide-track::before, .pdp-slide-track::after {
+    content: ""; position: absolute; top: 0; width: 100%; height: 100%;
+    background-position: center; background-size: contain; background-repeat: no-repeat;
+}
+.pdp-slide-track::before { right: 100%; background-image: var(--previous-photo, none); }
+.pdp-slide-track::after { left: 100%; background-image: var(--next-photo, none); }
 .pdp-zoom { position: absolute; bottom: 14px; right: 14px; border-radius: 24px; padding: 7px 12px; background: white; color: var(--ink); font-size: .85rem; box-shadow: 0 1px 5px #1724331a; }
 .pdp-zoom i { margin-right: 4px; }
 .pdp-no-photo { background: var(--surface); color: var(--muted); cursor: auto; }
@@ -62,7 +69,7 @@
 .pdp-lightbox { padding: 0; border: 0; border-radius: 18px; width: min(94vw, 90dvh, 1050px); max-width: 100%; max-height: 100%; background: transparent; margin: auto; overflow: hidden; }
 html:has(.pdp-lightbox[open]) { overflow: hidden; }
 .pdp-lightbox::backdrop { background: rgb(16 22 31 / .75); }
-.pdp-viewer-photo { aspect-ratio: 1; overflow: hidden; touch-action: none; user-select: none; cursor: zoom-in; }
+.pdp-viewer-photo { position: relative; aspect-ratio: 1; overflow: hidden; touch-action: none; user-select: none; cursor: zoom-in; }
 .pdp-viewer-photo img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .pdp-viewer-photo.is-zoomed { cursor: grab; }
 .pdp-viewer-photo.is-zoomed:active { cursor: grabbing; }

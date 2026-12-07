@@ -50,6 +50,13 @@
         const prices = purchase?.closest(".pdp-buy") || scope;
         const sale = prices.querySelector(".price-sale");
         if (sale) sale.textContent = validPrice ? format(base + delta) : "Няма цена";
+        const badge = prices.querySelector(".pdp-current-price .discount-badge");
+        if (badge) {
+            const pricedChoice = row || available.find(item => item.delta === minimum);
+            const percent = validPrice && pricedChoice?.discount_percent;
+            badge.hidden = !percent;
+            if (percent) badge.textContent = `-${percent}%`;
+        }
         for (const regular of prices.querySelectorAll(".price-regular")) {
             regular.textContent = validPrice ? format(cfg.baseRegular + delta) : (sale ? "" : "Няма цена");
         }

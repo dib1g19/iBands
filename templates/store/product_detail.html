@@ -20,7 +20,7 @@
 {% endblock %}
 
 {% block canonical %}<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">{% endblock %}
-{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'assets/css/product-detail.css' %}?v=discount-1">{% endblock %}
 
 {% block content %}
 {% language "bg" %}
@@ -66,7 +66,10 @@
         <div class="pdp-buy">
             <div class="pdp-price" aria-live="polite">
                 <small class="pdp-from" {% if not price_varies or selected %}hidden{% endif %}>от</small>
-                <strong class="{% if display_sale is not None %}price-sale{% else %}price-regular{% endif %}">{% if display_price is not None and display_price >= 0 %}{{ display_price|dual_price }}{% else %}Няма цена{% endif %}</strong>
+                <span class="pdp-current-price">
+                    <strong class="{% if display_sale is not None %}price-sale{% else %}price-regular{% endif %}">{% if display_price is not None and display_price >= 0 %}{{ display_price|dual_price }}{% else %}Няма цена{% endif %}</strong>
+                    {% if display_sale is not None %}<span class="discount-badge"{% if not display_discount %} hidden{% endif %}>-{{ display_discount }}%</span>{% endif %}
+                </span>
                 {% if display_sale is not None %}<del class="price-regular">{{ display_regular|dual_price }}</del>{% endif %}
                 {% if product.has_active_promo %}<span class="pdp-promo">{{ product.promo_label_override }} {% promo_label product %}</span>{% endif %}
             </div>
@@ -204,7 +207,7 @@
             requiresModel: {{ device_models|yesno:"true,false" }}
         };
     </script>
-    <script src="{% static 'assets/js/sku-price-stock.js' %}?v=6"></script>
+    <script src="{% static 'assets/js/sku-price-stock.js' %}?v=7"></script>
     <script src="{% static 'assets/js/product-gallery.js' %}"></script>
     <script>
       window.dataLayer = window.dataLayer || [];

@@ -57,6 +57,15 @@ class CatalogPurchaseTests(TestCase):
         line.refresh_from_db()
         self.assertEqual((line.qty, line.price, line.sub_total), (3, Decimal("29.50"), Decimal("88.50")))
 
+    def test_discount_badge_matches_the_displayed_variant_prices(self):
+        url = self.product.get_absolute_url()
+        self.assertNotContains(self.client.get(url), 'class="discount-badge"')
+        Product.objects.filter(pk=self.product.pk).update(sale_price=20)
+        for selection, expected in (({}, 20), ({"model": "Watch 6", "size": "Small"}, 16)):
+            page = self.client.get(url, selection)
+            self.assertContains(page, f'<span class="discount-badge">-{expected}%</span>', html=True)
+            self.assertEqual({row["discount_percent"] for row in page.context["sku_data"]}, {16, 20})
+
     def test_cart_count_tracks_units_across_variants_and_removals(self):
         self.assertEqual(self.add().json()["total_cart_items"], 1)
         self.assertEqual(self.add().json()["total_cart_items"], 2)

@@ -12,7 +12,7 @@ from django.urls import reverse
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from ibands_site.images import convert_uploaded_images
 from store.catalog.text import search_text
-from store.utils import floor_to_cent
+from store.utils import discount_percentage, floor_to_cent
 
 STATUS = (
     ("published", "Published"),
@@ -425,8 +425,7 @@ class Product(models.Model):
     @property
     def discount_percent(self):
         if self.has_sale_price:
-            discount = ((self.price - self.sale_price) / self.price) * 100
-            return int(discount)
+            return discount_percentage(self.price, self.sale_price)
         return 0
 
     def clean(self):

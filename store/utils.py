@@ -23,6 +23,12 @@ def paginate_queryset(request, queryset, per_page):
     return paginator.get_page(page_number)
 
 
+def discount_percentage(regular, reduced):
+    if regular is None or reduced is None or not 0 <= reduced < regular:
+        return 0
+    return int((regular - reduced) * 100 // regular)
+
+
 def floor_to_cent(amount):
     """Round down to 2 decimals (e.g., 9.995 -> 9.99). Returns Decimal."""
     try:

@@ -24,6 +24,7 @@ import random
 import logging
 import stripe
 from store.utils import (
+    discount_percentage,
     paginate_queryset,
     session_cart,
     econt_request,
@@ -1736,6 +1737,10 @@ def product_detail(request, category_path, product_slug):
     delta = Decimal(str(selected["delta"] if selected else min(deltas, default=0)))
     regular = product.price + delta if product.price is not None else None
     price = product.catalog_price + delta if product.catalog_price is not None else None
+    if product.catalog_weekly or product.catalog_sale:
+        for choice in choices:
+            extra = Decimal(str(choice["delta"]))
+            choice["discount_percent"] = discount_percentage(product.price + extra, product.catalog_price + extra)
     others = public_products(listing_taxonomy(request, category)).exclude(pk=product.pk)
     cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
     colors = []
@@ -1775,6 +1780,7 @@ def product_detail(request, category_path, product_slug):
         "selected": selected,
         "display_regular": regular,
         "display_price": price,
+        "display_discount": discount_percentage(regular, price) if selected or deltas else 0,
         "price_varies": len(set(deltas)) > 1,
         "can_purchase": selected and selected["qty"] and price is not None and price >= 0,
         "cart_error": error,

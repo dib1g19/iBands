@@ -65,6 +65,8 @@
 .pdp-buy { grid-area: buy; min-width: 0; }
 .pdp-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 12px 0 20px; }
 .pdp-price strong { font-size: 1.8rem; letter-spacing: -.025em; color: var(--ink); }
+.pdp-current-price { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.pdp-current-price .discount-badge { padding: 3px 8px; font-size: .875rem; }
 .pdp-price del, .pdp-from, .pdp-hint { color: var(--muted); }
 .pdp-promo { background: #c4f135; color: var(--ink); padding: 3px 8px; border-radius: 6px; }
 .pdp-colors { padding-block: 17px; border-block: 1px solid var(--line); margin-bottom: 18px; }

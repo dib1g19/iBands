@@ -8,7 +8,7 @@ from store.catalog.taxonomy import Taxonomy
 from store.utils import session_cart
 from .models import StoreThemeSettings
 
-_CATEGORY_CACHE_KEY = "category-tree:v2:bg:BG"
+_CATEGORY_CACHE_KEY = "category-tree:v3:bg:BG"
 _category_tree_local = {"tree": None, "expires_at": 0.0}
 
 

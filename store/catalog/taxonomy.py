@@ -65,11 +65,12 @@ class Taxonomy:
     def menu(self, parent=None):
         entries = []
         for pk in self.children.get(parent, ()):
-            if pk in self.paths:
-                category = self.categories[pk]
-                entries.append({
-                    "id": pk, "slug": category.slug, "title": category.title,
-                    "url": reverse("store:category", args=[self.paths[pk]]),
-                    "children": self.menu(pk),
-                })
+            category = self.categories[pk]
+            if pk not in self.paths or category.is_color_family:
+                continue
+            entries.append({
+                "title": category.title,
+                "url": reverse("store:category", args=[self.paths[pk]]),
+                "children": self.menu(pk),
+            })
         return entries

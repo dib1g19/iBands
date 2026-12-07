@@ -2124,7 +2124,7 @@ class CategoryStatusTests(TestCase):
         invalidate_category_tree_cache()
 
         tree = get_category_tree()
-        self.assertEqual([category["slug"] for category in tree], ["bands"])
+        self.assertEqual([category["url"] for category in tree], [parent.get_absolute_url()])
         self.assertEqual(tree[0]["children"], [])
 
         client = Client()

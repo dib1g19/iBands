@@ -86,6 +86,17 @@ class CatalogTests(TestCase):
         self.assertEqual(unavailable.context["selected"]["qty"], 0)
         self.assertFalse(unavailable.context["can_purchase"])
 
+    def test_header_skips_families_under_their_primary_and_linked_parents(self):
+        Category.objects.filter(pk=self.silicone.pk).update(is_color_family=True)
+        CategoryLink.objects.create(parent=self.cases, child=self.silicone)
+        leather = Category.objects.create(title="Leather", slug="leather", parent=self.bands)
+        for parent in (self.bands, self.cases):
+            page = self.client.get(parent.get_absolute_url())
+            menu = {entry["url"]: entry["children"] for entry in page.context["category_tree"]}
+            self.assertEqual([child["url"] for child in menu[self.bands.get_absolute_url()]], [leather.get_absolute_url()])
+            self.assertEqual(menu[self.cases.get_absolute_url()], [])
+            self.assertIn(self.band, page.context["cards"])
+
     def test_category_banner_requires_opt_in(self):
         category = Category.objects.filter(pk=self.silicone.pk)
         category.update(marketing_image="silicone-banner.jpg")

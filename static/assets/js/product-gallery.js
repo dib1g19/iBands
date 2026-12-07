@@ -15,6 +15,7 @@
     let scale = 1;
     let offsetX = 0;
     let offsetY = 0;
+    let queuedMove = null;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     function syncTrack(track) {
@@ -55,6 +56,7 @@
 
     function select(next) {
         if (!thumbs.length) return;
+        queuedMove = null;
         thumbs[index].removeAttribute("aria-current");
         index = (next + thumbs.length) % thumbs.length;
         const thumb = thumbs[index];
@@ -71,6 +73,39 @@
         }
     }
 
+    function slideToRest(track, from, outgoing = {}) {
+        if (!from || reducedMotion.matches) return;
+        track.animate({transform: [`translateX(${from}px)`, "translateX(0)"], ...outgoing},
+            {duration: 200, easing: "ease-out"});
+    }
+
+    function navigate(next, direction = Math.sign(next - index)) {
+        const track = (dialog.open ? enlarged : image).parentElement;
+        const running = track.getAnimations().find(animation => animation.playState === "running");
+        if (running && !reducedMotion.matches) {
+            // Finish the visible slide, then go straight to the latest requested photo.
+            const move = {next, direction};
+            queuedMove = move;
+            running.onfinish = () => {
+                if (queuedMove !== move) return;
+                queuedMove = null;
+                navigate(next, direction);
+            };
+            return;
+        }
+        if (next === index) return;
+        const oldPhoto = `url(${JSON.stringify(thumbs[index].href)})`;
+        select(next);
+        const side = direction > 0 ? "--previous-photo" : "--next-photo";
+        // A dot can jump several places. Slide the actual outgoing photo out.
+        slideToRest(track, direction * track.clientWidth, {[side]: [oldPhoto, oldPhoto]});
+    }
+
+    function stepBy(step) {
+        const next = ((queuedMove?.next ?? index) + step + thumbs.length) % thumbs.length;
+        navigate(next, step);
+    }
+
     function modified(event) {
         return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
     }
@@ -78,23 +113,24 @@
     thumbs.forEach((thumb, i) => thumb.addEventListener("click", event => {
         if (modified(event)) return;
         event.preventDefault();
-        select(i);
+        navigate(i);
     }));
     for (const arrow of gallery.querySelectorAll("[data-step]")) {
         arrow.hidden = false;
-        arrow.addEventListener("click", () => select(index + Number(arrow.dataset.step)));
+        arrow.addEventListener("click", () => stepBy(Number(arrow.dataset.step)));
     }
     gallery.addEventListener("keydown", event => {
         if (modified(event) || thumbs.length < 2) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
-            select(index + (event.key === "ArrowLeft" ? -1 : 1));
+            stepBy(event.key === "ArrowLeft" ? -1 : 1);
         }
     });
 
     stage.addEventListener("click", event => {
         if (!dialog.showModal || modified(event)) return;
         event.preventDefault();
+        queuedMove = null;
         enlarged.src = image.src;
         syncTrack(enlarged.parentElement);
         enlarged.alt = image.alt;
@@ -104,7 +140,10 @@
     dialog.addEventListener("click", event => {
         if (event.target === dialog) dialog.close();
     });
-    dialog.addEventListener("close", () => stage.focus({preventScroll: true}));
+    dialog.addEventListener("close", () => {
+        queuedMove = null;
+        stage.focus({preventScroll: true});
+    });
     zoom.addEventListener("click", () => position(scale > 1 ? 1 : 2, 0, 0));
     viewport.addEventListener("click", event => zoomAt(scale > 1 ? 1 : 2, event.clientX, event.clientY));
     window.addEventListener("resize", () => {
@@ -128,15 +167,13 @@
             slideOffset = null;
             if (step) select(index + step);
             track.style.transform = "";
-            if (from && !reducedMotion.matches) {
-                track.animate([{transform: `translateX(${from}px)`}, {transform: "translateX(0)"}],
-                    {duration: 200, easing: "ease-out"});
-            }
+            slideToRest(track, from);
         }
 
         surface.addEventListener("pointerdown", event => {
             if (event.button !== 0 || modified(event)) return;
             if (!pointers.size) {
+                queuedMove = null;
                 start = event;
                 dragged = false;
                 pinched = false;

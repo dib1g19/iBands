@@ -1160,6 +1160,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(second).to_have_attribute("aria-current", "true")
                     expect(stage).to_have_attribute("href", second.get_attribute("href"))
                     stage.scroll_into_view_if_needed()
+                    expect(stage.locator(".pdp-slide-track")).to_have_css("transform", "none")
                     photo = stage.locator("img")
                     box = photo.bounding_box()
                     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -1173,6 +1174,43 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         expect(stage.locator(".pdp-slide-track")).to_have_css("transform", "none")
                     expect(page.get_by_role("link", name="Снимка 1 от 2")).to_have_attribute("aria-current", "true")
                     expect(viewer).to_have_count(0)
+                    browser.close()
+
+    def test_gallery_controls_slide_directly_to_the_requested_photo(self):
+        product = Product.objects.get(sku="SUN")
+        for number in (2, 3, 4):
+            Gallery.objects.create(product=product, image=f"images/gallery-{number}.jpg")
+        url = self.live_server_url + product.get_absolute_url()
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    page = self.open_context(browser).new_page()
+                    page.goto(url)
+                    dots = page.locator(".pdp-thumbs a")
+                    track = page.locator(".pdp-stage .pdp-slide-track")
+                    next_button = page.get_by_role("button", name="Следваща снимка")
+                    outgoing = dots.first.evaluate("a => a.href")
+                    previous_photo = dots.last.evaluate("""a => {
+                        a.click();
+                        const track = document.querySelector(".pdp-stage .pdp-slide-track");
+                        const slide = track.getAnimations()[0];
+                        slide.pause();
+                        slide.currentTime = 100;
+                        const previous = getComputedStyle(track, "::before").backgroundImage;
+                        slide.play();
+                        return previous;
+                    }""")
+                    self.assertIn(outgoing, previous_photo)
+                    expect(dots.last).to_have_attribute("aria-current", "true")
+                    expect(track).to_have_css("transform", "none")
+                    next_button.evaluate("button => { button.click(); button.click(); button.click(); }")
+                    expect(dots.nth(2)).to_have_attribute("aria-current", "true")
+                    expect(track).to_have_css("transform", "none")
+                    page.emulate_media(reduced_motion="reduce")
+                    next_button.click()
+                    expect(dots.last).to_have_attribute("aria-current", "true")
+                    self.assertEqual(track.evaluate("el => el.getAnimations().length"), 0)
                     browser.close()
 
     def test_variant_price_and_availability_follow_through_to_the_cart(self):

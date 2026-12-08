@@ -79,9 +79,9 @@
                         <p class="mb-1">Тази поръчка отключи награда за следващата:</p>
                         {% for award in unlocked %}<p class="mb-1 fw-semibold">{{ award.title }}</p>{% endfor %}
                     {% elif order.customer_id %}
-                        <p>Още {{ ladder.remaining }} {% if ladder.remaining == 1 %}поръчка{% else %}поръчки{% endif %} и отключвате: {{ ladder.next.title }}</p>
+                        <p>Още {{ ladder.remaining }} {% if ladder.remaining == 1 %}завършена поръчка{% else %}завършени поръчки{% endif %} и отключвате: {{ ladder.next.title }}</p>
                     {% else %}
-                        <p>Създайте профил с имейла от поръчката и тя ще се брои за награди. Първата: {{ ladder.next.title }}.</p>
+                        <p>Създайте профил с имейла от поръчката и тя ще се брои за награди след завършването ѝ. Първата: {{ ladder.next.title }}.</p>
                         <a class="link-primary text-decoration-underline" href="{% url 'userauths:sign-up' %}?next={{ order_url|urlencode }}">Създай профил</a>
                     {% endif %}
                 </section>

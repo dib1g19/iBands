@@ -7,11 +7,6 @@
 {% else %}Благодарим Ви за поръчка #{{ order.order_id }}! По-долу ще намерите детайли за продукта и доставката.
 
 {% endif %}
-{% if unlocked %}
-Тази поръчка отключи награда за следващата:
-{% for award in unlocked %}- {{ award.title }}{% if award.coupon_code %} (код: {{ award.coupon_code }}){% endif %}
-{% endfor %}Наградите Ви са в профила: {{ site_url }}{% url 'customer:dashboard' %}
-{% endif %}
 Дата на поръчката: {{ order.date|date:"d.m.Y H:i" }}
 
 Продукти:

@@ -45,7 +45,6 @@ ORDER_STATUS = (
     ("canceled", "Отказана"),
 )
 DELIVERY_REVIEW_STATES = ("shipping_review", "awaiting_card_payment")
-PLACED_ORDER_STATUSES = ("received", "shipped", "ready", "completed")
 
 SHIPPING_SERVICE = (
     ("econt", "Еконт"),
@@ -880,6 +879,7 @@ class Order(models.Model):
 class StripeCheckoutAttempt(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="stripe_checkout_attempts")
     session_id = models.CharField(max_length=255, unique=True)
+    expired = models.BooleanField(default=False, db_default=False, editable=False)
     reference = models.UUIDField(unique=True, null=True, editable=False)
     amount_minor = models.PositiveBigIntegerField()
     currency = models.CharField(max_length=3)
@@ -1112,6 +1112,7 @@ class SpinEntry(models.Model):
     free_shipping = models.BooleanField(default=False)
     min_order_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     coupon_code = models.CharField(max_length=100, null=True, blank=True, db_index=True)
+    reserved_order = models.OneToOneField("Order", null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name="+")
     redeemed_order = models.ForeignKey(
         "Order",
         on_delete=models.SET_NULL,
@@ -1155,17 +1156,17 @@ class SpinPrize(models.Model):
 
 MILESTONE_COUNTS = (
     ("spins", "Spins"),
-    ("orders", "Placed orders"),
+    ("orders", "Completed orders"),
 )
 
 
 class SpinMilestone(models.Model):
-    """A reward for reaching a number of daily spins or placed orders."""
+    """A reward for reaching a number of daily spins or completed orders."""
     counts = models.CharField(max_length=10, choices=MILESTONE_COUNTS, default="spins", db_index=True)
     threshold_spins = models.PositiveIntegerField(
         "threshold",
         db_index=True,
-        help_text="Award triggers when the customer reaches this many spins or placed orders.",
+        help_text="Award triggers when the customer reaches this many spins or completed orders.",
     )
     prize_type = models.CharField(max_length=32, choices=PRIZE_TYPE_CHOICES, default="none")
     discount_percent = models.PositiveIntegerField(null=True, blank=True)
@@ -1203,6 +1204,7 @@ class SpinMilestoneAward(models.Model):
     min_order_total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     awarded_at = models.DateTimeField(auto_now_add=True)
     coupon_code = models.CharField(max_length=100, null=True, blank=True, db_index=True)
+    reserved_order = models.OneToOneField("Order", null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name="+")
     redeemed_order = models.ForeignKey(
         "Order",
         on_delete=models.SET_NULL,

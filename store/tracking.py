@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import requests
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from store.utils import econt_request, pigeon_request
@@ -190,9 +191,14 @@ def sync_open_orders():
             status = next_status(order.order_status, level)
             if not status:
                 continue
-            order.order_status = status
             try:
-                order.save(update_fields=["order_status"])
+                with transaction.atomic():
+                    current = Order.objects.select_for_update().filter(pk=order.pk, shipping_service=service, tracking_id=order.tracking_id).first()
+                    status = next_status(current.order_status, level) if current else None
+                    if not status:
+                        continue
+                    current.order_status = status
+                    current.save(update_fields=["order_status"])
             except Exception:
                 logger.exception("Tracking sync could not save %s", order.order_id)
                 continue

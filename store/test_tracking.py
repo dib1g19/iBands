@@ -91,6 +91,18 @@ class SyncShipmentStatusTests(TestCase):
         self.assertEqual(send_email.call_count, 1)
         self.assertIn("готова за взимане", send_email.call_args.args[1])
 
+    @patch("store.tracking.fetch_levels")
+    def test_delivery_update_does_not_complete_an_order_canceled_during_lookup(self, fetch_levels):
+        order = self._order()
+        def cancel_before_response(service, tracking_ids):
+            order.order_status = "canceled"
+            order.save(update_fields=["order_status"])
+            return {order.tracking_id: "completed"}
+        fetch_levels.side_effect = cancel_before_response
+        self.assertEqual(sync_open_orders(), 0)
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, "canceled")
+
 
 class ShipmentScheduleTests(TestCase):
     def test_next_run_is_11_then_18_then_the_next_morning(self):

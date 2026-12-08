@@ -4,11 +4,12 @@ import random
 from dataclasses import dataclass
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from store.models import (
-    PLACED_ORDER_STATUSES,
     Coupon,
     CouponRedemption,
     Order,
@@ -33,6 +34,7 @@ def unredeemed_spin(user):
         return None
     return SpinEntry.objects.filter(
         user=user,
+        reserved_order__isnull=True,
         date=timezone.localdate(),
         redeemed_order__isnull=True,
     ).first()
@@ -42,7 +44,7 @@ def unredeemed_milestone_awards(user):
     if not _signed_in(user):
         return SpinMilestoneAward.objects.none()
     return (
-        SpinMilestoneAward.objects.filter(user=user, redeemed_order__isnull=True)
+        SpinMilestoneAward.objects.filter(user=user, reserved_order__isnull=True, redeemed_order__isnull=True)
         .select_related("milestone")
         .order_by("awarded_at", "id")
     )
@@ -63,12 +65,37 @@ def _free_shipping_candidates(user):
             yield award, award.min_order_total
 
 
-def free_shipping_prize(user, merchandise):
-    """The free-shipping prize this order qualifies for, if the customer has one."""
-    for prize, minimum in _free_shipping_candidates(user):
-        if _minimum_met(merchandise, minimum):
-            return prize
-    return None
+def reserve_shipping_reward(order, prize):
+    """The caller holds the order lock. Claim the quoted prize only if it is still available."""
+    if not order.customer_id:
+        return prize is None
+    if prize:
+        claimed = type(prize).objects.filter(pk=prize.pk, user_id=order.customer_id, redeemed_order__isnull=True).filter(
+            Q(reserved_order__isnull=True) | Q(reserved_order=order)
+        ).select_for_update().first()
+        if not claimed:
+            return False
+    for model in (SpinEntry, SpinMilestoneAward):
+        held = model.objects.filter(reserved_order=order)
+        if isinstance(prize, model):
+            held = held.exclude(pk=prize.pk)
+        held.update(reserved_order=None)
+    if prize:
+        type(prize).objects.filter(pk=prize.pk).update(reserved_order=order)
+    return True
+
+
+def finish_shipping_reservation(order, *, redeemed=False):
+    if not order.customer_id:
+        return 0
+    changes = {"reserved_order": None}
+    if redeemed:
+        changes["redeemed_order"] = order
+    return sum(
+        model.objects.filter(reserved_order=order).update(**changes)
+        for model in (SpinEntry, SpinMilestoneAward)
+    )
+
 
 
 def mystery_prizes(user):
@@ -108,6 +135,10 @@ class OfficeShippingOffer:
         return int(100 * self.merchandise / self.minimum) if self.remaining else 100
 
     @property
+    def reward_key(self):
+        return f"{self.prize._meta.model_name}:{self.prize.pk}" if self.prize else None
+
+    @property
     def reason(self):
         if isinstance(self.prize, SpinEntry):
             return "награда от Колелото на късмета"
@@ -120,11 +151,20 @@ class OfficeShippingOffer:
         return f"при поръчка от {FREE_SHIPPING_THRESHOLD} €"
 
 
-def office_shipping_offer(user, merchandise):
+def office_shipping_offer(user, merchandise, order=None):
     """Prefer the standard offer, then the first earned prize, or show the closest minimum."""
+    if order and order.customer_id != getattr(user, "pk", None):
+        user = order.customer
     goods = Order.as_money(merchandise)
     closest = OfficeShippingOffer(goods, FREE_SHIPPING_THRESHOLD)
     if closest.remaining:
+        if order and order.customer_id:
+            for model in (SpinEntry, SpinMilestoneAward):
+                held = model.objects.filter(reserved_order=order).first()
+                if held and _minimum_met(goods, held.min_order_total):
+                    return OfficeShippingOffer(goods, held.min_order_total or Decimal("0"), held)
+            if order.order_status in ("shipping_review", "awaiting_card_payment"):
+                return closest
         for prize, minimum in _free_shipping_candidates(user):
             offer = OfficeShippingOffer(goods, minimum or Decimal("0"), prize)
             if not offer.remaining:
@@ -136,7 +176,7 @@ def office_shipping_offer(user, merchandise):
 
 def quoted_shipping(order, user, quoted_price, is_office):
     if is_office:
-        offer = office_shipping_offer(user, goods_after_coupon(order))
+        offer = office_shipping_offer(user, goods_after_coupon(order), order)
         if not offer.remaining:
             return Decimal("0.00"), offer
     return quoted_price, None
@@ -227,8 +267,8 @@ def mystery_milestone_shortfall(user, merchandise):
     return shortfall
 
 
-def placed_order_count(user):
-    return Order.objects.filter(customer=user, order_status__in=PLACED_ORDER_STATUSES).count()
+def completed_order_count(user):
+    return Order.objects.filter(customer=user, order_status="completed").count()
 
 
 def issue_milestone_award(user, milestone, earned_order=None):
@@ -250,13 +290,14 @@ def issue_milestone_award(user, milestone, earned_order=None):
 
 
 def milestone_award_used(award):
-    if award.redeemed_order_id:
+    if award.reserved_order_id or award.redeemed_order_id:
         return True
     if award.coupon_code:
         return CouponRedemption.objects.filter(coupon__code=award.coupon_code).exists()
     return False
 
 
+@transaction.atomic
 def sync_order_milestones(user, order=None):
     """Grant the order milestones the customer has reached and take back unused ones they no longer reach.
 
@@ -264,7 +305,8 @@ def sync_order_milestones(user, order=None):
     """
     if not _signed_in(user):
         return []
-    count = placed_order_count(user)
+    get_user_model().objects.select_for_update().get(pk=user.pk)
+    count = completed_order_count(user)
     granted = []
     reached = SpinMilestone.objects.filter(counts="orders", active=True, threshold_spins__lte=count)
     for milestone in reached:
@@ -273,12 +315,15 @@ def sync_order_milestones(user, order=None):
             granted.append(award)
     lost = SpinMilestoneAward.objects.filter(
         user=user, milestone__counts="orders", milestone__threshold_spins__gt=count,
-    ).select_related("milestone")
+    ).select_related("milestone").select_for_update(of=("self",))
     for award in lost:
         if milestone_award_used(award):
             continue
         if award.coupon_code:
-            Coupon.objects.filter(code=award.coupon_code, owner=user).delete()
+            coupons = Coupon.objects.filter(code=award.coupon_code, owner=user)
+            # Keep the price history on orders where the coupon is already attached.
+            coupons.filter(order__isnull=True).delete()
+            coupons.update(active=False)
         award.delete()
     return granted
 
@@ -338,8 +383,8 @@ def customer_rewards(user):
 
 
 def order_ladder(user):
-    """Where the customer stands on the placed-order reward ladder."""
-    count = placed_order_count(user) if _signed_in(user) else 0
+    """Where the customer stands on the completed-order reward ladder."""
+    count = completed_order_count(user) if _signed_in(user) else 0
     milestones = list(SpinMilestone.objects.filter(counts="orders", active=True).order_by("threshold_spins", "id"))
     upcoming = next((m for m in milestones if m.threshold_spins > count), None)
     progress = int(count * 100 / upcoming.threshold_spins) if upcoming else 100
@@ -367,8 +412,3 @@ def redeem_prizes(order):
         SpinMilestoneAward.objects.filter(pk__in=milestone_ids, redeemed_order__isnull=True).update(
             redeemed_order=order
         )
-    if order.prize_free_shipping and order.customer_id:
-        prize = free_shipping_prize(order.customer, goods_after_coupon(order))
-        if prize is not None and prize.redeemed_order_id is None:
-            prize.redeemed_order = order
-            prize.save(update_fields=["redeemed_order"])

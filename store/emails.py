@@ -37,7 +37,7 @@ def _validated_email(email_value):
     return candidate
 
 
-def send_order_notification_email(order, email_heading, email_title, to_email, unlocked=None, *, payment_url=None):
+def send_order_notification_email(order, email_heading, email_title, to_email, *, payment_url=None):
     site_url = settings.SITE_URL.rstrip("/")
     action_url = site_url + reverse("customer:order_detail", args=[order.order_id])
     action_label = "Виж поръчката" if order.customer_id else "Виж поръчката в профила"
@@ -56,7 +56,6 @@ def send_order_notification_email(order, email_heading, email_title, to_email, u
         "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
         "email_heading": email_heading,
         "email_title": email_title,
-        "unlocked": unlocked or [],
         "payment_url": payment_url,
         "site_url": site_url,
         "action_url": action_url,

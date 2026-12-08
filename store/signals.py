@@ -4,7 +4,7 @@ from django.dispatch import receiver
 from .models import Order, Category, CategoryLink
 from .emails import send_order_notification_email
 from .context_processors import invalidate_category_tree_cache
-from .prizes import sync_order_milestones
+from .prizes import finish_shipping_reservation, sync_order_milestones
 
 @receiver(pre_save, sender=Order)
 def order_status_signal(sender, instance, **kwargs):
@@ -35,12 +35,17 @@ def order_status_signal(sender, instance, **kwargs):
 
 
 @receiver(post_save, sender=Order)
-def order_cancel_rewards(sender, instance, **kwargs):
+def order_rewards_on_status_change(sender, instance, update_fields=None, **kwargs):
+    if update_fields is not None and "order_status" not in update_fields:
+        return
     previous = getattr(instance, "_previous_status", None)
     if not instance.customer_id or previous == instance.order_status:
         return
-    if "canceled" in (previous, instance.order_status):
-        sync_order_milestones(instance.customer, instance)
+    if instance.order_status in ("completed", "canceled") or previous == "completed":
+        with transaction.atomic():
+            if instance.order_status in ("completed", "canceled"):
+                finish_shipping_reservation(instance, redeemed=instance.order_status == "completed" and instance.prize_free_shipping)
+            sync_order_milestones(instance.customer, instance if instance.order_status == "completed" else None)
 
 
 @receiver([post_save, post_delete], sender=Category)

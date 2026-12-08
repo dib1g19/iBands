@@ -8,8 +8,8 @@ def verified_shipping(order, *, destination=None, payment_method="cash_on_delive
         destination = vars(order.address)
     fields = _destination_fields(destination, destination["delivery_method"])
     price = order.shipping if price is None else price
-    charge, _ = quoted_shipping(order, order.customer, price, fields["delivery_method"] in OFFICE_DELIVERY_METHODS)
+    charge, offer = quoted_shipping(order, order.customer, price, fields["delivery_method"] in OFFICE_DELIVERY_METHODS)
     return {
         "payment_method": payment_method,
-        "quote_token": _sign_shipping_quote(order, fields, payment_method, price, charge),
+        "quote_token": _sign_shipping_quote(order, fields, payment_method, price, charge, offer),
     }

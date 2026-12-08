@@ -10,6 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from store.models import Order, StripeCheckoutAttempt
+from store.prizes import finish_shipping_reservation, sync_order_milestones
 
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,35 @@ def payment_failure_webhook(request):
         except IntegrityError:
             logger.warning("Could not bind Stripe failure event %s to a unique attempt", event.get("id"))
             return HttpResponse(status=409)
+    elif event.get("type") == "checkout.session.expired":
+        _release_expired_shipping_reward(event["data"]["object"])
     return HttpResponse(status=200)
+
+
+def _release_expired_shipping_reward(session):
+    if session.get("status") != "expired" or session.get("payment_status") != "unpaid":
+        return
+    attempt = StripeCheckoutAttempt.objects.filter(session_id=session.get("id")).first()
+    if not attempt or session.get("client_reference_id") != str(attempt.order_id):
+        return
+    expire_checkout_attempt(attempt)
+
+
+@transaction.atomic
+def expire_checkout_attempt(attempt):
+    """Only the current unpaid attempt may release its order's reservation, once."""
+    order = Order.objects.select_for_update().get(pk=attempt.order_id)
+    if not StripeCheckoutAttempt.objects.filter(pk=attempt.pk, expired=False).update(expired=True):
+        return
+    if order.order_status not in ("initiated", "awaiting_card_payment") or order.stripe_checkout_attempts.filter(pk__gt=attempt.pk).exists():
+        return
+    if finish_shipping_reservation(order):
+        sync_order_milestones(order.customer)
+    if order.order_status == "awaiting_card_payment" and order.prize_free_shipping:
+        # A fresh staff quote is needed before sending another payment link.
+        order.order_status = "shipping_review"
+        order.prize_free_shipping = False
+        order.save(update_fields=["order_status", "prize_free_shipping"])
 
 
 def _record_payment_failure(event):

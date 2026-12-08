@@ -1,9 +1,12 @@
+from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from customer import models as customer_models
 from store import models as store_models
@@ -51,24 +54,126 @@ class OrderLadderTests(TestCase):
     def _awards(self):
         return store_models.SpinMilestoneAward.objects.filter(user=self.user, milestone__counts="orders")
 
-    def test_the_first_order_unlocks_free_shipping_on_the_success_page_and_in_the_email(self):
+    def test_only_the_completed_replacement_order_earns_progress(self):
         self.client.force_login(self.user)
         order = self._order(customer=self.user)
 
         response, send = self._pay_cash(order)
-        page = self.client.get(response["Location"])
+        self.assertNotContains(self.client.get(response["Location"]), "Тази поръчка отключи")
+        self.assertNotIn("unlocked", send.call_args_list[0].kwargs)
+        replacement = self._order(customer=self.user)
+        self._pay_cash(replacement)
+        order.order_status = "canceled"
+        order.save(update_fields=["order_status"])
+        self.assertEqual(order_ladder(self.user)["count"], 0)
+        self.assertFalse(self._awards().exists())
+        replacement.refresh_from_db()
+        replacement.order_status = "completed"
+        replacement.save(update_fields=["order_status"])
+        self.assertEqual(order_ladder(self.user)["count"], 1)
+        page = self.client.get(reverse("store:payment_status", args=[replacement.order_id]))
 
         award = self._awards().get()
         self.assertEqual(award.prize_type, "free_shipping")
         self.assertEqual(award.min_order_total, Decimal("10.00"))
-        self.assertEqual(award.earned_order, order)
-        self.assertEqual(send.call_args_list[0].kwargs["unlocked"], [award])
+        self.assertEqual(award.earned_order, replacement)
         self.assertContains(page, "Тази поръчка отключи")
         self.assertContains(page, "Безплатна доставка до офис при поръчка от поне 10.00 €")
 
+    @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_reserved"))
+    def test_two_checkouts_cannot_switch_or_share_the_same_shipping_reward(self, create):
+        self.client.force_login(self.user)
+        self._order(status="completed", customer=self.user)
+        loyalty = self._awards().get()
+        wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping", min_order_total=15)
+        first, second = [self._ship_to_office(self._order(customer=self.user)) for _ in range(2)]
+        tokens = [verified_shipping(order, payment_method="card", price="6.20") for order in (first, second)]
+        self.assertFalse(store_models.SpinEntry.objects.filter(reserved_order__isnull=False).exists())
+        def pay(order, token):
+            return self.client.post(reverse("store:stripe_payment", args=[order.order_id]), token)
+        self.assertEqual(pay(first, tokens[0]).json()["sessionId"], "cs_reserved")
+        self.assertEqual(pay(second, tokens[1]).status_code, 409)
+        create.assert_called_once()
+        wheel.refresh_from_db()
+        loyalty.refresh_from_db()
+        self.assertEqual(wheel.reserved_order_id, first.pk)
+        self.assertIsNone(loyalty.reserved_order_id)
+
+        # Payment can return on another day. A different eligible award must stay available.
+        wheel.date -= timedelta(days=1)
+        wheel.save(update_fields=["date"])
+        with patch("store.views.stripe.checkout.Session.retrieve", return_value={
+            "id": "cs_reserved", "client_reference_id": str(first.pk), "mode": "payment", "payment_status": "paid",
+            "amount_total": 2000, "currency": "eur", "payment_intent": "pi_reserved",
+        }), patch("store.views._send_shipment"), patch("store.views.send_meta_purchase_event"):
+            self.client.get(reverse("store:stripe_payment_verify", args=[first.order_id]), {"session_id": "cs_reserved"})
+        first.refresh_from_db()
+        self.assertEqual(first.order_status, "received")
+        first.order_status = "completed"
+        first.save(update_fields=["order_status"])
+        wheel.refresh_from_db()
+        loyalty.refresh_from_db()
+        self.assertEqual(wheel.redeemed_order_id, first.pk)
+        self.assertIsNone(loyalty.redeemed_order_id)
+
+    @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_canceled"))
+    def test_return_from_stripe_releases_the_prize_only_after_verified_expiry(self, create):
+        self.client.force_login(self.user)
+        wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping")
+        order = self._ship_to_office(self._order(customer=self.user))
+        payment = self.client.post(reverse("store:stripe_payment", args=[order.order_id]),
+                                   verified_shipping(order, payment_method="card", price="6.20"))
+        self.assertEqual(payment.json()["sessionId"], "cs_canceled")
+        verify_url = reverse("store:stripe_payment_verify", args=[order.order_id])
+        self.client.get(verify_url, {"canceled": 1})
+        wheel.refresh_from_db()
+        self.assertEqual(wheel.reserved_order, order)
+        attempt = order.stripe_checkout_attempts.get()
+        expired = {"id": attempt.session_id, "client_reference_id": str(order.pk), "status": "expired", "payment_status": "unpaid"}
+        with patch("store.views.stripe.checkout.Session.retrieve", return_value=expired):
+            self.client.get(verify_url, {"canceled": 1, "attempt": str(attempt.reference)})
+        wheel.refresh_from_db()
+        self.assertIsNone(wheel.reserved_order_id)
+        self.assertTrue(self._ship_to_office(self._order(customer=self.user)).prize_free_shipping)
+
+    def test_late_expiry_event_cannot_release_another_attempts_reservation(self):
+        order = self._order(customer=self.user)
+        wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping", reserved_order=order)
+        old, current = [order.stripe_checkout_attempts.create(session_id=sid, amount_minor=2000, currency="eur")
+                        for sid in ("cs_old", "cs_latest")]
+        from store.stripe_webhooks import _release_expired_shipping_reward
+        def expire(attempt):
+            _release_expired_shipping_reward({"id": attempt.session_id, "client_reference_id": str(order.pk),
+                                              "status": "expired", "payment_status": "unpaid"})
+            wheel.refresh_from_db()
+        expire(old)
+        self.assertEqual(wheel.reserved_order, order)
+        expire(current)
+        self.assertIsNone(wheel.reserved_order_id)
+        expire(current)
+        self.assertIsNone(wheel.redeemed_order_id)
+
+    def test_cancel_before_completion_returns_the_reserved_loyalty_reward(self):
+        self.client.force_login(self.user)
+        self._order(status="completed", customer=self.user)
+        award = self._awards().get()
+        duplicate = self._ship_to_office(self._order(customer=self.user))
+        response, _ = self._pay_cash(duplicate)
+        self.assertEqual(response.status_code, 302)
+        award.refresh_from_db()
+        self.assertEqual(award.reserved_order, duplicate)
+        next_order = self._ship_to_office(self._order(customer=self.user))
+        self.assertEqual(next_order.shipping, Decimal("6.20"))
+        duplicate.order_status = "canceled"
+        duplicate.save(update_fields=["order_status"])
+        self.assertEqual(order_ladder(self.user)["count"], 1)
+        award.refresh_from_db()
+        self.assertIsNone(award.reserved_order_id)
+        self.assertTrue(self._ship_to_office(next_order).prize_free_shipping)
+
     def test_the_third_order_issues_a_personal_ten_percent_coupon(self):
         for _ in range(3):
-            self._order(status="received", customer=self.user)
+            self._order(status="completed", customer=self.user)
 
         sync_order_milestones(self.user)
 
@@ -80,7 +185,7 @@ class OrderLadderTests(TestCase):
         self.assertEqual(coupon.usage_limit, 1)
 
     def test_canceling_takes_back_rewards_that_were_not_used(self):
-        orders = [self._order(status="received", customer=self.user) for _ in range(3)]
+        orders = [self._order(status="completed", customer=self.user) for _ in range(3)]
         sync_order_milestones(self.user)
         code = self._awards().get(milestone__prize_type="discount_percent").coupon_code
 
@@ -92,10 +197,10 @@ class OrderLadderTests(TestCase):
         self.assertTrue(self._awards().filter(milestone__threshold_spins=1).exists())
 
     def test_canceling_keeps_a_reward_that_was_already_used(self):
-        self._order(status="received", customer=self.user)
+        self._order(status="completed", customer=self.user)
         sync_order_milestones(self.user)
         award = self._awards().get()
-        award.redeemed_order = self._order(status="received", customer=self.user)
+        award.redeemed_order = self._order(status="completed", customer=self.user)
         award.save(update_fields=["redeemed_order"])
 
         for order in store_models.Order.objects.filter(customer=self.user):
@@ -106,7 +211,7 @@ class OrderLadderTests(TestCase):
 
     def test_the_next_office_order_ships_free_after_the_first(self):
         self.client.force_login(self.user)
-        self._pay_cash(self._order(customer=self.user))
+        self._order(status="completed", customer=self.user)
 
         later = self._ship_to_office(self._order(customer=self.user))
 
@@ -115,7 +220,7 @@ class OrderLadderTests(TestCase):
 
     def test_free_shipping_needs_an_order_of_at_least_ten_euro(self):
         self.client.force_login(self.user)
-        self._pay_cash(self._order(customer=self.user))
+        self._order(status="completed", customer=self.user)
 
         small = self._ship_to_office(self._order(customer=self.user, sub_total=Decimal("9.99")))
 
@@ -124,7 +229,7 @@ class OrderLadderTests(TestCase):
 
     def test_an_earned_reward_keeps_its_terms_when_the_milestone_changes(self):
         self.client.force_login(self.user)
-        self._pay_cash(self._order(customer=self.user))
+        self._order(status="completed", customer=self.user)
         store_models.SpinMilestone.objects.filter(counts="orders", threshold_spins=1).update(
             label="Безплатна доставка", min_order_total=Decimal("50.00"),
         )
@@ -137,7 +242,7 @@ class OrderLadderTests(TestCase):
         self.assertIn("поне 10.00 €", shipping["how"])
 
     def test_starting_a_checkout_grants_rewards_from_past_orders(self):
-        self._order(status="received", customer=self.user)
+        self._order(status="completed", customer=self.user)
         category = store_models.Category.objects.create(title="Bands", sku="LADDER", slug="ladder")
         product = store_models.Product.objects.create(
             name="Band", sku="SKU-LADDER", description="Band", price=Decimal("10.00"),
@@ -156,7 +261,7 @@ class OrderLadderTests(TestCase):
         self.assertTrue(self._awards().filter(milestone__prize_type="free_shipping").exists())
 
     def test_a_claimed_guest_order_counts(self):
-        guest = self._order(status="received")
+        guest = self._order(status="completed")
         self.client.force_login(self.user)
 
         self.client.get(reverse("customer:order_detail", args=[guest.order_id]))
@@ -183,7 +288,7 @@ class OrderLadderTests(TestCase):
         self.assertFalse(self._awards().exists())
 
     def test_rewards_say_where_they_came_from_how_they_apply_and_until_when(self):
-        self._order(status="received", customer=self.user)
+        self._order(status="completed", customer=self.user)
         sync_order_milestones(self.user)
         spin_box = store_models.SpinMilestone.objects.create(
             threshold_spins=10, prize_type="mystery_box_min_total", min_order_total=Decimal("25.00"), label="Mini кутия",
@@ -207,7 +312,7 @@ class OrderLadderTests(TestCase):
 
     def test_a_coupon_reward_shows_the_minimum_the_coupon_enforces(self):
         for _ in range(3):
-            self._order(status="received", customer=self.user)
+            self._order(status="completed", customer=self.user)
         sync_order_milestones(self.user)
         store_models.SpinMilestone.objects.filter(counts="orders", threshold_spins=3).update(min_order_total=Decimal("30.00"))
 
@@ -217,7 +322,7 @@ class OrderLadderTests(TestCase):
 
     def test_the_ladder_points_at_the_next_reward(self):
         for _ in range(2):
-            self._order(status="received", customer=self.user)
+            self._order(status="completed", customer=self.user)
         self._order(status="initiated", customer=self.user)
 
         ladder = order_ladder(self.user)
@@ -229,7 +334,7 @@ class OrderLadderTests(TestCase):
 
     def test_the_dashboard_names_the_minimum_of_the_next_reward(self):
         for _ in range(4):
-            self._order(status="received", customer=self.user)
+            self._order(status="completed", customer=self.user)
         self.client.force_login(self.user)
 
         page = self.client.get(reverse("customer:dashboard"))

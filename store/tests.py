@@ -1265,10 +1265,10 @@ class UnfinishedOrderLinkTests(TestCase):
 
         dashboard = self.client.get(reverse("customer:dashboard"))
 
-        self.assertEqual(dashboard.context["ladder"]["count"], 2)
-        self.assertContains(dashboard, "Още 1 поръчка")
+        self.assertEqual(dashboard.context["ladder"]["count"], 1)
+        self.assertContains(dashboard, "Още 2 завършени поръчки")
         self.assertContains(dashboard, "10% отстъпка")
-        self.assertContains(dashboard, "2 / 3")
+        self.assertContains(dashboard, "1 / 3")
 
     def test_a_failed_payment_offers_retry_instead_of_continue(self):
         user = get_user_model().objects.create_user(
@@ -2018,7 +2018,13 @@ class SpinPrizeFulfillmentTests(TestCase):
             self.client.post(reverse("store:cod_payment", args=[order.order_id]), verified_shipping(order, price="6.20"))
 
         entry.refresh_from_db()
+        self.assertEqual(entry.reserved_order, order)
+        self.assertIsNone(entry.redeemed_order)
+        order.order_status = "completed"
+        order.save(update_fields=["order_status"])
+        entry.refresh_from_db()
         self.assertEqual(entry.redeemed_order, order)
+        self.assertIsNone(entry.reserved_order)
         later = self._order(user, sub_total="30.00")
         self._save_shipping(later, office=True)
         later.refresh_from_db()

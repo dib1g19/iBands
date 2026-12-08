@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from store.models import Category, Order, Product
+from store.models import Category, Order, Product, SpinEntry
 
 
 class DeliveryReviewTests(TestCase):
@@ -53,6 +54,26 @@ class DeliveryReviewTests(TestCase):
         self.assertNotIn("outage_token", invalid.json())
         self.order.refresh_from_db()
         self.assertEqual(self.order.order_status, "initiated")
+
+    def test_office_review_honours_the_reserved_wheel_prize_after_midnight(self):
+        buyer = get_user_model().objects.create_user(email="review@example.test", username="review")
+        self.order.customer = buyer
+        self.order.save(update_fields=["customer"])
+        self.client.force_login(buyer)
+        wheel = SpinEntry.objects.create(user=buyer, prize_type="free_shipping")
+        self.destination.update(delivery_method="speedy_office", address="", office_code="12", office_name="Тест офис")
+        token = self.quote().json()["outage_token"]
+        self.assertEqual(self.send(outage_token=token).status_code, 200)
+        wheel.refresh_from_db()
+        self.assertEqual(wheel.reserved_order, self.order)
+        wheel.date -= timedelta(days=1)
+        wheel.save(update_fields=["date"])
+        staff, url = self.admin_order()
+        self.assertEqual(staff.post(url, {"shipping": "6.20", "_complete_delivery": "1"}).status_code, 302)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.order_status, "received")
+        self.assertTrue(self.order.prize_free_shipping)
+        self.assertEqual(self.order.total, Decimal("20.00"))
 
     def admin_order(self):
         staff = self.staff()

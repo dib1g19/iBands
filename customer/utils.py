@@ -26,7 +26,7 @@ def get_order_for_customer(user, order_id, queryset=None):
     if address_email and user_email and address_email == user_email:
         order.customer = user
         order.save(update_fields=["customer"])
-        if order.order_status in store_models.PLACED_ORDER_STATUSES:
+        if order.order_status == "completed":
             sync_order_milestones(user, order)
         return order
     return None

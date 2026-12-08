@@ -1,0 +1,14 @@
+{% load static %}
+{{ sku_data|json_script:'sku-data' }}
+<script>
+    window.SkuPriceConfig = {
+        baseRegular: {{ product.price|floatformat:"2u"|default:"null" }},
+        baseSale: {{ display_sale|floatformat:"2u"|default:"null" }},
+        skuData: JSON.parse(document.getElementById("sku-data").textContent),
+        hasSale: {{ product.catalog_sale|yesno:"true,false" }} || {{ product.catalog_weekly|yesno:"true,false" }},
+        requiresSize: {{ sizes|yesno:"true,false" }},
+        requiresModel: {{ device_models|yesno:"true,false" }}
+    };
+</script>
+<script src="{% static 'assets/js/sku-price-stock.js' %}?v=7"></script>
+<script src="{% static 'assets/js/product-gallery.js' %}?v=9"></script>

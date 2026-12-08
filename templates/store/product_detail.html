@@ -40,57 +40,9 @@
                 <h1>{{ product.h1_override|default:product.name }}</h1>
             {% endif %}
         </header>
-        <div class="pdp-gallery">
-            {% if gallery %}
-                <div class="pdp-gallery-frame">
-                    <a class="pdp-stage" href="{{ gallery.0.url }}" draggable="false" aria-label="Увеличете снимката на {{ product.name }}">
-                        <span class="pdp-slide-track"><img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high" draggable="false"></span>
-                        <span class="pdp-zoom"><i class="fas fa-expand" aria-hidden="true"></i> Увеличи</span>
-                    </a>
-                    {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
-                </div>
-                {% if gallery|length > 1 %}
-                    <nav class="pdp-thumbs" aria-label="Снимки на продукта">
-                        {% for photo in gallery %}
-                            <a href="{{ photo.url }}" aria-label="Снимка {{ forloop.counter }} от {{ gallery|length }}" {% if forloop.first %}aria-current="true"{% endif %}>
-                                <img src="{{ photo.url }}" width="64" height="64" alt="" loading="lazy">
-                            </a>
-                        {% endfor %}
-                    </nav>
-                {% endif %}
-                <dialog class="pdp-lightbox" aria-label="Увеличена снимка">
-                    <div class="pdp-viewer-tools">
-                        {% if gallery|length > 1 %}<span class="pdp-photo-count" aria-live="polite" aria-atomic="true">1 / {{ gallery|length }}</span>{% endif %}
-                        <button type="button" class="pdp-viewer-zoom" aria-label="Приближи снимката"><i class="fas fa-search-plus" aria-hidden="true"></i></button>
-                        <form method="dialog">
-                            <button autofocus aria-label="Затвори снимката">
-                                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                                    <path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                                </svg>
-                            </button>
-                        </form>
-                    </div>
-                    <div class="pdp-gallery-frame">
-                        <div class="pdp-viewer-photo">
-                            <span class="pdp-slide-track"><img alt="{{ product.category.title }} — {{ product.name }}" draggable="false"></span>
-                        </div>
-                        {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
-                    </div>
-                </dialog>
-            {% else %}
-                <div class="pdp-stage pdp-no-photo">Няма снимка</div>
-            {% endif %}
-        </div>
+        {% include 'store/_product_gallery.html' %}
         <div class="pdp-buy">
-            <div class="pdp-price" aria-live="polite">
-                <small class="pdp-from" {% if not price_varies or selected %}hidden{% endif %}>от</small>
-                <span class="pdp-current-price">
-                    <strong class="{% if display_sale is not None %}price-sale{% else %}price-regular{% endif %}">{% if display_price is not None and display_price >= 0 %}{{ display_price|dual_price }}{% else %}Няма цена{% endif %}</strong>
-                    {% if display_sale is not None %}<span class="discount-badge"{% if not display_discount %} hidden{% endif %}>-{{ display_discount }}%</span>{% endif %}
-                </span>
-                {% if display_sale is not None %}<del class="price-regular">{{ display_regular|dual_price }}</del>{% endif %}
-                {% if product.has_active_promo %}<span class="pdp-promo">{{ product.promo_label_override }} {% promo_label product %}</span>{% endif %}
-            </div>
+            {% include 'store/_product_price.html' %}
             {% if product.category.is_color_family or product.colors.all %}
                 <div class="pdp-colors">
                     <h2>{{ option_label|default:"Цвят" }} <span>{% if option_label %}{{ product.name }}{% else %}{{ product.colour_label }}{% endif %}</span></h2>
@@ -103,70 +55,7 @@
                     {% endif %}
                 </div>
             {% endif %}
-            <form method="post" action="{{ product.get_absolute_url }}#purchase" id="purchase" data-cart-url="{% url 'store:add_to_cart' %}">
-                {% csrf_token %}
-                <input type="hidden" name="id" value="{{ product.pk }}">
-                <input type="hidden" name="reviewed_size" value="{{ selected.size|default:'' }}">
-                <input type="hidden" name="reviewed_model" value="{{ selected.model|default:'' }}">
-                {% if device_models %}
-                    {% include 'store/_product_options.html' with field='model' label='Модел' help='Сверете модела и размера с означението на вашето устройство.' options=device_models current=chosen_model %}
-                {% endif %}
-                {% if sizes %}
-                    {% include 'store/_product_options.html' with field='size' label='Размер' options=sizes current=chosen_size %}
-                {% endif %}
-                <p class="pdp-fit" {% if not selected.fit %}hidden{% endif %}>Обиколка на китката <strong>{{ selected.fit }}</strong></p>
-                {% if length_guide %}<p class="pdp-hint pdp-fit-guide"><a href="#length-{{ length_guide.pk }}">Размери и дължина</a></p>{% endif %}
-                    {% if product.is_mystery_box %}
-                        {% if mystery_groups %}
-                            <div class="mb-3">
-                                <p class="d-flex align-items-center mb-0 text-dark fw-medium">Предпочитания за устройства (по избор):</p>
-                                <div class="pt-2">
-                                    {% for grp in mystery_groups %}
-                                        <div class="mb-2">
-                                            <div class="fw-semibold text-dark">{{ grp.group.name }}</div>
-                                            <div class="pt-1">
-                                                {% for dm in grp.devices %}
-                                                    <div class="form-check mb-1">
-                                                        <input class="form-check-input" type="checkbox" name="mystery_devices[]" id="mystery-{{ dm.id }}" value="{{ dm.name }}" {% if dm.name in posted_devices %}checked{% endif %} />
-                                                        <label class="form-check-label" for="mystery-{{ dm.id }}">{{ dm.name }}</label>
-                                                    </div>
-                                                {% endfor %}
-                                            </div>
-                                        </div>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                        {% endif %}
-                        <div class="mb-3">
-                            <label for="mystery-note" class="d-flex align-items-center mb-1 text-dark fw-medium">Бележка:</label>
-                            <textarea class="form-control" name="note" id="mystery-note" rows="3" placeholder="Добави бележка ако имаш допълнителни предпочитания">{{ request.POST.note }}</textarea>
-                        </div>
-                    {% endif %}
-                <noscript>{% if sizes or device_models %}<button name="review" value="1" formnovalidate>Проверете цена и наличност</button>{% endif %}</noscript>
-                <div class="pdp-stock">
-                    <label for="pdp-quantity">Количество</label>
-                    {% include 'store/_quantity_stepper.html' with field_id='pdp-quantity' value=request.POST.qty|default:'1' max_qty=selected.qty only %}
-                    <span class="stock-indicator" role="status">{% if can_purchase %}В наличност{% elif selected.stock and not selected.qty %}Вече добавихте всички налични бройки.{% elif selected or not device_models and not sizes %}Няма наличност{% else %}Изберете вариант{% endif %}</span>
-                </div>
-                <div class="pdp-actions">
-                    <button class="add_to_cart pdp-submit" type="submit" {% if not can_purchase %}disabled{% endif %} data-id="{{ product.pk }}" data-name="{{ product.name }}" data-category="{{ product.category.title }}" data-price="{{ display_price|floatformat:'2u' }}">
-                        <svg class="pdp-cart-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-                            <path d="M2 5h3l2.8 11h11.5l2-8"/>
-                            <circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>
-                            <g class="pdp-cart-parcel"><rect x="9" y="5" width="9" height="8" rx="1.4"/><path d="M13.5 5v2.5"/></g>
-                            <path class="pdp-cart-check" pathLength="1" d="m9.5 9.5 3 3 6-7"/>
-                        </svg>
-                        Добави в количка
-                    </button>
-                    {% include 'partials/_wishlist_button.html' with wishlist_form='product-favourite' %}
-                </div>
-                <p class="pdp-feedback" role="status">{{ cart_error }}</p>
-                <a class="pdp-cart-link" href="{% url 'store:cart' %}" hidden>Виж количката</a>
-            </form>
-            <form method="post" id="product-favourite" action="{% url 'customer:toggle_wishlist' product.pk %}">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="{% if product.pk in user_wishlist_products %}remove{% else %}add{% endif %}">
-            </form>
+            {% include 'store/_product_purchase.html' %}
             <div class="pdp-service">
                 <i class="fas fa-truck" aria-hidden="true"></i>
                 <div><strong>Доставка и връщане</strong>
@@ -214,19 +103,7 @@
 {% endblock %}
 {% block extra_scripts %}
     {{ block.super }}
-    {{ sku_data|json_script:'sku-data' }}
-    <script>
-        window.SkuPriceConfig = {
-            baseRegular: {{ product.price|floatformat:"2u"|default:"null" }},
-            baseSale: {{ display_sale|floatformat:"2u"|default:"null" }},
-            skuData: JSON.parse(document.getElementById("sku-data").textContent),
-            hasSale: {{ product.catalog_sale|yesno:"true,false" }} || {{ product.catalog_weekly|yesno:"true,false" }},
-            requiresSize: {{ sizes|yesno:"true,false" }},
-            requiresModel: {{ device_models|yesno:"true,false" }}
-        };
-    </script>
-    <script src="{% static 'assets/js/sku-price-stock.js' %}?v=7"></script>
-    <script src="{% static 'assets/js/product-gallery.js' %}?v=9"></script>
+    {% include 'store/_product_purchase_scripts.html' %}
     <script>
       window.dataLayer = window.dataLayer || [];
       gtag('event', 'view_item', {

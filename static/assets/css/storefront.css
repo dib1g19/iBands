@@ -1676,18 +1676,6 @@ h6 {
     .hero-cta { bottom: 1.5rem; }
 }
 
-.band-of-the-day-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: .5rem;
-    background: rgba(13,110,253,.09);
-    color: #0d6efd;
-    border-radius: 999px;
-    padding: .5rem .9rem;
-    font-weight: 700;
-    font-size: 1.5rem;
-}
-
 /*-------------- Form Elements (Bootstrap defaults with minimal tweaks) ----------------*/
 
 /* Optional: brand focus color */
@@ -2015,157 +2003,84 @@ textarea.form-control { min-height: 8rem; }
     margin: 0;
 }
 
-/*--------------- Band of the Week Header ---------------*/
-.botw-header {
-    display: flex;
+/* Weekly offer */
+.weekly-home .weekly-feature {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin: 12px 0 20px;
-    flex-wrap: wrap;
-}
-.botw-title {
-    font-weight: 700;
-    margin: 0;
-}
-.botw-date-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 18px;
-    border-radius: 999px;
-    font-weight: 600;
-    font-size: 1.2rem;
-    color: #0f172a;
-    background: linear-gradient(135deg, #ffffff, #f1f5f9);
-    position: relative;
+    max-width: 1080px;
+    margin-inline: auto;
+    border: 1px solid #d9dfe5;
+    border-radius: 24px;
     overflow: hidden;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(15,23,42,.06);
+    background: #f4f6f8;
+    color: #15202d;
 }
-.botw-date-pill::after {
-    content: "";
-    position: absolute;
-    top: -50%;
-    left: -30%;
-    width: 60%;
-    height: 200%;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.6), transparent);
-    transform: translateX(-100%) rotate(12deg);
-    animation: botwShimmer 3.6s ease-in-out infinite;
+.weekly-copy { padding: clamp(24px, 4vw, 64px); }
+.weekly-feature .weekly-heading, .weekly-page .pdp-heading .weekly-heading {
+    display: flex; align-items: center; gap: .55em;
+    margin: 0 0 16px; font-size: clamp(20px, 2vw, 26px);
+    font-weight: 650; letter-spacing: -.015em; line-height: 1.25; color: #364453;
 }
-@keyframes botwShimmer {
-    0% { transform: translateX(-120%) rotate(12deg); }
-    100% { transform: translateX(220%) rotate(12deg); }
-}
-.botw-date-pill i {
-    color: #334155;
-    font-size: 1.05em;
-}
-
-/* Countdown chip */
-.botw-countdown {
-    display: flex;
-    justify-content: center;
-    margin: -6px 0 18px;
-}
-
-.botw-countdown .botw-date-pill {
-    gap: 10px;
-}
-
-.botw-countdown #botw-countdown {
-    letter-spacing: 0.6px;
-    font-weight: 700;
-}
-
-@media (max-width: 575.98px) {
-    .botw-date-pill {
-        font-size: 0.95rem;
-        padding: 8px 14px;
-        gap: 8px;
+.weekly-heading i { color: #005ebd; }
+.weekly-name { margin: 0; font-size: clamp(32px, 4vw, 54px); line-height: 1.08; letter-spacing: -.035em; overflow-wrap: anywhere; color: #15202d; }
+.weekly-variant { margin: 8px 0 0; font-size: 1.05rem; line-height: 1.45; color: #53606e; }
+.weekly-price { margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+.weekly-price strong { font-size: 1.8rem; line-height: 1.2; }
+.weekly-price del { color: #53606e; }
+.weekly-price .discount-badge { align-self: center; }
+.weekly-deadline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 16px 0 0; font-size: .92rem; color: #53606e; }
+.weekly-clock { padding: 5px 14px; border-radius: 999px; background-color: #e2ebf5; color: #284564; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+    .weekly-clock {
+        background-image: linear-gradient(110deg, transparent 40%, rgb(255 255 255 / .8) 50%, transparent 60%);
+        background-size: 300% 100%;
+        animation: weekly-clock-shine 6s ease-in-out infinite;
+    }
+    @keyframes weekly-clock-shine {
+        0% { background-position: 100% 0; }
+        20%, 100% { background-position: 0 0; }
     }
 }
-
-/* (Removed) Old Band of the Day calendar styles */
-
-/* BOTW history slider */
-.botw-wrapper { position: relative; }
-.botw-nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 3;
-    width: 44px;
-    height: 44px;
-    border: none;
-    border-radius: 50%;
-    background: rgba(15, 23, 42, 0.85);
-    color: #fff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 6px 18px rgba(2, 6, 23, 0.18);
-    transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
+.weekly-cta { display: inline-flex; gap: 14px; align-items: center; justify-content: center; min-height: 46px; margin-top: 24px; padding: 10px 20px; border-radius: 12px; background: #0067cb; color: #fff; font-weight: 650; }
+.weekly-cta:hover, .weekly-cta:focus-visible { background: #0058b2; color: #fff; }
+.weekly-photo { display: grid; place-items: center; background: #fff; align-self: stretch; min-width: 0; min-height: 180px; }
+.weekly-photo .product-img-hover-wrapper { max-width: 430px; height: auto; padding: 0; aspect-ratio: 1; }
+.weekly-photo:focus-visible { outline: 3px solid #0067cb; outline-offset: -4px; }
+.weekly-page .pdp-heading { align-self: end; }
+.weekly-page .pdp-buy { padding-top: 18px; }
+.weekly-upcoming { font-weight: 650; }
+.weekly-history { padding: 20px 0 52px; border-top: 1px solid #d9dfe5; }
+.weekly-history-title { margin: 0; font-size: clamp(23px, 2.4vw, 32px); letter-spacing: -.025em; }
+@media (max-width: 680px) {
+    .weekly-home .weekly-feature { grid-template-columns: 1fr; }
+    .weekly-copy { padding: 22px; }
+    .weekly-photo { grid-row: 1; min-height: 0; }
+    .weekly-photo .product-img-hover-wrapper { max-width: min(100%, 310px); }
+    .weekly-price { margin-top: 14px; }
+    .weekly-cta { margin-top: 16px; }
 }
-.botw-nav:hover { 
-    background: rgba(15, 23, 42, 0.95); 
-    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.24);
-}
-.botw-nav:disabled {
-    background: rgba(15, 23, 42, 0.35);
-    cursor: not-allowed;
-    box-shadow: none;
-}
-.botw-nav-left { left: 0; transform: translate(-100%, -50%); }
-.botw-nav-right { right: 0; transform: translate(100%, -50%); }
-@media (max-width: 575.98px) {
-    .botw-wrapper { overflow: hidden; }
-    .botw-nav { display: none; }
+@media (prefers-reduced-motion: reduce) {
+    .weekly-photo img { transition: none; }
 }
 
-.botw-selected {
-    outline: 2px solid #0ea5e9;
-    box-shadow: 0 8px 22px rgba(2,6,23,.12);
-}
-
-/* BOTW future ribbon */
-.botw-card { overflow: hidden; }
-.botw-ribbon {
-    position: absolute;
-    top: 10px;
-    left: -32px;
-    transform: rotate(-12deg);
-    background: linear-gradient(135deg, #fff3cd, #ffe69c);
-    color: #7a5d00;
-    font-weight: 800;
-    font-size: 0.8rem;
-    letter-spacing: .5px;
-    border: 1px solid #ffec99;
-    padding: 6px 36px;
-    box-shadow: 0 6px 18px rgba(2,6,23,.12);
-    text-transform: uppercase;
-    z-index: 5;
-    pointer-events: none;
-}
-
-/* BOTW mobile load-more */
-.botw-load-more {
-    border: 1px solid #0d6efd;
-    color: #0d6efd;
-    background: #fff;
-    padding: 10px 16px;
-    border-radius: 999px;
-    font-weight: 700;
-    box-shadow: 0 4px 14px rgba(13,110,253,.15);
-}
-.botw-load-more:hover {
-    background: #0d6efd;
-    color: #fff;
-}
-.botw-load-more.disabled {
-    opacity: .6;
-    cursor: not-allowed;
-}
+.weekly-history-head, .weekly-history-nav { display: flex; align-items: center; gap: 8px; }
+.weekly-history-head { justify-content: space-between; margin-bottom: 16px; }
+.weekly-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.botw-card { display: block; position: relative; height: 100%; padding: 8px; border: 1px solid #d9dfe5; border-radius: 16px; color: #15202d; overflow-wrap: anywhere; }
+.botw-card:hover, .botw-selected { border-color: #53606e; color: #15202d; }
+.botw-selected { box-shadow: inset 0 0 0 1px #53606e; }
+.botw-card .product-img-hover-wrapper { border-radius: 10px; }
+.botw-card small, .botw-card strong { display: block; padding: 0 4px; }
+.botw-card small { margin: 8px 0 2px; color: #53606e; }
+.weekly-no-photo { display: grid; place-items: center; background: #f4f6f8; aspect-ratio: 1; }
+.botw-ribbon { position: absolute; top: 12px; left: 12px; padding: 2px 6px; background: white; border-radius: 6px; font-size: .78rem; }
+.botw-nav, .botw-load-more { min-height: 44px; border: 1px solid #cbd2d9; background: white; color: #15202d; border-radius: 12px; }
+.botw-nav { width: 44px; }
+.botw-load-more { margin: 12px 0; padding: 0 16px; }
+.botw-nav:disabled, .botw-load-more:disabled { opacity: .4; }
+@media (max-width: 767px) { .weekly-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+@media (max-width: 575px) { .weekly-history-nav, .botw-load-more:disabled { display: none; } }
 
 /*--------------- Countdown -----------------*/
 

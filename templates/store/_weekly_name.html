@@ -1,0 +1,8 @@
+<{{ heading|default:"h3" }} class="weekly-name">{% if product.category.is_color_family %}{{ product.category.title }}{% else %}{% if product.category %}{{ product.category.title }} - {% endif %}{{ product.name }}{% endif %}</{{ heading|default:"h3" }}>
+{% if product.category.is_color_family and product.category.family_option_label %}
+    <p class="weekly-variant">{{ product.category.family_option_label }} {{ product.name }}</p>
+{% elif product.colour_label %}
+    <p class="weekly-variant">{{ product.colour_label }}</p>
+{% elif product.category.is_color_family and product.name != product.category.title %}
+    <p class="weekly-variant">{{ product.name }}</p>
+{% endif %}

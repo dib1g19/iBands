@@ -301,8 +301,24 @@ class CatalogPurchaseTests(TestCase):
         weekly = self.client.get(reverse("store:band_of_the_week"))
         self.assertEqual(detail.context["display_sale"], Decimal("12.50"))
         self.assertEqual(weekly.context["display_sale"], detail.context["display_sale"])
+        home = self.client.get(reverse("store:index"))
+        self.assertContains(home, 'id="band-of-the-week"')
+        self.assertEqual(home.context["weekly_prices"]["display_price"], detail.context["display_price"])
+        self.assertTrue(home.context["weekly_prices"]["price_varies"])
+        self.assertContains(weekly, 'id="purchase"')
         self.assertEqual(self.add().status_code, 200)
         self.assertEqual(Cart.objects.get().price, Decimal("17.00"))
+
+    def test_future_week_is_a_preview_and_home_requires_a_current_deal(self):
+        from django.utils import timezone
+        from store.models import BandOfTheWeek
+
+        future = BandOfTheWeek.objects.create(product=self.product, week_start=timezone.localdate() + timezone.timedelta(weeks=1))
+        self.assertNotContains(self.client.get(reverse("store:index")), 'id="band-of-the-week"')
+        preview = self.client.get(reverse("store:band_of_the_week"), {"date": future.week_start.isoformat()})
+        self.assertContains(preview, "Очаквайте скоро")
+        self.assertNotContains(preview, 'id="purchase"')
+        self.assertNotContains(preview, "data-week-end=")
 
     def test_cart_variant_discount_and_promo_rows_match_after_deleting_a_line(self):
         Product.objects.filter(pk=self.product.pk).update(

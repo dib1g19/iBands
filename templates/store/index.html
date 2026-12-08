@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
-{% load pricing %}
+{% load pricing i18n %}
 
 {% block title %}
     Онлайн Магазин за Каишки и Аксесоари | iBands
@@ -134,61 +134,33 @@
         </div>
     </section>
 
-    <!-- Band of the Week Section -->
     {% if band_of_the_week %}
-    <section>
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
-                    <div class="sec_title position-relative text-center">
-                        <h2 class="fw-semibold pt-3 d-inline-flex align-items-center gap-2=">
-                            Каишка на седмицата
-                            <span class="band-of-the-day-pill"><i class="fas fa-bolt"></i> -{{ band_discount_percent|default:50 }}%</span>
-                        </h2>
+        {% language "bg" %}
+        <section class="weekly-home" id="band-of-the-week" aria-labelledby="weekly-heading">
+            <div class="container">
+                <div class="weekly-feature">
+                    <div class="weekly-copy">
+                        <h2 class="weekly-heading" id="weekly-heading"><i class="fas fa-bolt" aria-hidden="true"></i> Каишка на седмицата</h2>
+                        {% include 'store/_weekly_name.html' with product=band_of_the_week only %}
+                        <div class="weekly-price">
+                            {% if weekly_prices.display_price is not None %}
+                                {% if weekly_prices.price_varies %}<small>от</small>{% endif %}
+                                <strong{% if weekly_prices.display_sale is not None %} class="sale-price"{% endif %}>{{ weekly_prices.display_price|dual_price }}</strong>
+                                {% if weekly_prices.display_discount %}<del>{{ weekly_prices.display_regular|dual_price }}</del><span class="discount-badge">-{{ weekly_prices.display_discount }}%</span>{% endif %}
+                            {% else %}Няма цена{% endif %}
+                        </div>
+                        {% include 'store/_weekly_deadline.html' with end=band_week_end expires=band_expires only %}
+                        <a class="btn weekly-cta" href="{% url 'store:band_of_the_week' %}" data-button-roll data-button-arrow>Виж каишката <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
                     </div>
+                    <a class="weekly-photo" href="{% url 'store:band_of_the_week' %}" aria-label="Виж {{ band_of_the_week.selected_product_name }}">
+                        {% if band_of_the_week.image %}
+                            {% include 'store/_hover_image.html' with image=band_of_the_week.image gallery_list=band_of_the_week.gallery_images.all alt=band_of_the_week.selected_product_name lazy=True only %}
+                        {% else %}<span>Няма снимка</span>{% endif %}
+                    </a>
                 </div>
             </div>
-            <div class="card border-0 shadow-sm overflow-hidden rounded-3">
-                <div class="row g-0 align-items-stretch">
-                    <!-- Image -->
-                    <div class="col-12 col-lg-6">
-                        <div class="h-100 w-100 bg-light p-3 p-lg-4">
-                            <a href="{% url 'store:band_of_the_week' %}" class="d-block">
-                                {% include 'store/_hover_image.html' with image=band_of_the_week.image gallery_list=band_of_the_week.gallery_images.all alt=band_of_the_week.name %}
-                            </a>
-                        </div>
-                    </div>
-                    <!-- Content -->
-                    <div class="col-12 col-lg-6 d-flex">
-                        <div class="p-4 p-lg-5 d-flex flex-column align-items-center text-center w-100">
-                            <div class="d-flex flex-column align-items-center mb-3">
-                                <span class="botw-date-pill mb-2"><i class="far fa-calendar"></i> {{ band_week_start|date:"d.m.Y" }} — {{ band_week_end|date:"d.m.Y" }}</span>
-                                <div class="botw-countdown" aria-live="polite">
-                                    <span class="botw-date-pill">
-                                        <i class="far fa-clock"></i>
-                                        <span class="xf-label d-none d-sm-inline">Остават:</span>
-                                        <span id="botw-countdown">--дни --:--:--</span>
-                                    </span>
-                                </div>
-                            </div>
-                            <h3 class="fw-semibold m-0 mb-2">{{ band_of_the_week.category.title }} — {{ band_of_the_week.name }}</h3>
-                            <div class="mb-3 flex-column align-items-center">
-                                {% if band_price %}
-                                    <span class="text-muted text-decoration-line-through me-2">{{ band_of_the_week.price|dual_price }}</span>
-                                    <span class="fw-semibold text-danger fs-4">{{ band_price|dual_price }}</span>
-                                {% else %}
-                                    <span class="fw-semibold fs-4">{{ band_of_the_week.price|dual_price }}</span>
-                                {% endif %}
-                            </div>
-                            <div class="d-flex flex-wrap gap-2">
-                                <a class="btn btn-primary rounded px-4" href="{{ band_of_the_week_url }}" data-button-roll>Купи сега</a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+        </section>
+        {% endlanguage %}
     {% endif %}
 
     <!-- Popular Categories Section -->
@@ -252,5 +224,5 @@
 
 {% block extra_scripts %}
 {{ block.super }}
-<script src="{% static 'assets/js/botw_countdown.js' %}"></script>
+{% if band_of_the_week %}<script src="{% static 'assets/js/botw_countdown.js' %}?v=2"></script>{% endif %}
 {% endblock %}

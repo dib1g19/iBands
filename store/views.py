@@ -1387,6 +1387,38 @@ def clear_cart_items(request):
     session_cart(request).delete()
 
 
+def _product_prices(product, choices, size=None, model=None):
+    selected = next((row for row in choices if (row["size"], row["model"]) == (size, model)), None)
+    matching_choices = [
+        row for row in choices if product.catalog_price is not None
+        and (not size or row["size"] == size) and (not model or row["model"] == model)
+        and product.catalog_price + Decimal(str(row["delta"])) >= 0
+    ]
+    deltas = [row["delta"] for row in matching_choices if row["qty"]]
+    delta = Decimal(str(selected["delta"] if selected else min(deltas, default=0)))
+    regular = product.price + delta if product.price is not None else None
+    price = product.catalog_price + delta if product.catalog_price is not None else None
+    if product.catalog_weekly or product.catalog_sale:
+        for choice in choices:
+            extra = Decimal(str(choice["delta"]))
+            choice["discount_percent"] = discount_percentage(product.price + extra, product.catalog_price + extra)
+    return {
+        "matches": bool(matching_choices),
+        "display_sale": product.catalog_price if product.catalog_weekly or product.catalog_sale else None,
+        "selected": selected,
+        "display_regular": regular,
+        "display_price": price,
+        "display_discount": discount_percentage(regular, price) if selected or deltas else 0,
+        "price_varies": len(set(deltas)) > 1,
+        "can_purchase": selected and selected["qty"] and price is not None and price >= 0,
+    }
+
+
+def _week_expires(start):
+    monday = dt_datetime.combine(start + dt_timedelta(weeks=1), dt_datetime.min.time())
+    return timezone.make_aware(monday, timezone.get_default_timezone())
+
+
 def index(request):
     public = public_products(Taxonomy()).with_catalog_price().order_by("sku", "pk")
     # Featured products
@@ -1416,16 +1448,11 @@ def index(request):
     band_of_the_week = BandOfTheWeek.get_current_week()
     band_product = public.filter(pk=band_of_the_week.product_id).select_related(
         "category__parent__parent",
-    ).prefetch_related("gallery_images").first() if band_of_the_week else None
-    band_override_price = None
-    band_discount_percent = None
-    if band_product and band_product.catalog_weekly:
-        band_override_price = band_product.catalog_price
-        band_discount_percent = 50
-
-    band_of_the_week_url = reverse("store:band_of_the_week") if band_product else None
-    band_week_start = getattr(band_of_the_week, "week_start", None)
-    band_week_end = (band_week_start + dt_timedelta(days=6)) if band_week_start else None
+    ).prefetch_related("gallery_images", "colors").first() if band_of_the_week else None
+    weekly_prices = {}
+    if band_product:
+        inventory = PurchaseOptions(band_product, list(product_items().filter(product=band_product)))
+        weekly_prices = _product_prices(band_product, inventory.detail_context()["sku_data"])
 
     # --- Daily Spin (homepage wheel) ---
     try:
@@ -1529,11 +1556,9 @@ def index(request):
         "popular_categories": popular_categories,
         "user_wishlist_products": get_user_wishlist_products(request),
         "band_of_the_week": band_product,
-        "band_price": band_override_price,
-        "band_discount_percent": band_discount_percent,
-        "band_of_the_week_url": band_of_the_week_url,
-        "band_week_start": band_week_start,
-        "band_week_end": band_week_end,
+        "weekly_prices": weekly_prices,
+        "band_week_end": band_of_the_week.week_start + dt_timedelta(days=6) if band_product else None,
+        "band_expires": _week_expires(band_of_the_week.week_start) if band_product else None,
         # Spin widget context
         "spin_can_spin": spin_can_spin,
         "spin_last_spin": spin_last_spin,
@@ -1585,12 +1610,9 @@ def band_of_the_week(request):
     ]
 
     future = deal.week_start > BandOfTheWeek._to_week_start(today)
-    display_sale = product.catalog_price if not future and (product.catalog_weekly or product.catalog_sale) else None
-
-    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context()
-    product_stock_range = range(1, variant_context["total_stock"] + 1)
-
-    has_length_variant = any(v.variant_type == "length" for v in product.variants.all())
+    cart_lines = session_cart(request).filter(product=product).values_list("size", "model", "qty")
+    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context(cart_lines)
+    pricing = _product_prices(product, variant_context["sku_data"])
 
     # Weekly history: show last N weeks (e.g., 4) as cards, independent of selected week
     history_weeks_count = 4
@@ -1618,7 +1640,7 @@ def band_of_the_week(request):
         BandOfTheWeek.objects
         .filter(week_start__in=history_starts, product_id__in=public.values("pk"))
         .select_related("product__category")
-        .prefetch_related("product__gallery_images")
+        .prefetch_related("product__gallery_images", "product__colors")
         .order_by("-week_start")
     )
     # Compute week end (Sunday) for display ranges
@@ -1645,9 +1667,9 @@ def band_of_the_week(request):
 
     context = {
         "product": product,
-        "display_sale": display_sale,
-        "product_stock_range": product_stock_range,
-        "has_length_variant": has_length_variant,
+        **pricing,
+        "gallery": [image for image in [product.image, *(shot.image for shot in product.gallery_images.all())] if image],
+        "deal_expires": _week_expires(deal.week_start),
         "breadcrumbs": breadcrumbs,
         "user_wishlist_products": get_user_wishlist_products(request),
         "deal_week_start": getattr(deal, 'week_start', None),
@@ -1699,6 +1721,7 @@ def band_of_the_week_history(request):
         BandOfTheWeek.objects
         .filter(week_start__in=history_starts, product_id__in=public)
         .select_related("product__category")
+        .prefetch_related("product__gallery_images", "product__colors")
         .order_by("-week_start")
     )
     history = []
@@ -1789,7 +1812,8 @@ def product_detail(request, category_path, product_slug):
     choices = variant_context["sku_data"]
     data = request.POST if request.method == "POST" else request.GET
     size, model = data.get("size") or None, data.get("model") or None
-    selected = next((row for row in choices if (row["size"], row["model"]) == (size, model)), None)
+    pricing = _product_prices(product, choices, size, model)
+    selected = pricing["selected"]
     error = ""
     if request.method == "POST" and "review" not in data:
         if data.get("id") != str(product.pk) or data.get("item_id"):
@@ -1802,22 +1826,9 @@ def product_detail(request, category_path, product_slug):
         else:
             error = "Проверете избрания вариант и цената преди добавяне."
 
-    matching_choices = [
-        row for row in choices if product.catalog_price is not None
-        and (not size or row["size"] == size) and (not model or row["model"] == model)
-        and product.catalog_price + Decimal(str(row["delta"])) >= 0
-    ]
-    deltas = [row["delta"] for row in matching_choices if row["qty"]]
     if request.method != "POST" and (size or model):
-        if not matching_choices or (not category.is_color_family and not (selected and deltas)):
+        if not pricing["matches"] or (not category.is_color_family and not pricing["can_purchase"]):
             return redirect(product.get_absolute_url())
-    delta = Decimal(str(selected["delta"] if selected else min(deltas, default=0)))
-    regular = product.price + delta if product.price is not None else None
-    price = product.catalog_price + delta if product.catalog_price is not None else None
-    if product.catalog_weekly or product.catalog_sale:
-        for choice in choices:
-            extra = Decimal(str(choice["delta"]))
-            choice["discount_percent"] = discount_percentage(product.price + extra, product.catalog_price + extra)
     others = public_products(listing_taxonomy(request, category)).exclude(pk=product.pk)
     cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
     colors = []
@@ -1850,16 +1861,11 @@ def product_detail(request, category_path, product_slug):
         "colorways": colors,
         "option_label": category.family_option_label if category.is_color_family else "",
         "category_path": category_path,
-        "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if matching_choices else "",
+        "color_query": urlencode({k: v for k, v in (("size", size), ("model", model)) if v}) if pricing["matches"] else "",
         "products": related_products,
         "user_wishlist_products": get_user_wishlist_products(request),
         "breadcrumbs": breadcrumbs,
-        "selected": selected,
-        "display_regular": regular,
-        "display_price": price,
-        "display_discount": discount_percentage(regular, price) if selected or deltas else 0,
-        "price_varies": len(set(deltas)) > 1,
-        "can_purchase": selected and selected["qty"] and price is not None and price >= 0,
+        **pricing,
         "cart_error": error,
         "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
         "posted_devices": request.POST.getlist("mystery_devices[]"),
@@ -1868,7 +1874,6 @@ def product_detail(request, category_path, product_slug):
         "length_guide": next((v for v in product.variants.all() if v.variant_type == "length" and v.variant_items.all()), None),
         "pickup_city": PICKUP_CITY,
         **variant_context,
-        "display_sale": product.catalog_price if product.catalog_weekly or product.catalog_sale else None,
         "staff_preview": request.user.is_staff and product.status != "published",
     }
     # For mystery box, provide only the product's model groups as-is

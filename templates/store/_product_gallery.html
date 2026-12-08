@@ -1,0 +1,41 @@
+<div class="pdp-gallery">
+    {% if gallery %}
+        <div class="pdp-gallery-frame">
+            <a class="pdp-stage" href="{{ gallery.0.url }}" draggable="false" aria-label="Увеличете снимката на {{ product.name }}">
+                <span class="pdp-slide-track"><img src="{{ gallery.0.url }}" alt="{{ product.category.title }} — {{ product.name }}" width="800" height="800" fetchpriority="high" draggable="false"></span>
+                <span class="pdp-zoom"><i class="fas fa-expand" aria-hidden="true"></i> Увеличи</span>
+            </a>
+            {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
+        </div>
+        {% if gallery|length > 1 %}
+            <nav class="pdp-thumbs" aria-label="Снимки на продукта">
+                {% for photo in gallery %}
+                    <a href="{{ photo.url }}" aria-label="Снимка {{ forloop.counter }} от {{ gallery|length }}" {% if forloop.first %}aria-current="true"{% endif %}>
+                        <img src="{{ photo.url }}" width="64" height="64" alt="" loading="lazy">
+                    </a>
+                {% endfor %}
+            </nav>
+        {% endif %}
+        <dialog class="pdp-lightbox" aria-label="Увеличена снимка">
+            <div class="pdp-viewer-tools">
+                {% if gallery|length > 1 %}<span class="pdp-photo-count" aria-live="polite" aria-atomic="true">1 / {{ gallery|length }}</span>{% endif %}
+                <button type="button" class="pdp-viewer-zoom" aria-label="Приближи снимката"><i class="fas fa-search-plus" aria-hidden="true"></i></button>
+                <form method="dialog">
+                    <button autofocus aria-label="Затвори снимката">
+                        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                            <path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        </svg>
+                    </button>
+                </form>
+            </div>
+            <div class="pdp-gallery-frame">
+                <div class="pdp-viewer-photo">
+                    <span class="pdp-slide-track"><img alt="{{ product.category.title }} — {{ product.name }}" draggable="false"></span>
+                </div>
+                {% if gallery|length > 1 %}{% include 'store/_gallery_arrows.html' %}{% endif %}
+            </div>
+        </dialog>
+    {% else %}
+        <div class="pdp-stage pdp-no-photo">Няма снимка</div>
+    {% endif %}
+</div>

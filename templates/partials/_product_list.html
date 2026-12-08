@@ -7,10 +7,6 @@
                 <div class="shop_thumb position-relative">
                     {% if product.catalog_weekly %}
                         <div class="discount-badge">-50%</div>
-                    {% elif band_discount_percent and band_of_the_week and product.id == band_of_the_week.id %}
-                        <div class="discount-badge">
-                            -{{ band_discount_percent }}%
-                        </div>
                     {% elif product.catalog_sale or not catalog_card and product.has_sale_price %}
                         <div class="discount-badge">
                             -{{ product.discount_percent }}%
@@ -44,9 +40,6 @@
                             {% if product.catalog_weekly %}
                                 <span class="fw-medium text-decoration-line-through fs-xs">{{ product.price|dual_price }} </span>
                                 <span class="fw-semibold sale-price fs-xs">{{ product.catalog_price|dual_price }}</span>
-                            {% elif band_discount_percent and band_of_the_week and product.id == band_of_the_week.id %}
-                                <span class="fw-medium text-decoration-line-through fs-xs">{{ product.price|dual_price }}</span>
-                                <span class="fw-semibold sale-price fs-xs">{{ band_price|dual_price }}</span>
                             {% elif product.catalog_sale or not catalog_card and product.has_sale_price %}
                                 <span class="fw-medium text-decoration-line-through fs-xs me-1">{{ product.price|dual_price }}{% if catalog_card %} {% endif %}</span>
                                 <span class="fw-semibold sale-price fs-xs">{% if catalog_card %}{{ product.catalog_price|dual_price }}{% else %}{{ product.sale_price|dual_price }}{% endif %}</span>

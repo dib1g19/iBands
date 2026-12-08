@@ -1,0 +1,5 @@
+<p class="weekly-deadline">
+    <i class="far fa-calendar" aria-hidden="true"></i>
+    <span>{% if start %}<time datetime="{{ start|date:'Y-m-d' }}">{{ start|date:"j M" }}</time> – {% else %}До {% endif %}<time datetime="{{ end|date:'Y-m-d' }}">{{ end|date:"j F Y" }}</time></span>
+    {% if not start or current %}<span class="weekly-clock" data-week-end="{{ expires|date:'c' }}" aria-hidden="true" hidden></span>{% endif %}
+</p>

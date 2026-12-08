@@ -828,6 +828,15 @@ class Order(models.Model):
         )
 
     @property
+    def has_courier_label(self):
+        return (
+            self.shipping_service in ("speedy", "econt", "pigeon")
+            and bool(self.tracking_id)
+            and self.order_status in ("received", "shipped", "completed")
+            and not self.is_pickup
+        )
+
+    @property
     def pickup_instructions(self):
         if self.order_status == "received":
             return "Ще получите имейл, когато поръчката е готова."

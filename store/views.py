@@ -541,6 +541,7 @@ def send_order_to_pigeon(order):
         **({"pickup_office_id": pickup["pickup_office_id"]} if pickup["pickup_type"] == "office" else {"sender_address_id": pickup.get("sender_address_id")}),
         "delivery_type": delivery_type,
         "packages": [pigeon_package(order)],
+        "label_format": "pdf150",
         "inventory_items": items,
         "service_type": "standard",
         "who_pays": who_pays,
@@ -577,38 +578,30 @@ def send_order_to_pigeon(order):
             return None
         payload["delivery_address"] = delivery_address
 
-    def _create(body):
-        response = pigeon_request("POST", "/shipments", body)
-        if isinstance(response, dict):
-            data = response.get("data")
-            if isinstance(data, dict):
-                data.pop("label_pdf", None)
-        return response
-
     try:
-        response = _create(payload)
+        response = pigeon_request("POST", "/shipments", payload)
         errors = response.get("errors") if isinstance(response, dict) else {}
         if isinstance(response, dict) and not response.get("success") and isinstance(errors, dict):
             if "shipment_test_before_payment" in errors or any("shipment_test_before_payment" in key for key in errors):
                 retry = json.loads(json.dumps(payload))
                 (retry.get("service_codes") or {}).pop("shipment_test_before_payment", None)
                 payload = retry
-                response = _create(payload)
+                response = pigeon_request("POST", "/shipments", payload)
                 errors = response.get("errors") if isinstance(response, dict) else {}
             if pickup["pickup_type"] == "address" and isinstance(errors, dict) and any(key.startswith("pickup") or key.startswith("sender_address") for key in errors):
                 retry = json.loads(json.dumps(payload))
                 retry.pop("sender_address_id", None)
                 retry["pickup_address"] = pickup.get("pickup_address") or {}
-                response = _create(retry)
+                response = pigeon_request("POST", "/shipments", retry)
         data = (response or {}).get("data") or {}
         reference = data.get("reference_number") if isinstance(data, dict) else None
         if reference:
             order.tracking_id = reference
             order.shipping_service = "pigeon"
             order.save(update_fields=["tracking_id", "shipping_service"])
+            return data.pop("label_pdf", None)
         else:
             print("Pigeon shipment failed:", (response or {}).get("message"), (response or {}).get("errors"))
-        return response
     except Exception as exc:
         print("Pigeon shipment exception:", exc)
         return None
@@ -625,7 +618,7 @@ def _send_shipment(order):
             pass
     elif method == "pigeon":
         try:
-            send_order_to_pigeon(order)
+            return send_order_to_pigeon(order)
         except Exception:
             pass
     else:
@@ -634,6 +627,8 @@ def _send_shipment(order):
             if econt_response:
                 order.shipping_service = "econt"
                 order.save(update_fields=["shipping_service"])
+                if econt_response.get("shipmentNumber"):
+                    return econt_response.get("pdfURL")
         except Exception:
             pass
 
@@ -2399,7 +2394,7 @@ def _checkout_reward_key(request, order, payment_method, *, reserve=False):
 
 
 def _finish_checkout(request, order, *, clear_basket):
-    _send_shipment(order)
+    creation_label = _send_shipment(order)
     send_meta_purchase_event(order, request)
     store_models.Coupon.mark_order_redeemed(order)
     redeem_prizes(order)
@@ -2414,7 +2409,8 @@ def _finish_checkout(request, order, *, clear_basket):
         email_heading=f"Поръчка #{order.order_id} е получена",
         email_title="iBands: Поръчката е получена",
         to_email=settings.ORDER_NOTIFICATION_EMAIL,
-        include_pickup_label=True,
+        include_staff_label=True,
+        creation_label=creation_label,
     )
     if clear_basket:
         clear_cart_items(request)

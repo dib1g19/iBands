@@ -23,7 +23,7 @@ from store.inventory import UnavailableSelection, validate_order_stock
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
-from store.pickup_label import pickup_label_pdf
+from store.order_labels import LabelUnavailable, staff_label, staff_label_url
 from itertools import product as cartesian_product
 
 
@@ -596,18 +596,25 @@ class OrderAdmin(iBandsModelAdmin):
 
     def get_urls(self):
         return [
-            path("<int:object_id>/pickup-label.pdf", self.admin_site.admin_view(self.pickup_label),
+            path("<int:object_id>/pickup-label.pdf", self.admin_site.admin_view(self.order_label),
                  name="store_order_pickup_label"),
+            path("<int:object_id>/courier-label.pdf", self.admin_site.admin_view(self.order_label),
+                 {"courier": True}, name="store_order_courier_label"),
         ] + super().get_urls()
 
-    def pickup_label(self, request, object_id):
+    def order_label(self, request, object_id, courier=False):
         order = self.get_object(request, object_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        if order is None or not order.has_pickup_label:
+        if order is None or not (order.has_courier_label if courier else order.has_pickup_label):
             raise Http404
-        response = HttpResponse(pickup_label_pdf(order), content_type="application/pdf")
-        response["Content-Disposition"] = content_disposition_header(False, f"ibands-pickup-{order.order_id}.pdf")
+        try:
+            filename, pdf = staff_label(order)
+        except LabelUnavailable:
+            return HttpResponse("Куриерският етикет не е достъпен. Опитайте отново или проверете товарителницата в портала на куриера.",
+                                status=503, content_type="text/plain; charset=utf-8")
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = content_disposition_header(False, filename)
         return response
 
     @admin.display(description="Site")
@@ -619,10 +626,11 @@ class OrderAdmin(iBandsModelAdmin):
             '<a href="{}" target="_blank" rel="noopener noreferrer">View</a>',
             url,
         )
-        if obj.has_pickup_label:
+        label_url = staff_label_url(obj)
+        if label_url:
             return format_html(
                 '{}<br><a href="{}" target="_blank" rel="noopener">Печат на етикет</a>',
-                link, reverse("admin:store_order_pickup_label", args=[obj.pk]),
+                link, label_url,
             )
         return link
 

@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 
-from store.pickup_label import pickup_label_pdf
+from store.order_labels import LabelUnavailable, staff_label, staff_label_url
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,8 @@ def _validated_email(email_value):
     return candidate
 
 
-def send_order_notification_email(order, email_heading, email_title, to_email, *, payment_url=None, include_pickup_label=False):
+def send_order_notification_email(order, email_heading, email_title, to_email, *, payment_url=None,
+                                  include_staff_label=False, creation_label=None):
     site_url = settings.SITE_URL.rstrip("/")
     action_url = site_url + reverse("customer:order_detail", args=[order.order_id])
     action_label = "Виж поръчката" if order.customer_id else "Виж поръчката в профила"
@@ -54,8 +55,11 @@ def send_order_notification_email(order, email_heading, email_title, to_email, *
     if payment_url:
         action_url, action_label = payment_url, "Плати с карта"
     elif order.tracking_id and tracking_prefix:
-        action_url = tracking_prefix + quote(order.tracking_id, safe="")
+        action_url = tracking_prefix + quote(str(order.tracking_id), safe="")
         action_label = "Проследи поръчката"
+    label_url = staff_label_url(order) if include_staff_label else None
+    if label_url:
+        action_url, action_label = site_url + label_url, "Печат на етикет"
     context = {
         "order": order,
         "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
@@ -88,14 +92,16 @@ def send_order_notification_email(order, email_heading, email_title, to_email, *
         image["Content-ID"] = f"<{icon.stem}@ibands.online>"
         image["Content-Disposition"] = "inline"
         msg.attach(image)
-    if include_pickup_label and order.has_pickup_label:
+    if label_url:
         try:
-            label = pickup_label_pdf(order)
+            filename, label = staff_label(order, creation_label)
+        except LabelUnavailable:
+            logger.warning("Staff label unavailable for %s order %s", order.shipping_service, order.pk)
         except Exception:
-            logger.exception("Could not render the staff pickup label for order %s", order.pk)
+            logger.exception("Could not prepare the staff label for order %s", order.pk)
         else:
             msg.mixed_subtype = "mixed"
-            msg.attach(f"ibands-pickup-{order.order_id}.pdf", label, "application/pdf")
+            msg.attach(filename, label, "application/pdf")
     try:
         return msg.send() == 1
     except Exception:

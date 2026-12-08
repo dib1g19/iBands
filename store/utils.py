@@ -250,16 +250,19 @@ def speedy_v1_create_shipment(shipment_request: dict):
     return r.json()
 
 
-def pigeon_request(method, path, payload=None, params=None):
-    base = getattr(settings, "PIGEON_API_BASE", "https://api.pigeonexpress.com/v1").rstrip("/")
-    headers = {
+def pigeon_headers(accept="application/json"):
+    return {
         "X-API-Key": settings.PIGEON_API_KEY,
         "X-API-Secret": settings.PIGEON_API_SECRET,
-        "Accept": "application/json",
+        "Accept": accept,
         "Content-Type": "application/json",
         "User-Agent": "ibands-checkout/1.0",
     }
-    response = requests.request(method, base + path, json=payload, params=params, headers=headers, timeout=15)
+
+
+def pigeon_request(method, path, payload=None, params=None):
+    base = settings.PIGEON_API_BASE.rstrip("/")
+    response = requests.request(method, base + path, json=payload, params=params, headers=pigeon_headers(), timeout=15)
     if response.status_code >= 500:
         response.raise_for_status()
     try:

@@ -79,7 +79,7 @@ def _record_payment_failure(event):
         attempt.save(update_fields=["payment_intent_id", "last_failed_at", "failure_code"])
 
         if (
-            order.order_status == "initiated"
+            order.order_status in ("initiated", "awaiting_card_payment")
             and order.payment_method == "card"
             and order.payment_status == "processing"
             and not order.stripe_checkout_attempts.filter(pk__gt=attempt.pk).exists()

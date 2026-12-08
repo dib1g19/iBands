@@ -13,7 +13,7 @@
             {% endfor %}
             <div class="checkout-saving"><dt>Отстъпка</dt><dd>−{{ order.saved|dual_price }}</dd></div>
         {% endif %}
-        <div><dt>Доставка</dt><dd id="shipping-summary-value" aria-live="polite">{% if order.shipping != None %}{{ order.shipping|dual_price }}{% else %}–{% endif %}</dd></div>
+        <div id="shipping-cost-row"><dt>Доставка</dt><dd><span id="shipping-summary-value" aria-live="polite">{% if order.shipping != None %}{{ order.shipping|dual_price }}{% else %}–{% endif %}</span><button type="button" class="quote-retry" id="retry-delivery" hidden><span aria-hidden="true">↻</span> Опитай отново</button></dd></div>
         <div class="checkout-total"><dt id="total-summary-label">Общо</dt><dd id="total-summary-value">{% if order.total != None %}{{ order.total|dual_price }}{% else %}–{% endif %}</dd></div>
     </dl>
     <span id="backend-order-saved" data-value="{{ order.saved|default:0|floatformat:'2u' }}" hidden></span>

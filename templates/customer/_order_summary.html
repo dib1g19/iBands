@@ -14,6 +14,9 @@
         </dd>
     </dl>
     <div class="col-12 col-md-6">
+        {% if order.order_status == "shipping_review" or order.order_status == "awaiting_card_payment" %}
+            <a href="{% url 'store:payment_status' order.order_id %}">Преглед на заявката и цената за доставка</a>
+        {% else %}
         <dl class="bg-light rounded p-3 mb-0">
             <div class="d-flex justify-content-between gap-2 mb-2">
                 <dt class="fw-normal">Междинна сума</dt>
@@ -40,5 +43,6 @@
                 <dd class="fs-5 fw-bold mb-0 text-nowrap">{{ order.total|dual_price }}</dd>
             </div>
         </dl>
+        {% endif %}
     </div>
 </div>

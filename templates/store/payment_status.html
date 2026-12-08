@@ -2,7 +2,7 @@
 {% load static pricing i18n %}
 
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
-{% block title %}{% if payment_status == 'paid' %}Поръчката е потвърдена{% elif payment_status == 'failed' %}Неуспешно плащане{% else %}Плащането се проверява{% endif %} – iBands{% endblock %}
+{% block title %}{% if payment_status == 'shipping_review' %}Заявка за доставка{% elif payment_status == 'paid' %}Поръчката е потвърдена{% elif payment_status == 'failed' %}Неуспешно плащане{% else %}Плащането се проверява{% endif %} – iBands{% endblock %}
 
 {% block meta_description %}Статус на поръчката и плащането в iBands.{% endblock %}
 
@@ -16,7 +16,7 @@
         <header class="basket-heading">
             <div>
                 <p class="mb-2 fw-semibold">Поръчка #{{ order.order_id }}</p>
-                <h1 id="receipt-title">{% if payment_status == 'paid' %}Благодарим за поръчката!{% elif payment_status == 'failed' %}Плащането не бе успешно!{% else %}Плащането се проверява{% endif %}</h1>
+                <h1 id="receipt-title">{% if payment_status == 'shipping_review' %}{% if order.order_status == "awaiting_card_payment" %}Плащане с карта{% else %}Получихме заявката ви{% endif %}{% elif payment_status == 'paid' %}Благодарим за поръчката!{% elif payment_status == 'failed' %}Плащането не бе успешно!{% else %}Плащането се проверява{% endif %}</h1>
             </div>
         </header>
         {% if payment_status == 'paid' %}
@@ -85,6 +85,27 @@
                         <a class="link-primary text-decoration-underline" href="{% url 'userauths:sign-up' %}?next={{ order_url|urlencode }}">Създай профил</a>
                     {% endif %}
                 </section>
+            {% endif %}
+        {% elif payment_status == 'shipping_review' %}
+            {% if order.order_status == "awaiting_card_payment" %}
+                <div class="basket-layout">
+                    <div><h2>Доставка</h2><p>{{ order.address.get_delivery_method_display }} · {{ order.address.city }}<br>{{ order.address.office_name|default:order.address.address }}</p></div>
+                    <aside class="basket-summary">
+                        <h2>Крайна сума</h2>
+                        {% language "bg" %}
+                        <dl class="checkout-totals">
+                            <div><dt>Продукти</dt><dd>{{ order.sub_total|dual_price }}</dd></div>
+                            {% if order.saved %}<div><dt>Отстъпка</dt><dd>−{{ order.saved|dual_price }}</dd></div>{% endif %}
+                            <div><dt>Доставка</dt><dd>{{ order.shipping|dual_price }}</dd></div>
+                            <div class="checkout-total"><dt>Общо</dt><dd>{{ order.total|dual_price }}</dd></div>
+                        </dl>
+                        {% endlanguage %}
+                        <a class="basket-primary text-white" href="{{ payment_url }}">Плати с карта</a>
+                    </aside>
+                </div>
+            {% else %}
+                <p>След като уточним цената за доставка, ще получите {% if order.payment_method == "card" %}имейл с връзка за плащане с карта{% else %}обичайния имейл за получена поръчка с крайната сума{% endif %}.</p>
+                <a class="basket-primary text-white" href="{% url 'store:shop' %}">Към магазина</a>
             {% endif %}
         {% elif payment_status == 'failed' %}
             <p>Поръчката не е завършена. Можете да опитате плащането отново.</p>

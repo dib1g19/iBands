@@ -16,8 +16,9 @@ from hashlib import sha256
 from secrets import token_hex
 import re
 from urllib.parse import urlencode
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from .models import Category, Product, BandOfTheWeek, SpinEntry, Coupon, SpinPrize, SpinMilestone, SpinMilestoneAward
+from django.contrib.auth.views import redirect_to_login
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 import random
@@ -43,7 +44,7 @@ from customer import models as customer_models
 from userauths import forms as userauths_forms
 from userauths import models as userauths_models
 from customer.utils import get_user_wishlist_products, get_order_for_customer
-from store.emails import send_contact_notification_email, send_order_notification_email
+from store.emails import delivery_payment_url, send_contact_notification_email, send_order_notification_email
 from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
 from store.inventory import PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_items, validate_order_stock, validate_purchase
@@ -750,6 +751,18 @@ def _upsert_saved_address(user, fields):
     return customer_models.Address.objects.create(user=user, saved=True, is_main=was_main, **fields)
 
 
+def _validate_contact(fields):
+    if not fields["name"]:
+        raise ValidationError("Моля, въведете име.")
+    phone = fields["phone"]
+    if not re.fullmatch(r"\+?[\d\s().-]+", phone) or not 8 <= sum(char.isdecimal() for char in phone) <= 15:
+        raise ValidationError("Моля, въведете валиден телефонен номер.")
+    try:
+        validate_email(fields["email"])
+    except ValidationError:
+        raise ValidationError("Моля, въведете валиден имейл.") from None
+
+
 def _persist_destination(request, order, data, delivery_method):
     user = request.user if request.user.is_authenticated else None
     pickup = delivery_method == "pickup"
@@ -768,15 +781,7 @@ def _persist_destination(request, order, data, delivery_method):
     if (token or leaving_pickup) and quote is None:
         raise ValidationError("Цената за доставка е променена.", code="shipping_quote")
     if pickup:
-        if not fields["name"]:
-            raise ValidationError("Моля, въведете име.")
-        phone = fields["phone"]
-        if not re.fullmatch(r"\+?[\d\s().-]+", phone) or not 8 <= sum(char.isdecimal() for char in phone) <= 15:
-            raise ValidationError("Моля, въведете валиден телефонен номер.")
-        try:
-            validate_email(fields["email"])
-        except ValidationError:
-            raise ValidationError("Моля, въведете валиден имейл.") from None
+        _validate_contact(fields)
     if not customer_models.delivery_is_complete(
         fields["phone"], fields["delivery_method"], fields["office_code"], fields["city"], fields["address"]
     ):
@@ -1089,6 +1094,8 @@ def _speedy_quote(order, params, is_cod):
         }
     calc_request["service"] = service_block
     calc_response = speedy_v1_calculate(calc_request)
+    if calc_response.get("error"):
+        raise ValidationError("Проверете данните за доставка със Спиди.")
     # Try to extract a single price/total
     quote = None
     calcs = (calc_response or {}).get("calculations") or (calc_response or {}).get("services") or []
@@ -1225,7 +1232,7 @@ def _pigeon_quote(order, params, is_cod):
         payload["delivery_address"] = delivery_address
     body = pigeon_request("POST", "/shipments/calculate", payload)
     if not (body or {}).get("success"):
-        raise ValueError("Pigeon quote unavailable")
+        raise ValidationError("Проверете избрания офис или адрес за Pigeon Express.")
     data = (body or {}).get("data") or {}
     price = data.get("total_price")
     quote = None
@@ -1234,8 +1241,69 @@ def _pigeon_quote(order, params, is_cod):
     return quote
 
 
-def _quote_unavailable():
-    return JsonResponse({"success": False, "error": "Цената за доставка не е достъпна."}, status=502)
+def _quote_unavailable(outage_context):
+    data = {"success": False, "error": "Цената за доставка не е достъпна.", "retryable": True}
+    if outage_context:
+        data["outage_token"] = signing.dumps(outage_context, salt="store.courier-outage")
+    return JsonResponse(data, status=502)
+
+
+@require_POST
+@transaction.atomic
+def request_delivery_review(request, order_id):
+    order = _get_owned_order(request, order_id, store_models.Order.objects.select_for_update())
+    receipt = reverse("store:payment_status", args=[order_id])
+    if order.order_status == "shipping_review":
+        return JsonResponse({"returnUrl": receipt})
+    if not _checkout_open(order):
+        raise Http404
+    try:
+        data = json.loads(request.body)
+        method = data["delivery_method"]
+        payment = data["payment_method"]
+        fields = _destination_fields(data, method)
+        if payment not in ("card", "cash_on_delivery") or method == "pickup" or method not in dict(customer_models.Address.DELIVERY_CHOICES):
+            raise ValueError
+        proof = signing.loads(data["outage_token"], salt="store.courier-outage", max_age=SHIPPING_QUOTE_MAX_AGE)
+        if proof != _shipping_quote_context(order, fields, payment):
+            raise signing.BadSignature()
+        if not fields["city"] or not customer_models.delivery_is_complete(fields["phone"], method, fields["office_code"], fields["city"], fields["address"]):
+            raise ValueError
+        if method in ("econt", "pigeon") and not (fields["city_id"] and fields["street_id"] and fields["street_number"]):
+            raise ValueError
+        _validate_contact(fields)
+    except signing.BadSignature:
+        return _shipping_quote_changed()
+    except ValidationError as error:
+        return JsonResponse({"message": error.message}, status=400)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JsonResponse({"message": "Проверете името, телефона, имейла и данните за доставка."}, status=400)
+    try:
+        validate_order_stock(order)
+    except UnavailableSelection as error:
+        return JsonResponse({"message": str(error)}, status=409)
+    attempt = order.stripe_checkout_attempts.order_by("-pk").first()
+    if attempt:
+        existing = _resolve_stripe_checkout(order, attempt)
+        if existing:
+            return JsonResponse(existing)
+    order.address = _snapshot_address(order, request.user if request.user.is_authenticated else None, fields)
+    order.payment_method = payment
+    order.order_status = "shipping_review"
+    order.payment_status = "processing"
+    order.shipping = 0
+    order.total = _goods_total(order)
+    order.shipping_service = None
+    order.prize_free_shipping = False
+    order.save(update_fields=["address", "payment_method", "order_status", "payment_status", "shipping", "total", "shipping_service", "prize_free_shipping"])
+    # The shopper may already have edited this cart in another tab.
+    cart = session_cart(request)
+    keys = ("product_id", "size", "model", "qty", "note", "mystery_device_models")
+    lines = list(cart.select_for_update().order_by("pk").values_list("pk", *keys))
+    ordered = [tuple(getattr(line, key) for key in keys) for line in order.order_items.all().order_by("pk") if not line.is_prize]
+    if [line[1:] for line in lines] == ordered:
+        cart.filter(pk__in=[line[0] for line in lines]).delete()
+    return JsonResponse({"returnUrl": receipt})
 
 
 @require_http_methods(["GET", "POST"])
@@ -1272,23 +1340,32 @@ def courier_quote(request, order_id, carrier, office_methods):
         }
         is_cod = payment_method == "cash_on_delivery"
 
+    outage = _shipping_quote_context(order, fields, payment_method) if request.method == "POST" else None
     try:
         quote = provider(order, params, is_cod)
     except ValidationError as error:
         return JsonResponse({"success": False, "error": error.message}, status=400 if request.method == "POST" else 200)
+    except requests.HTTPError as error:
+        code = error.response.status_code if error.response is not None else None
+        if code in (401, 403, 408, 429) or (code is not None and code >= 500):
+            return _quote_unavailable(outage)
+        return JsonResponse({"success": False, "error": "Проверете данните за доставка или изберете друг офис или адрес."}, status=400)
+    except (requests.Timeout, requests.ConnectionError, requests.exceptions.JSONDecodeError):
+        return _quote_unavailable(outage)
     except Exception:
-        return _quote_unavailable()
+        logger.exception("Could not calculate the %s delivery price", carrier)
+        return _quote_unavailable(outage)
 
     result = {"success": True, "quote": quote}
     if request.method == "POST":
         if not quote or quote["price"] is None or str(quote["currency"]).upper() != "EUR":
-            return _quote_unavailable()
+            return _quote_unavailable(outage)
         try:
             price = store_models.Order.as_money(quote["price"])
         except InvalidOperation:
-            return _quote_unavailable()
+            return _quote_unavailable(outage)
         if not price.is_finite() or not 0 <= price < Decimal("10000000000"):
-            return _quote_unavailable()
+            return _quote_unavailable(outage)
         result["quote"]["price"] = float(price)
         result["quote_token"] = _sign_shipping_quote(order, fields, payment_method, price)
     return JsonResponse(result)
@@ -2217,7 +2294,7 @@ def checkout(request, order_id):
                     for name in (
                         "set_payment_method", "stripe_payment", "cod_payment", "save_pickup",
                         "save_econt_address", "econt_quote", "save_speedy_address", "speedy_quote",
-                        "save_pigeon_address", "pigeon_quote",
+                        "save_pigeon_address", "pigeon_quote", "request_delivery_review",
                     )
                 },
                 **{
@@ -2266,6 +2343,8 @@ def _order_ready_for_payment(order):
 
 
 def _checkout_quote_matches(request, order, payment_method):
+    if order.order_status == "awaiting_card_payment":
+        return payment_method == order.payment_method == "card"
     token = request.POST.get("quote_token")
     if order.is_pickup:
         return not token and order.shipping == 0
@@ -2280,7 +2359,7 @@ def _checkout_quote_matches(request, order, payment_method):
     return original_shipping == (order.shipping, order.prize_free_shipping)
 
 
-def _finish_checkout(request, order):
+def _finish_checkout(request, order, *, clear_basket):
     _send_shipment(order)
     send_meta_purchase_event(order, request)
     store_models.Coupon.mark_order_redeemed(order)
@@ -2299,7 +2378,8 @@ def _finish_checkout(request, order):
         email_title="iBands: Поръчката е получена",
         to_email=settings.ORDER_NOTIFICATION_EMAIL,
     )
-    clear_cart_items(request)
+    if clear_basket:
+        clear_cart_items(request)
 
 
 @require_POST
@@ -2325,7 +2405,7 @@ def cod_payment(request, order_id):
         order.payment_status = order.payment_method
         order.order_status = "received"
         order.save(update_fields=["payment_method", "payment_status", "order_status"])
-    _finish_checkout(request, order)
+    _finish_checkout(request, order, clear_basket=True)
     return redirect("store:payment_status", order_id)
 
 
@@ -2559,6 +2639,8 @@ def _resolve_stripe_checkout(order, attempt, amount_minor=None):
                 session.get("amount_total") == attempt.amount_minor == amount_minor
                 and session.get("currency") == attempt.currency == STRIPE_CURRENCY
             ):
+                if order.order_status == "awaiting_card_payment":
+                    return {"returnUrl": session["url"]}
                 return {"sessionId": attempt.session_id}
             try:
                 session = stripe.checkout.Session.expire(attempt.session_id, api_key=api_key)
@@ -2578,7 +2660,13 @@ def _resolve_stripe_checkout(order, attempt, amount_minor=None):
 
 @require_POST
 def stripe_payment(request, order_id):
-    order = _get_checkout(request, order_id)
+    return _start_card_payment(request, _get_owned_order(request, order_id))
+
+
+def _start_card_payment(request, order):
+    order_id = order.order_id
+    if not _checkout_open(order) and order.order_status != "awaiting_card_payment":
+        raise Http404
     if not _order_ready_for_payment(order):
         return JsonResponse({"message": "Поръчката не е готова за плащане."}, status=400)
     if not _checkout_quote_matches(request, order, "card"):
@@ -2602,10 +2690,16 @@ def stripe_payment(request, order_id):
     if stock_error:
         return JsonResponse({"message": stock_error}, status=409)
 
+    stripe_options = {}
     reference = uuid4()
+    if order.order_status == "awaiting_card_payment":
+        key = f"delivery-payment-{order.pk}-{latest_attempt.pk if latest_attempt else 0}-{amount_minor}"
+        stripe_options["idempotency_key"] = key
+        reference = uuid5(NAMESPACE_URL, key)
     try:
         checkout_session = stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
+            **stripe_options,
             client_reference_id=str(order.pk),
             customer_email=order.address.email,
             payment_method_types=["card"],
@@ -2638,7 +2732,7 @@ def stripe_payment(request, order_id):
             return JsonResponse({"returnUrl": reverse("store:payment_status", args=[order_id])})
         current_attempt_pk = order.stripe_checkout_attempts.order_by("-pk").values_list("pk", flat=True).first()
         if (
-            not _checkout_open(order)
+            (not _checkout_open(order) and order.order_status != "awaiting_card_payment")
             or int(order.total * 100) != amount_minor
             or current_attempt_pk != (latest_attempt.pk if latest_attempt else None)
         ):
@@ -2655,6 +2749,8 @@ def stripe_payment(request, order_id):
         order.payment_method = "card"
         order.payment_status = "processing"
         order.save(update_fields=["payment_method", "payment_status"])
+    if order.order_status == "awaiting_card_payment":
+        return JsonResponse({"returnUrl": checkout_session.url})
     return JsonResponse({"sessionId": checkout_session.id})
 
 
@@ -2702,7 +2798,7 @@ def stripe_payment_verify(request, order_id):
                 return redirect("store:payment_status", order_id)
             if (
                 order.pk != attempt.order_id
-                or not _checkout_open(order)
+                or (not _checkout_open(order) and order.order_status != "awaiting_card_payment")
                 or int(order.total * 100) != attempt.amount_minor
                 or not _order_ready_for_payment(order)
                 or store_models.Order.objects.filter(payment_id=payment_intent_id).exclude(pk=order.pk).exists()
@@ -2714,6 +2810,7 @@ def stripe_payment_verify(request, order_id):
             )
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
                 return _stripe_payment_needs_review(order)
+            clear_basket = order.order_status != "awaiting_card_payment"
             order.payment_id = payment_intent_id
             order.payment_status = "paid"
             order.payment_method = "card"
@@ -2722,7 +2819,30 @@ def stripe_payment_verify(request, order_id):
     except IntegrityError:
         return _stripe_payment_needs_review(order)
 
-    _finish_checkout(request, order)
+    _finish_checkout(request, order, clear_basket=clear_basket)
+    return redirect("store:payment_status", order_id)
+
+
+@require_GET
+def delivery_payment_link(request, order_id, token):
+    order = get_object_or_404(store_models.Order, order_id=order_id)
+    try:
+        if signing.loads(token, salt="store.delivery-payment", max_age=30 * 86400) != order.pk:
+            raise signing.BadSignature()
+    except signing.BadSignature:
+        raise Http404 from None
+    if order.customer_id and not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    if order.customer_id and request.user.pk != order.customer_id:
+        raise Http404
+    if not order.customer_id:
+        _remember_checkout(request, order)
+    if order.order_status == "awaiting_card_payment":
+        response = _start_card_payment(request, order)
+        result = json.loads(response.content)
+        if response.status_code == 200:
+            return redirect(result["returnUrl"])
+        messages.error(request, result["message"])
     return redirect("store:payment_status", order_id)
 
 
@@ -2736,7 +2856,11 @@ def payment_status(request, order_id):
         status = "processing"
 
     context = {"order": order, "payment_status": status}
-    if status == "paid":
+    if order.order_status in store_models.DELIVERY_REVIEW_STATES:
+        context["payment_status"] = "shipping_review"
+        if order.order_status == "awaiting_card_payment":
+            context["payment_url"] = delivery_payment_url(order)
+    elif status == "paid":
         context["items"] = order.order_items.select_related("product__category").prefetch_related("product__colors")
         context["unlocked"] = order.earned_milestone_awards.select_related("milestone")
         context["ladder"] = order_ladder(order.customer)

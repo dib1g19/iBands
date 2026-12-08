@@ -1,8 +1,8 @@
 from decimal import Decimal
 
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.admin.widgets import AutocompleteSelect, RelatedFieldWidgetWrapper
-from django.db import models
+from django.db import connection, models, transaction
 from django.db.models import Prefetch
 from django import forms
 from django.http import HttpResponseRedirect
@@ -15,6 +15,11 @@ from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import DuplicateProductForm
 from store.admin_helpers import order_product_label, product_path_label
+from customer.models import OFFICE_DELIVERY_METHODS
+from store.emails import send_card_payment_link
+from store.inventory import UnavailableSelection, validate_order_stock
+from store import views as checkout_views
+from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
 from itertools import product as cartesian_product
 
@@ -487,6 +492,65 @@ class OrderAdmin(iBandsModelAdmin):
         "date",
     ]
 
+    def get_fields(self, request, obj=None):
+        if obj and obj.order_status in store_models.DELIVERY_REVIEW_STATES:
+            fields = ["order_id", "order_status", "address_display", "items_summary", "payment_method",
+                      "sub_total", "saved", "shipping", "total"]
+            if obj.order_status == "shipping_review" and self.has_change_permission(request, obj):
+                fields.append("complete_delivery_review")
+            return fields
+        return super().get_fields(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.order_status in store_models.DELIVERY_REVIEW_STATES:
+            editable = {"shipping"} if obj.order_status == "shipping_review" else set()
+            return [field for field in self.get_fields(request, obj) if field not in editable]
+        return super().get_readonly_fields(request, obj)
+
+    def get_inlines(self, request, obj):
+        if obj and obj.order_status in store_models.DELIVERY_REVIEW_STATES:
+            return []
+        return super().get_inlines(request, obj)
+
+    @admin.display(description="Обработка на заявката")
+    def complete_delivery_review(self, obj):
+        label = "Изпрати връзка за плащане" if obj.payment_method == "card" else "Завърши поръчката"
+        return format_html('<button class="btn btn-primary" type="submit" name="_complete_delivery" value="1">{}</button>', label)
+
+    def save_model(self, request, obj, form, change):
+        if change and obj.order_status == "shipping_review":
+            apply_quoted_shipping(obj, obj.customer, obj.shipping, obj.address.delivery_method in OFFICE_DELIVERY_METHODS)
+            obj.total = obj.totals_for_merchandise(obj.sub_total, obj.saved)[2]
+            if "_complete_delivery" in request.POST:
+                self._complete_delivery(request, obj)
+        super().save_model(request, obj, form, change)
+
+    def _complete_delivery(self, request, order):
+        if not checkout_views._order_ready_for_payment(order):
+            self.message_user(request, "Проверете данните за доставка.", messages.ERROR)
+            return
+        try:
+            validate_order_stock(order)
+        except UnavailableSelection as exc:
+            self.message_user(request, str(exc), messages.ERROR)
+            return
+        if order.payment_method == "card":
+            if send_card_payment_link(request, order):
+                order.order_status = "awaiting_card_payment"
+                self.message_user(request, "Връзката за плащане е изпратена.")
+            else:
+                self.message_user(request, "Имейлът не е изпратен. Цената е запазена. Опитайте отново.", messages.ERROR)
+        elif order.payment_method == "cash_on_delivery":
+            order.order_status = "received"
+            order.payment_status = order.payment_method
+            transaction.on_commit(lambda: checkout_views._finish_checkout(None, order, clear_basket=False))
+            self.message_user(request, "Поръчката е получена.")
+
+    def response_change(self, request, obj):
+        if "_complete_delivery" in request.POST:
+            return HttpResponseRedirect(request.path)
+        return super().response_change(request, obj)
+
     @admin.display(description="Stripe checkout attempts")
     def stripe_attempts(self, order):
         if not order or not order.pk:
@@ -571,6 +635,8 @@ class OrderAdmin(iBandsModelAdmin):
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
+        if request.method == "POST" and connection.in_atomic_block:
+            qs = qs.select_for_update(of=("self",))
         match = getattr(request, "resolver_match", None)
         if match and match.url_name == "store_order_changelist":
             qs = qs.prefetch_related(

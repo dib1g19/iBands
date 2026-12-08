@@ -85,12 +85,13 @@ function setContinueLoading(isLoading) {
     document.querySelectorAll('input[name="shipping_method"], input[name="payment_method"]').forEach(function (radio) {
         radio.disabled = isLoading;
     });
+    const label = document.getElementById('delivery-request-note').hidden ? 'Завърши поръчка' : 'Изпрати заявка';
     if (isLoading) {
         continueBtn.disabled = true;
-        continueBtn.innerHTML = 'Завърши поръчка <i class="fas fa-spinner fa-spin ms-2" aria-hidden="true"></i>';
+        continueBtn.innerHTML = label + ' <i class="fas fa-spinner fa-spin ms-2" aria-hidden="true"></i>';
     } else {
         continueBtn.disabled = false;
-        continueBtn.innerHTML = 'Завърши поръчка';
+        continueBtn.textContent = label;
     }
 }
 
@@ -160,14 +161,21 @@ function updateSummaryForPayment() {
     } catch (e) {}
     const freeOffice = shipping !== null && officeSelected && (prizeNow || goods >= freeDeliveryThreshold);
     const total = goods + (freeOffice ? 0 : Number(shipping ?? 0));
+    const retry = document.getElementById('retry-delivery');
+    retry.hidden = !(courierQuote?.retryable || courierQuote?.retrying);
+    retry.disabled = Boolean(courierQuote?.retrying);
+    document.getElementById('shipping-cost-row').classList.toggle('quote-issue', !retry.hidden);
+    document.getElementById('delivery-request-note').hidden = !courierQuote?.outageToken;
+    const submit = document.getElementById('continue-payment');
+    if (!submit.disabled) submit.textContent = courierQuote?.outageToken ? 'Изпрати заявка' : 'Завърши поръчка';
     if (shippingSummaryElem) {
         shippingSummaryElem.textContent = freeOffice
             ? 'Безплатна доставка до офис или автомат'
-            : (courierQuote?.error || (shipping === null ? 'Предстои изчисляване' : formatDualCurrency(shipping)));
+            : (courierQuote?.retrying ? 'Изчисляваме цената…' : courierQuote?.error || (shipping === null ? 'Предстои изчисляване' : formatDualCurrency(shipping)));
     }
     if (totalSummaryElem) {
         document.getElementById('total-summary-label').textContent = shipping === null ? 'Общо без доставка' : 'Общо';
-        totalSummaryElem.textContent = courierQuote?.error ? '-' : formatDualCurrency(total);
+        totalSummaryElem.textContent = formatDualCurrency(total);
     }
 }
 
@@ -214,6 +222,9 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('click', function (event) {
+        if (event.target.closest('#retry-delivery')) window.deliveryForms[selectedShipping]?.quote(true);
+    });
     document.getElementById('continue-payment').addEventListener('click', function() {
         setContinueLoading(true);
         var errorBlock = document.getElementById('checkout-error-block');

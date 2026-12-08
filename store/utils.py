@@ -128,7 +128,7 @@ def econt_request(url, payload):
         response.raise_for_status()
         raise
     if response.status_code >= 400 or (isinstance(data, dict) and data.get("type")):
-        raise requests.HTTPError((data.get("message") if isinstance(data, dict) else "") or response.reason)
+        raise requests.HTTPError((data.get("message") if isinstance(data, dict) else "") or response.reason, response=response)
     return data
 
 

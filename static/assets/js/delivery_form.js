@@ -58,6 +58,20 @@
     async function submitDelivery(config, body, errorBlock, paymentType) {
         try {
             await pendingAutosave;
+            if (body.outage_token) {
+                var review = await fetch(checkoutUrls.request_delivery_review, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                var result = await review.json();
+                if (review.ok && result.returnUrl) window.location.assign(result.returnUrl);
+                else {
+                    if (result.quote_required) window.deliveryForms[config.carrier].quote();
+                    deliveryError(errorBlock, result.message || 'Заявката не е изпратена. Опитайте отново.');
+                }
+                return;
+            }
             var saved = await fetch(config.saveUrl, {
                 method: 'POST',
                 headers: { 'X-CSRFToken': csrftoken, 'Content-Type': 'application/json' },
@@ -185,13 +199,16 @@
                 office_name: officeMode() ? text(officeNameHidden) : '',
             };
         }
-        function quote() {
+        function quote(retry = false) {
             clearTimeout(quoteTimer);
             var revision = ++quoteRevision;
             quoteToken = null;
             config.price.shipping_price_cod = null;
             if (config.price.error) el(carrier + '-error-block').replaceChildren();
             config.price.error = null;
+            config.price.retryable = false;
+            config.price.outageToken = null;
+            config.price.retrying = retry === true;
             updateSummaryForPayment();
             if (!selected() || !selectedPayment) return;
             quoteTimer = setTimeout(async function () {
@@ -211,10 +228,13 @@
                     // Use the default message when the server response cannot be read.
                 }
                 if (!selected() || revision !== quoteRevision) return;
+                config.price.retrying = false;
                 if (response?.ok && data?.quote_token && data.quote?.price != null) {
                     quoteToken = data.quote_token;
                     config.price.shipping_price_cod = parseFloat(data.quote.price).toFixed(2);
                 } else {
+                    config.price.outageToken = data?.outage_token;
+                    config.price.retryable = Boolean(data?.retryable || !response || response.status >= 500);
                     config.price.error = data?.error || data?.message || 'Цената за доставка не е достъпна.';
                 }
                 updateSummaryForPayment();
@@ -387,6 +407,20 @@
             errorBlock.replaceChildren();
             if (!config.ready(body) || !body.phone) {
                 deliveryError(errorBlock, 'Моля, попълнете адреса за доставка за ' + config.label + '!');
+                return;
+            }
+            if (config.price.outageToken) {
+                for (const field of ['name', 'phone', 'email']) {
+                    const input = el(carrier + '_' + field);
+                    if (!text(input) || !input.validity.valid) {
+                        deliveryError(errorBlock, 'Попълнете име, телефон и валиден имейл за връзка.');
+                        input.focus();
+                        return;
+                    }
+                }
+                body.outage_token = config.price.outageToken;
+                body.payment_method = paymentType;
+                submitDelivery(config, body, errorBlock, paymentType);
                 return;
             }
             if (!quoteToken) {

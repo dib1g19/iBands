@@ -1,6 +1,9 @@
 """Run explicitly with python manage.py test store.catalog_browser_checks."""
 import os
 import re
+from unittest.mock import patch
+
+import requests
 from decimal import Decimal
 
 from django.conf import settings
@@ -11,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
+from customer.models import Address
 from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
@@ -648,6 +652,31 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(page.locator("#order-items-block .checkout-item")).to_have_count(1)
                     expect(page.locator("#shipping-pickup")).to_be_checked()
                     browser.close()
+
+    def test_courier_retry_recovers_the_quote_without_editing_the_address(self):
+        order = Order.objects.create(sub_total=20, total=20, address=Address.objects.create(
+            city="София", site_id="1", address="ул. Примерна 12", delivery_method="speedy",
+        ))
+        session = self.client.session
+        session["checkout_order_ids"] = [str(order.order_id)]
+        session.save()
+        with patch("store.views._speedy_quote", side_effect=[requests.Timeout(), {"price": 3.50, "currency": "EUR"}]), sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser)
+            context.add_cookies([{
+                "name": settings.SESSION_COOKIE_NAME, "value": session.session_key, "url": self.live_server_url,
+            }])
+            page = context.new_page()
+            page.goto(self.live_server_url + reverse("store:checkout", args=[order.order_id]))
+            page.locator("#shipping-speedy").check()
+            page.locator("#payment-cod").check()
+            expect(page.get_by_role("button", name="Изпрати заявка")).to_be_visible()
+            page.get_by_role("button", name="Опитай отново").click()
+            expect(page.locator("#total-summary-value")).to_have_text("23,50 €")
+            expect(page.locator("#speedy_address")).to_have_value("ул. Примерна 12")
+            expect(page.get_by_role("button", name="Завърши поръчка")).to_be_visible()
+            expect(page.locator("#retry-delivery")).to_be_hidden()
+            browser.close()
 
     def test_slow_shop_sale_cart_and_checkout_links_show_the_watch(self):
         buyer = get_user_model().objects.create_user(email="buyer@example.test", username="buyer")

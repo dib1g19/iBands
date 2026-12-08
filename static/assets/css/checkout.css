@@ -52,3 +52,9 @@
     .checkout-option img { width: 60px; }
     .checkout-item { grid-template-columns: 64px minmax(0, 1fr); grid-template-areas: "photo description" "photo total"; gap: 4px 12px; }
 }
+
+.checkout-totals .quote-issue { display: block; }
+.quote-issue dd { text-align: left; background: #fff8ee; border-left: 3px solid #c98836; border-radius: 4px 10px 10px 4px; padding: 12px 14px; margin: 6px 0 12px; color: #523c22; }
+.quote-retry { display: block; margin-top: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #aeb8c2; background: white; border-radius: 9px; font: inherit; font-weight: 600; color: #005ebd; }
+.quote-retry[hidden] { display: none; }
+.quote-retry:disabled { opacity: .7; }

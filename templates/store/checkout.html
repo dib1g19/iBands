@@ -16,7 +16,7 @@
 
 {% block extra_styles %}
     <link rel="stylesheet" href="{% static 'assets/css/cart.css' %}?v=5">
-    <link rel="stylesheet" href="{% static 'assets/css/checkout.css' %}">
+    <link rel="stylesheet" href="{% static 'assets/css/checkout.css' %}?v=2">
 {% endblock %}
 
 {% block content %}
@@ -124,6 +124,7 @@
                     {% endif %}
                 </div>
                 {% endif %}
+                <p id="delivery-request-note" class="mt-3" hidden>Можете да изпратите заявка. След като уточним цената за доставка, ще получите имейл с крайната сума. При плащане с карта ще получите връзка за плащане.</p>
                 <div id="checkout-error-block" role="alert"></div>
                 <button type="button" id="continue-payment" class="basket-primary">Завърши поръчка</button>
             </aside>
@@ -138,6 +139,6 @@
 {{ checkout_config|json_script:"checkout-config" }}
 <script src="https://js.stripe.com/v3/"></script>
 <script src="{% static 'assets/js/free_shipping.js' %}"></script>
-<script src="{% static 'assets/js/delivery_form.js' %}?v=8"></script>
-<script src="{% static 'assets/js/checkout.js' %}?v=5"></script>
+<script src="{% static 'assets/js/delivery_form.js' %}?v=9"></script>
+<script src="{% static 'assets/js/checkout.js' %}?v=6"></script>
 {% endblock %}

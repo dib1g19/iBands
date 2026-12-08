@@ -1,4 +1,7 @@
+from django.core import signing
 from django.core.mail import EmailMultiAlternatives
+from django.urls import reverse
+from django.utils import translation
 from django.template.loader import render_to_string
 from django.conf import settings
 from django.core.validators import validate_email
@@ -30,13 +33,14 @@ def _validated_email(email_value):
     return candidate
 
 
-def send_order_notification_email(order, email_heading, email_title, to_email, unlocked=None):
+def send_order_notification_email(order, email_heading, email_title, to_email, unlocked=None, *, payment_url=None):
     context = {
         "order": order,
         "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
         "email_heading": email_heading,
         "email_title": email_title,
         "unlocked": unlocked or [],
+        "payment_url": payment_url,
     }
     subject = f"{email_heading}"
     text_body = render_to_string("email/order.txt", context)
@@ -44,8 +48,7 @@ def send_order_notification_email(order, email_heading, email_title, to_email, u
 
     cleaned_recipient = _validated_email(to_email)
     if not cleaned_recipient:
-        # No valid recipient; do not attempt to send
-        return
+        return False
     msg = EmailMultiAlternatives(
         subject=subject,
         body=text_body,
@@ -54,10 +57,21 @@ def send_order_notification_email(order, email_heading, email_title, to_email, u
     )
     msg.attach_alternative(html_body, "text/html")
     try:
-        msg.send()
+        return msg.send() == 1
     except Exception:
-        # Fail safe: don't let email errors break checkout flow
-        pass
+        return False
+
+
+def delivery_payment_url(order):
+    token = signing.dumps(order.pk, salt="store.delivery-payment")
+    return reverse("store:delivery_payment_link", args=[order.order_id, token])
+
+
+def send_card_payment_link(request, order):
+    url = request.build_absolute_uri(delivery_payment_url(order))
+    heading = f"Плащане с карта за поръчка #{order.order_id}"
+    with translation.override("bg"):
+        return send_order_notification_email(order, heading, heading, order.address.email, payment_url=url)
 
 
 def send_contact_notification_email(full_name, email, subject, message):

@@ -36,12 +36,15 @@ PAYMENT_METHOD = (
 
 ORDER_STATUS = (
     ("initiated", "Незавършена"),
+    ("shipping_review", "Чака цена за доставка"),
+    ("awaiting_card_payment", "Очаква плащане с карта"),
     ("received", "Получена"),
     ("shipped", "Изпратена"),
     ("ready", "Готова за взимане"),
     ("completed", "Завършена"),
     ("canceled", "Отказана"),
 )
+DELIVERY_REVIEW_STATES = ("shipping_review", "awaiting_card_payment")
 PLACED_ORDER_STATUSES = ("received", "shipped", "ready", "completed")
 
 SHIPPING_SERVICE = (
@@ -799,6 +802,19 @@ class Order(models.Model):
 
     def __str__(self):
         return self.order_id
+
+    def clean(self):
+        super().clean()
+        previous = type(self).objects.filter(pk=self.pk).values("order_status", "payment_status", "shipping_service", "tracking_id").first() if self.pk else None
+        if previous and previous["order_status"] in DELIVERY_REVIEW_STATES:
+            if self.order_status not in (previous["order_status"], "canceled") or any(
+                getattr(self, field) != previous[field] for field in ("payment_status", "shipping_service", "tracking_id")
+            ):
+                raise ValidationError("Първо завършете обработката на доставката в поръчката.")
+        elif self.order_status in DELIVERY_REVIEW_STATES:
+            raise ValidationError("Този статус се задава при обработка на заявка за доставка.")
+        if self.order_status in DELIVERY_REVIEW_STATES and self.shipping is not None and self.shipping < 0:
+            raise ValidationError("Цената за доставка не може да е отрицателна.")
 
     @property
     def is_pickup(self):

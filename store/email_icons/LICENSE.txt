@@ -1,0 +1,3 @@
+Icons from Font Awesome Free by Fonticons, Inc. (https://fontawesome.com/).
+The icons are licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+These copies are monochrome PNG exports for use in email.

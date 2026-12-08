@@ -13,6 +13,7 @@ from PIL import Image
 
 from ibands_site.images import convert_uploaded_images
 from store.admin import add_gallery_uploads
+from store.emails import send_order_notification_email
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone, translation
@@ -611,7 +612,7 @@ class PickupCheckoutTests(TestCase):
         self.assertIn("Плащане: В брой на място", customer_mail[0].body)
         self.assertIn("Понеделник – петък 10:00 – 18:30\nСъбота 11:00 – 18:00", customer_mail[0].body)
         self.assertIn(self.address, customer_mail[0].alternatives[0].content)
-        self.assertIn("<strong>Плащане:</strong> В брой на място", customer_mail[0].alternatives[0].content)
+        self.assertInHTML('<tr><td>Плащане</td><td align="right">В брой на място</td></tr>', customer_mail[0].alternatives[0].content)
         self.assertIn("Събота 11:00 – 18:00", customer_mail[0].alternatives[0].content)
 
         self.order.order_status = "ready"
@@ -1340,6 +1341,22 @@ class EmailPriceRenderingTests(TestCase):
         # Should contain a struck-through regular price (100.00) and the bold discounted price (50.00)
         self.assertIn(pricing_tags.dual_price(Decimal("100.00")), html)
         self.assertIn(pricing_tags.dual_price(Decimal("50.00")), html)
+
+    def test_order_email_embeds_its_icons_and_keeps_tracking_in_both_formats(self):
+        order = store_models.Order.objects.create(order_status="shipped", shipping_service="speedy",
+                                                 tracking_id="123456", payment_method="cash_on_delivery")
+        self.assertTrue(send_order_notification_email(order, "Изпратена", "iBands", "buyer@example.test"))
+        message = mail.outbox[-1]
+        html = message.alternatives[0].content
+        mime = message.message()
+        self.assertEqual(mime.get_content_type(), "multipart/related")
+        references = set(re.findall(r'src="cid:([^"]+)"', html))
+        self.assertTrue({name + "@ibands.online" for name in ("facebook", "instagram", "tiktok")} <= references)
+        images = {part["Content-ID"][1:-1] for part in mime.walk() if part.get_content_type() == "image/png"}
+        self.assertEqual(images, references)
+        for body in (html, message.body):
+            self.assertIn("https://www.speedy.bg/bg/track-shipment?shipmentNumber=123456", body)
+            self.assertIn("Проследи поръчката", body)
 
 
 class ServerErrorReportTests(SimpleTestCase):

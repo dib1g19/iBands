@@ -6,20 +6,20 @@
 {% if payment_url %}Цената за доставка е уточнена. Можете да платите поръчката си с карта чрез връзката по-долу.
 {% else %}Благодарим Ви за поръчка #{{ order.order_id }}! По-долу ще намерите детайли за продукта и доставката.
 
-Вижте детайлите на Вашата поръчка: https://ibands.online/customer/order-detail/{{ order.order_id }}
 {% endif %}
 {% if unlocked %}
 Тази поръчка отключи награда за следващата:
 {% for award in unlocked %}- {{ award.title }}{% if award.coupon_code %} (код: {{ award.coupon_code }}){% endif %}
-{% endfor %}Наградите Ви са в профила: https://ibands.online/customer/dashboard/
+{% endfor %}Наградите Ви са в профила: {{ site_url }}{% url 'customer:dashboard' %}
 {% endif %}
 Дата на поръчката: {{ order.date|date:"d.m.Y H:i" }}
 
 Продукти:
 {% for item in order_items %}
-- {{ item.product.selected_product_name }}{% if item.product.category and not item.product.category.is_color_family %} {{ item.product.category.title }}{% endif %}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %} — {{ item.qty }} x {{ item.price|dual_price }}
+- {{ item.product.selected_product_name }}{% if item.product.category and not item.product.category.is_color_family %} {{ item.product.category.title }}{% endif %}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %} — {{ item.qty }} бр. × {{ item.price|dual_price }} = {{ item.sub_total|dual_price }}
 {% endfor %}
 
+Плащане: {% if payment_url %}С карта{% elif order.payment_status == "cash_at_pickup" %}В брой на място{% elif order.payment_status == "paid" %}Платено{% if order.payment_method == "card" %} с карта{% endif %}{% else %}{{ order.get_payment_method_display|default:order.get_payment_status_display }}{% endif %}
 Междинна сума: {{ order.sub_total|dual_price }}
 {% for coupon in order.coupons.all %}
 Купон ({{ coupon.code }}): -{{ coupon.discount|floatformat:2 }}%
@@ -41,7 +41,6 @@
 - Адрес: {{ order.address.address }}
 {% endif %}
 {% if order.is_pickup %}
-- Плащане: {% if order.payment_status == "cash_at_pickup" %}В брой на място{% else %}{{ order.get_payment_method_display }} ({{ order.get_payment_status_display }}){% endif %}
 Работно време
 {% store_hours %}
 {% if order.pickup_instructions %}{{ order.pickup_instructions }}
@@ -54,7 +53,7 @@
 - Лице за контакт: {{ order.address.face }}
 {% endif %}
 
-{% if payment_url %}Плати с карта: {{ payment_url }}
+{% if action_url %}{{ action_label }}: {{ action_url }}
 
 {% endif %}Благодарим Ви, че избрахте iBands!
 

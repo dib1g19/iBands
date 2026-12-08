@@ -1,3 +1,7 @@
+from email.mime.image import MIMEImage
+from pathlib import Path
+from urllib.parse import quote
+
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives
 from django.urls import reverse
@@ -34,6 +38,19 @@ def _validated_email(email_value):
 
 
 def send_order_notification_email(order, email_heading, email_title, to_email, unlocked=None, *, payment_url=None):
+    site_url = settings.SITE_URL.rstrip("/")
+    action_url = site_url + reverse("customer:order_detail", args=[order.order_id])
+    action_label = "Виж поръчката" if order.customer_id else "Виж поръчката в профила"
+    tracking_prefix = {
+        "econt": "https://www.econt.com/services/track-shipment/",
+        "speedy": "https://www.speedy.bg/bg/track-shipment?shipmentNumber=",
+        "pigeon": "https://track.pigeonexpress.com/?tracking_number=",
+    }.get(order.shipping_service)
+    if payment_url:
+        action_url, action_label = payment_url, "Плати с карта"
+    elif order.tracking_id and tracking_prefix:
+        action_url = tracking_prefix + quote(order.tracking_id, safe="")
+        action_label = "Проследи поръчката"
     context = {
         "order": order,
         "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
@@ -41,10 +58,14 @@ def send_order_notification_email(order, email_heading, email_title, to_email, u
         "email_title": email_title,
         "unlocked": unlocked or [],
         "payment_url": payment_url,
+        "site_url": site_url,
+        "action_url": action_url,
+        "action_label": action_label,
     }
     subject = f"{email_heading}"
-    text_body = render_to_string("email/order.txt", context)
-    html_body = render_to_string("email/order.html", context)
+    with translation.override("bg"):
+        text_body = render_to_string("email/order.txt", context)
+        html_body = render_to_string("email/order.html", context)
 
     cleaned_recipient = _validated_email(to_email)
     if not cleaned_recipient:
@@ -56,6 +77,13 @@ def send_order_notification_email(order, email_heading, email_title, to_email, u
         to=[cleaned_recipient],
     )
     msg.attach_alternative(html_body, "text/html")
+    # Mail clients can display these storefront icons without loading a webfont or fetching images.
+    msg.mixed_subtype = "related"
+    for icon in Path(__file__).with_name("email_icons").glob("*.png"):
+        image = MIMEImage(icon.read_bytes(), _subtype="png")
+        image["Content-ID"] = f"<{icon.stem}@ibands.online>"
+        image["Content-Disposition"] = "inline"
+        msg.attach(image)
     try:
         return msg.send() == 1
     except Exception:
@@ -70,8 +98,7 @@ def delivery_payment_url(order):
 def send_card_payment_link(request, order):
     url = request.build_absolute_uri(delivery_payment_url(order))
     heading = f"Плащане с карта за поръчка #{order.order_id}"
-    with translation.override("bg"):
-        return send_order_notification_email(order, heading, heading, order.address.email, payment_url=url)
+    return send_order_notification_email(order, heading, heading, order.address.email, payment_url=url)
 
 
 def send_contact_notification_email(full_name, email, subject, message):

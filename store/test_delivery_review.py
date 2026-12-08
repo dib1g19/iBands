@@ -119,9 +119,9 @@ class DeliveryReviewTests(TestCase):
         html, mime_type = mail.outbox[0].alternatives[0]
         self.assertEqual(mime_type, "text/html")
         for body in (html, mail.outbox[0].body):
-            for detail in (band.name, "Доставка: 3,00 €", "Общо: 23,00 €"):
+            for detail in (band.name, "Доставка", "3,00 €", "Общо", "23,00 €"):
                 self.assertIn(detail, body)
-            self.assertLess(body.index("Общо: 23,00 €"), body.index("Плати с карта"))
+            self.assertLess(body.index("23,00 €"), body.index("Плати с карта"))
         self.assertIn(f'href="http://testserver{path}"', html)
         self.assertIn(">Плати с карта</a>", html)
         guest = Client()

@@ -1222,6 +1222,62 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     self.assertEqual(track.evaluate("el => el.getAnimations().length"), 0)
                     browser.close()
 
+    def test_trackpad_swipes(self):
+        product = Product.objects.get(sku="SUN")
+        for number in (2, 3):
+            Gallery.objects.create(product=product, image=f"images/gallery-{number}.jpg")
+        url = self.live_server_url + product.get_absolute_url()
+        fading = [12, 32, 48, 30, 18, 12, 46, 22, -2, 18, 14, 10, 6, 3]
+        cases = [
+            ("single flick with a rebound", [{"deltas": [50, 16, 6, 9, 16, 24]}], [2]),
+            ("single flick with a late spike", [{"deltas": fading}], [2]),
+            ("second swipe during momentum", [{"deltas": fading}, {"deltas": [5, 10, 20, 32]}], [2, 3]),
+            ("quick reversal", [{"deltas": [-50]}, {"deltas": [8, 16, 24]}], [3, 1]),
+            ("swipe after a short pause", [{"deltas": [-50]}, {"pause": 100, "deltas": [-50]}], [3, 2]),
+            ("browser reports momentum", [
+                {"deltas": [45]}, {"momentum": True, "deltas": [18, 8, 24, 50, 42]}, {"deltas": [45]},
+            ], [2, 3]),
+        ]
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                browser = getattr(playwright, name).launch()
+                page = self.open_context(browser, reduced_motion="no-preference").new_page()
+                for selector in (".pdp-stage", ".pdp-viewer-photo"):
+                    for case, bursts, expected_photos in cases:
+                        with self.subTest(browser=name, surface=selector, gesture=case):
+                            page.goto(url)
+                            if selector == ".pdp-viewer-photo":
+                                page.locator("a.pdp-stage").click()
+                            photos = page.locator(selector).evaluate("""async (surface, bursts) => {
+                                const thumbs = document.querySelector(".pdp-thumbs");
+                                const photos = [];
+                                const observer = new MutationObserver(() => {
+                                    photos.push([...thumbs.children].indexOf(thumbs.querySelector("[aria-current]")) + 1);
+                                });
+                                observer.observe(thumbs, {subtree: true, attributeFilter: ["aria-current"]});
+                                let time = 1000;
+                                for (const {deltas, momentum, pause = 0} of bursts) {
+                                    time += pause;
+                                    for (const deltaX of deltas) {
+                                        const event = new WheelEvent("wheel", {bubbles: true, deltaX});
+                                        Object.defineProperty(event, "timeStamp", {value: time});
+                                        if (momentum) Object.defineProperty(event, "momentum", {value: true});
+                                        surface.dispatchEvent(event);
+                                        time += 12;
+                                    }
+                                }
+                                const track = surface.querySelector(".pdp-slide-track");
+                                // Allow any swipe queued behind the first animation to finish as well.
+                                while (track.getAnimations().length) {
+                                    await Promise.all(track.getAnimations().map(slide => slide.finished));
+                                    await new Promise(requestAnimationFrame);
+                                }
+                                observer.disconnect();
+                                return photos;
+                            }""", bursts)
+                            self.assertEqual(photos, expected_photos)
+                browser.close()
+
     def test_variant_price_and_availability_follow_through_to_the_cart(self):
         product = Product.objects.get(sku="SUN")
         product.price = Decimal("25.00")

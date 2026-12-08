@@ -150,6 +150,44 @@
         if (dialog.open) position(scale, offsetX, offsetY);
     });
 
+    function trackpadSwipeDetector() {
+        const swipeDistance = 40;
+        const pauseMs = 90;
+        let distance = 0;
+        let lastDelta = 0;
+        let lastEventAt = -Infinity;
+        let lastStepAt = -Infinity;
+        let lastDirection = 0;
+
+        return ({deltaX, timeStamp, momentum}) => {
+            if (momentum || timeStamp - lastEventAt >= pauseMs) {
+                lastDirection = 0;
+                distance = 0;
+            }
+            lastEventAt = timeStamp;
+            if (momentum) return 0;
+
+            const direction = Math.sign(deltaX);
+            const accelerating = Math.sign(lastDelta) === direction && Math.abs(deltaX) >= Math.abs(lastDelta) + 2;
+            lastDelta = deltaX;
+            if (direction * distance < 0) distance = 0;
+            if (direction === lastDirection) {
+                // In one continuous burst, require sustained acceleration to count a second swipe.
+                // Capping each contribution keeps a lone momentum spike below the threshold.
+                if (timeStamp - lastStepAt < pauseMs || !accelerating) distance = 0;
+                else distance += direction * Math.min(Math.abs(deltaX), swipeDistance / 2);
+            } else {
+                distance += deltaX;
+            }
+
+            if (Math.abs(distance) < swipeDistance) return 0;
+            lastDirection = direction;
+            lastStepAt = timeStamp;
+            distance = 0;
+            return direction;
+        };
+    }
+
     function enableGestures(surface) {
         const inViewer = surface === viewport;
         const track = surface.querySelector(".pdp-slide-track");
@@ -234,24 +272,13 @@
             }
         }, true);
 
-        // A trackpad swipe sends a burst of wheel events, including momentum.
-        let wheelDistance = 0;
-        let wheelTime = 0;
-        let wheelAdvanced = false;
+        const readSwipe = trackpadSwipeDetector();
         surface.addEventListener("wheel", event => {
             if (modified(event) || thumbs.length < 2 || (inViewer && scale > 1) ||
                 Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
             event.preventDefault();
-            if (event.timeStamp - wheelTime > 180) {
-                wheelDistance = 0;
-                wheelAdvanced = false;
-            }
-            wheelTime = event.timeStamp;
-            wheelDistance += event.deltaX;
-            if (!wheelAdvanced && Math.abs(wheelDistance) >= 40) {
-                stepBy(Math.sign(wheelDistance));
-                wheelAdvanced = true;
-            }
+            const step = readSwipe(event);
+            if (step) stepBy(step);
         }, {passive: false});
     }
 

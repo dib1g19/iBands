@@ -163,9 +163,10 @@ function updateSummaryForPayment() {
     if (shippingSummaryElem) {
         shippingSummaryElem.textContent = freeOffice
             ? 'Безплатна доставка до офис или автомат'
-            : (courierQuote?.error || formatDualCurrency(shipping));
+            : (courierQuote?.error || (shipping === null ? 'Предстои изчисляване' : formatDualCurrency(shipping)));
     }
     if (totalSummaryElem) {
+        document.getElementById('total-summary-label').textContent = shipping === null ? 'Общо без доставка' : 'Общо';
         totalSummaryElem.textContent = courierQuote?.error ? '-' : formatDualCurrency(total);
     }
 }
@@ -190,6 +191,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function updateShippingSelection() {
         selectedShipping = document.querySelector('input[name="shipping_method"]:checked')?.value || null;
+        if (selectedShipping) document.getElementById('shipping-error-block').replaceChildren();
         const pickup = selectedShipping === 'pickup';
         cashLabel.textContent = pickup ? 'Плащане в брой при вземане' : 'Наложен платеж';
         deliveryEstimate.classList.toggle('d-none', pickup);
@@ -198,16 +200,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (paymentCardRadio && paymentCodRadio) {
-        paymentCardRadio.addEventListener('change', function(){
-            selectedPayment = 'card';
-            persistPaymentMethod('card');
-            refreshCheckoutShipping();
-        });
-        paymentCodRadio.addEventListener('change', function(){
-            selectedPayment = 'cash_on_delivery';
-            persistPaymentMethod('cash_on_delivery');
-            refreshCheckoutShipping();
-        });
+        for (const radio of [paymentCardRadio, paymentCodRadio]) {
+            radio.addEventListener('change', function () {
+                selectedPayment = radio.value;
+                document.getElementById('payment-error-block').replaceChildren();
+                persistPaymentMethod(selectedPayment);
+                refreshCheckoutShipping();
+            });
+        }
     }
     shippingRadios.forEach(function (radio) { radio.addEventListener('change', updateShippingSelection); });
     updateShippingSelection();
@@ -222,22 +222,16 @@ document.addEventListener('DOMContentLoaded', function() {
         if (errorBlock) errorBlock.innerHTML = '';
         if (paymentErrorBlock) paymentErrorBlock.innerHTML = '';
         if (shippingErrorBlock) shippingErrorBlock.innerHTML = '';
-        // Determine which (if any) method is missing
+        // Report the first missing section in page order.
         var missingPayment = !selectedPayment;
         var missingShipping = !selectedShipping;
         if (missingPayment || missingShipping) {
-            if (missingPayment) {
-                if (paymentErrorBlock) {
-                    paymentErrorBlock.innerHTML = '<div class="alert alert-danger">Моля, изберете метод на плащане!</div>';
-                    paymentErrorBlock.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
-            } else if (missingShipping) {
-                if (shippingErrorBlock) {
-                    shippingErrorBlock.innerHTML = '<div class="alert alert-danger">Моля, изберете метод на доставка!</div>';
-                    shippingErrorBlock.scrollIntoView({ behavior: "smooth", block: "center" });
-                }
-            }
+            const block = missingShipping ? shippingErrorBlock : paymentErrorBlock;
+            const method = missingShipping ? 'shipping' : 'payment';
+            const message = missingShipping ? 'Моля, изберете метод на доставка!' : 'Моля, изберете метод на плащане!';
+            block.innerHTML = '<div class="alert alert-danger">' + message + '</div>';
             setContinueLoading(false);
+            document.querySelector('input[name="' + method + '_method"]').focus();
             return;
         }
         if (window.deliveryForms?.[selectedShipping]) {

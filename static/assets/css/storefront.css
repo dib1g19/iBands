@@ -1660,22 +1660,6 @@ h6 {
     outline-offset: 2px;
 }
 
-/*---------------- Ecommerce Detail Design --------------------*/
-
-.product-image {
-    object-fit: cover;
-    max-width: 100%;
-    height: auto;
-    aspect-ratio: 1 / 1;
-}
-
-@media (min-width: 1200px) {
-    .product-image {
-        max-width: 200px;
-        margin-bottom: 0;
-    }
-}
-
 /* Hero cover. 2:1 on phones and portrait tablets, 3:1 on landscape desktops. */
 .hero {
     width: 100%;
@@ -2498,91 +2482,6 @@ input[type="number"]::-webkit-outer-spin-button {
 input[type="number"] {
     -moz-appearance: textfield;
     appearance: textfield;
-}
-
-/* ==========================
-   Checkout: Shipping Cards
-   ========================== */
-.shipping-options {
-    display: flex;
-    gap: 0.75rem;
-}
-
-/* Three logos plus the label do not fit in a row below this width. */
-@media (max-width: 1199.98px) {
-    .shipping-options { flex-direction: column; }
-}
-
-@media (min-width: 1200px) {
-    .checkout-shipping-options { flex-wrap: wrap; }
-    .checkout-shipping-options .shipping-card { flex-basis: 40%; }
-}
-
-@media (min-width: 992px) {
-    .sticky-order-summary {
-        position: sticky;
-        top: 80px;
-        z-index: 10;
-    }
-}
-
-.shipping-card {
-    cursor: pointer;
-    flex: 1 1 0;
-}
-
-.shipping-card input[type="radio"] {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.shipping-card-inner {
-    border: 2px solid #e9ecef;
-    border-radius: 10px;
-    padding-right: 16px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    transition: border-color .2s, box-shadow .2s, background-color .2s;
-    background-color: #fff;
-    height: 56px;
-    overflow: hidden;
-}
-
-.shipping-card input[type="radio"]:checked + .shipping-card-inner {
-    border-color: #0d6efd;
-    box-shadow: 0 0 0 3px rgba(13,110,253,.15);
-    background-color: #f8fbff;
-}
-
-.shipping-card input:focus-visible + .shipping-card-inner {
-    outline: 2px solid #0d6efd;
-    outline-offset: 2px;
-}
-
-.shipping-card-logo {
-    height: 100%;
-}
-
-.pickup-card-inner {
-    min-height: 56px;
-    height: auto;
-    padding-block: 6px;
-}
-
-.pickup-card-copy {
-    min-width: 0;
-    font-size: 0.875rem;
-    line-height: 1.25;
-}
-
-.shipping-card-wordmark {
-    height: auto;
-    max-width: 45%;
-    max-height: 32px;
-    margin-left: 12px;
-    object-fit: contain;
 }
 
 .shipping-panel {

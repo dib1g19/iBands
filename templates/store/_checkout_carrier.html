@@ -1,0 +1,10 @@
+<div id="{{ carrier }}-shipping-block" class="collapsible-section" inert>
+    <div class="shipping-panel">
+        <div class="card-wrap checkout-contact">
+            <h3>Данни за доставка</h3>
+            <div id="{{ carrier }}-error-block" role="alert"></div>
+            <div id="{{ carrier }}-saved" class="d-flex flex-wrap"></div>
+            {% include 'store/_delivery_form.html' %}
+        </div>
+    </div>
+</div>

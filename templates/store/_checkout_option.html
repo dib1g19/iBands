@@ -1,0 +1,9 @@
+{% load static %}
+<label class="checkout-option">
+    <input type="radio" name="{{ group }}_method" id="{% if control_id %}{{ control_id }}{% else %}{{ group }}-{{ value }}{% endif %}" value="{{ value }}"{% if checked %} checked{% endif %}>
+    <span class="checkout-option-copy">
+        <strong{% if label_id %} id="{{ label_id }}"{% endif %}>{{ label }}</strong>
+        {% if detail %}<small>{{ detail }}</small>{% endif %}
+    </span>
+    <img src="{% static logo %}" alt="" class="shipping-card-logo">
+</label>

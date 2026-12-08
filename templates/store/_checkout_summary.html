@@ -1,50 +1,21 @@
-{% load humanize %}
 {% load pricing %}
-
+{% load i18n %}
+{% language "bg" %}
 <div id="order-summary-block">
-    <div class="shadow rounded p-3 mt-5">
-        <div>
-            <div class="d-flex justify-content-between align-items-center">
-                <p class="fw-semibold fs-6">Междинна сума</p>
-                <p class="fs-6">{{ order.sub_total|dual_price }}</p>
-                <span id="backend-order-subtotal" data-value="{{ order.sub_total|floatformat:'2u' }}" class="d-none"></span>
-            </div>
-            {% if order.saved %}
-                {% for coupon in order.coupons.all %}
-                    <div class="d-flex align-items-center">
-                        <small class="fs-6 text-success fw-bold">{{ coupon.code }}</small>
-                        <button type="submit" form="coupon-remove-form" class="coupon-remove" aria-label="Премахни кода" title="Премахни кода">&times;</button>
-                        <small class="fs-6 text-success ms-auto">-{{ coupon.discount|floatformat:2 }}%</small>
-                    </div>
-                {% endfor %}
-                <div class="d-flex justify-content-between align-items-center">
-                    <p class="fw-semibold fs-6">Отстъпка</p>
-                    <p class="fs-6">{{ order.saved|dual_price }}</p>
+    <dl class="checkout-totals">
+        <div><dt>Междинна сума</dt><dd id="backend-order-subtotal" data-value="{{ order.sub_total|floatformat:'2u' }}">{{ order.sub_total|dual_price }}</dd></div>
+        {% if order.saved %}
+            {% for coupon in order.coupons.all %}
+                <div class="checkout-saving">
+                    <dt>{{ coupon.code }} <button type="submit" form="coupon-remove-form" class="coupon-remove" aria-label="Премахни кода" title="Премахни кода">&times;</button></dt>
+                    <dd>−{{ coupon.discount|floatformat:2 }}%</dd>
                 </div>
-            {% endif %}
-            <span id="backend-order-saved" data-value="{{ order.saved|default:0|floatformat:'2u' }}" class="d-none"></span>
-            <div class="d-flex justify-content-between align-items-center">
-                <p class="fw-semibold fs-6">Доставка</p>
-                <p id="shipping-summary-value" class="fs-6" aria-live="polite">
-                    {% if order.shipping or order.shipping == 0 %}
-                        {{ order.shipping|dual_price }}
-                    {% else %}
-                        -
-                    {% endif %}
-                    {# This field is dynamically updated by JS when shipping method and payment method are selected #}
-                </p>
-            </div>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-                <p class="fw-bold text-dark fs-5">Общо</p>
-                <p id="total-summary-value" class="fw-bold text-dark fs-5">
-                    {% if order.total or order.total == 0 %}
-                        {{ order.total|dual_price }}
-                    {% else %}
-                        -
-                    {% endif %}
-                    {# This field is dynamically updated by JS #}
-                </p>
-            </div>
-        </div>
-    </div>
+            {% endfor %}
+            <div class="checkout-saving"><dt>Отстъпка</dt><dd>−{{ order.saved|dual_price }}</dd></div>
+        {% endif %}
+        <div><dt>Доставка</dt><dd id="shipping-summary-value" aria-live="polite">{% if order.shipping != None %}{{ order.shipping|dual_price }}{% else %}–{% endif %}</dd></div>
+        <div class="checkout-total"><dt id="total-summary-label">Общо</dt><dd id="total-summary-value">{% if order.total != None %}{{ order.total|dual_price }}{% else %}–{% endif %}</dd></div>
+    </dl>
+    <span id="backend-order-saved" data-value="{{ order.saved|default:0|floatformat:'2u' }}" hidden></span>
 </div>
+{% endlanguage %}

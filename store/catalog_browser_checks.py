@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
-from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, DeviceModel, Gallery, Order, Product, ProductItem, Size, StoreThemeSettings
+from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductItem, Size, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -607,6 +607,47 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         expect(watch).to_be_hidden()
                         context.close()
                 browser.close()
+
+    def test_checkout_choices_and_coupon_summary(self):
+        order = Order.objects.create(sub_total=20, total=20)
+        order.order_items.create(product=Product.objects.get(sku="MID-00"), qty=1, price=20, sub_total=20)
+        Coupon.objects.create(code="TEN", discount=10)
+        session = self.client.session
+        session["checkout_order_ids"] = [str(order.order_id)]
+        session.save()
+
+        with sync_playwright() as playwright:
+            for name in self.browsers():
+                with self.subTest(browser=name):
+                    browser = getattr(playwright, name).launch()
+                    context = self.open_context(browser, viewport={"width": 390, "height": 844})
+                    context.add_cookies([{
+                        "name": settings.SESSION_COOKIE_NAME, "value": session.session_key, "url": self.live_server_url,
+                    }])
+                    page = context.new_page()
+                    page.goto(self.live_server_url + reverse("store:checkout", args=[order.order_id]))
+                    submit = page.get_by_role("button", name="Завърши поръчка")
+                    expect(page.locator("#total-summary-label")).to_have_text("Общо без доставка")
+                    submit.click()
+                    expect(page.locator("#shipping-econt")).to_be_focused()
+                    for carrier in ("econt", "speedy", "pigeon", "pickup"):
+                        page.locator("#shipping-" + carrier).check()
+                        expect(page.locator("#" + carrier + "-shipping-block")).to_have_js_property("inert", False)
+                    submit.click()
+                    expect(page.locator("#payment-card")).to_be_focused()
+                    expect(page.locator("#shipping-error-block")).to_be_empty()
+                    expect(page.locator("#total-summary-label")).to_have_text("Общо")
+                    expect(page.locator("#payment-cash-label")).to_have_text("Плащане в брой при вземане")
+                    page.locator("#checkout-coupon").fill("TEN")
+                    page.get_by_role("button", name="Приложи").click()
+                    total = page.locator("#total-summary-value")
+                    expect(total).to_contain_text("18,00")
+                    page.get_by_role("button", name="Премахни кода").click()
+                    expect(total).to_contain_text("20,00")
+                    expect(page.locator("#order-summary-block")).to_have_count(1)
+                    expect(page.locator("#order-items-block .checkout-item")).to_have_count(1)
+                    expect(page.locator("#shipping-pickup")).to_be_checked()
+                    browser.close()
 
     def test_slow_shop_sale_cart_and_checkout_links_show_the_watch(self):
         buyer = get_user_model().objects.create_user(email="buyer@example.test", username="buyer")

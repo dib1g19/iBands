@@ -1,9 +1,17 @@
-<div class="col-xl-5 col-12">
-    <div class="d-flex flex-xl-row flex-column align-items-center text-start gap-3">
-        <a href="{{ item.product.get_absolute_url }}"><img src="{{ item.product.image.url }}" alt="{{ item.product.selected_product_name }}" class="product-image" /></a>
-        <div class="text-center text-xl-start w-100">
-            <h5 class="mb-1">{{ item.product.selected_product_name }}</h5>
-            {% include 'store/_item_details.html' %}
+{% load pricing %}
+<li class="checkout-item">
+    <a class="basket-photo" href="{{ item.product.get_absolute_url }}" aria-label="{{ item.product.selected_product_name }}">
+        {% if item.product.image %}<img src="{{ item.product.image.url }}" alt="" width="80" height="80">{% else %}<i class="far fa-image" aria-hidden="true"></i>{% endif %}
+    </a>
+    <div class="basket-description">
+        <h3><a href="{{ item.product.get_absolute_url }}">{{ item.product.selected_product_name }}</a></h3>
+        {% include 'store/_item_details.html' %}
+        <div class="basket-unit">
+            {{ item.qty }} бр. ×
+            {% if item.product.has_sale_price %}{% regular_plus_delta item.product item.size item.model as regular %}<del>{{ regular|dual_price }}</del>{% endif %}
+            <span{% if item.product.has_sale_price %} class="sale-price"{% endif %}>{{ item.price|dual_price }}</span>
         </div>
+        {% if item.product.has_active_promo and item.promo_free_units > 0 %}<div class="small text-success">+{{ item.promo_free_units }} бр. безплатно</div>{% endif %}
     </div>
-</div>
+    <strong class="checkout-line-total{% if item.product.has_sale_price %} sale-price{% endif %}"><span class="visually-hidden">Общо за продукта</span> {{ item.sub_total|dual_price }}</strong>
+</li>

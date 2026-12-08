@@ -1,5 +1,4 @@
 {% extends 'base.html' %}
-{% load humanize %}
 {% load static %}
 {% load pricing %}
 
@@ -15,252 +14,121 @@
     Попълнете вашите данни и финализирайте поръчката си в iBands. Сигурно пазаруване и бърза доставка.
 {% endblock %}
 
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/cart.css' %}?v=5">
+    <link rel="stylesheet" href="{% static 'assets/css/checkout.css' %}">
+{% endblock %}
+
 {% block content %}
     {% include 'partials/_breadcrumbs.html' %}
-
-    <section class="middle">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
-                    <div class="sec_title position-relative text-center">
-                        <h3 class="fw-semibold pt-3">Завършване на поръчка</h3>
+    <section class="basket checkout" aria-labelledby="checkout-title">
+        <header class="basket-heading">
+            <h1 id="checkout-title">Завършване на поръчка</h1>
+            <a href="{% url 'store:cart' %}">Обратно към количката</a>
+        </header>
+        <div class="basket-layout">
+            <div class="checkout-main">
+                <section class="checkout-section" aria-labelledby="shipping-title">
+                    <h2 id="shipping-title">Начин на доставка</h2>
+                    <div id="shipping-error-block" role="alert"></div>
+                    <div class="checkout-options" role="radiogroup" aria-labelledby="shipping-title">
+                        {% include 'store/_checkout_option.html' with group='shipping' value='econt' logo='assets/img/econt-logo.svg' label='Еконт' detail='До офис или адрес' %}
+                        {% include 'store/_checkout_option.html' with group='shipping' value='speedy' logo='assets/img/speedy-logo.svg' label='Спиди' detail='До офис или адрес' %}
+                        {% include 'store/_checkout_option.html' with group='shipping' value='pigeon' logo='assets/img/pigeon-express-logo.svg' label='Pigeon Express' detail='До офис или адрес' %}
+                        {% include 'store/_checkout_option.html' with group='shipping' value='pickup' logo='assets/img/logo-pick-up.svg' label='Вземане от място' detail='Безплатно' checked=order.is_pickup %}
                     </div>
-                </div>
-            </div>
-
-            <div class="row">
-                <div class="col-lg-9">
-                    <h4 class="fw-bold p-3">Продукти</h4>
-                    <div id="order-items-block">
-                        {% include "store/_checkout_items.html" %}
-                    </div>
-
-                    <div class="p-3">
-                        <div id="payment-alert-anchor"></div>
-                        <div class="shadow rounded p-3">
-                            <h4 class="fw-bold mb-3">Начин на плащане</h4>
-                            {% if order.payment_status == "failed" %}
-                                <div class="alert alert-danger" role="status">Плащането с карта не бе успешно. Можете да опитате отново.</div>
-                            {% endif %}
-                            <div id="payment-error-block"></div>
-                            <div class="shipping-options">
-                                <label class="shipping-card" for="payment-card">
-                                    <input class="form-check-input" type="radio" name="payment_method" id="payment-card" value="card">
-                                    <div class="shipping-card-inner">
-                                        <img src="{% static 'assets/img/card-payment.svg' %}" alt="Плащане с карта" class="shipping-card-logo">
-                                        <span class="text-muted ms-auto small">Плащане с карта</span>
+                    {% include 'store/_checkout_carrier.html' with carrier='econt' city_key='city_id' address_kind='street' %}
+                    {% include 'store/_checkout_carrier.html' with carrier='speedy' city_key='site_id' address_kind='line' %}
+                    {% include 'store/_checkout_carrier.html' with carrier='pigeon' city_key='city_id' address_kind='street' locker='1' %}
+                    <div id="pickup-shipping-block" class="collapsible-section" inert>
+                        <div class="shipping-panel">
+                            <div class="card-wrap checkout-contact">
+                                <h3>Данни за получаване</h3>
+                                <p class="fw-semibold mb-1">{{ pickup_city }}, България, {{ pickup_address }}</p>
+                                <p class="small mb-2">{% include "partials/_store_hours.html" %}</p>
+                                <p class="text-muted small mb-3">Ще получите имейл, когато поръчката е готова.</p>
+                                <div id="pickup-error-block" role="alert"></div>
+                                <div class="row g-3">
+                                    <div class="col-md-4">
+                                        <label class="form-label" for="pickup_name">Име</label>
+                                        <input type="text" class="form-control" id="pickup_name" autocomplete="name" maxlength="200" required>
                                     </div>
-                                </label>
-                                <label class="shipping-card" for="payment-cod">
-                                    <input class="form-check-input" type="radio" name="payment_method" id="payment-cod" value="cash_on_delivery">
-                                    <div class="shipping-card-inner">
-                                        <img src="{% static 'assets/img/cash-payment.svg' %}" alt="" class="shipping-card-logo">
-                                        <span id="payment-cash-label" class="text-muted ms-auto small">Наложен платеж</span>
+                                    <div class="col-md-4">
+                                        <label class="form-label" for="pickup_phone">Телефон</label>
+                                        <input type="tel" class="form-control" id="pickup_phone" autocomplete="tel" maxlength="50" required>
                                     </div>
-                                </label>
-                            </div>
-                        </div>
-
-                        <!-- Shipping Method Card -->
-                        <div class="card-wrap shadow rounded mb-4 mt-4">
-                            <div class="card-wrap-header px-3 py-2 border-bottom d-flex align-items-center justify-content-between">
-                                <div class="card-header-flex">
-                                    <h4 class="fs-md fw-semibold mb-3">Метод на доставка</h4>
-                                </div>
-                            </div>
-                            <div class="card-wrap-body px-3 py-3">
-                                <div id="shipping-error-block"></div>
-                                <div class="shipping-options checkout-shipping-options">
-                                    <label class="shipping-card" for="shipping-econt">
-                                        <input class="form-check-input" type="radio" name="shipping_method" id="shipping-econt" value="econt">
-                                        <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/econt-logo.svg' %}" alt="Econt" class="shipping-card-logo">
-                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
-                                        </div>
-                                    </label>
-                                    <label class="shipping-card" for="shipping-speedy">
-                                        <input class="form-check-input" type="radio" name="shipping_method" id="shipping-speedy" value="speedy">
-                                        <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/speedy-logo.svg' %}" alt="Speedy" class="shipping-card-logo">
-                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
-                                        </div>
-                                    </label>
-                                    <label class="shipping-card" for="shipping-pigeon">
-                                        <input class="form-check-input" type="radio" name="shipping_method" id="shipping-pigeon" value="pigeon">
-                                        <div class="shipping-card-inner">
-                                            <img src="{% static 'assets/img/pigeon-express-logo.svg' %}" alt="Pigeon Express" class="shipping-card-logo shipping-card-wordmark">
-                                            <span class="text-muted ms-auto small text-end">(до офис/адрес)</span>
-                                        </div>
-                                    </label>
-                                    <label class="shipping-card" for="shipping-pickup">
-                                        <input class="form-check-input" type="radio" name="shipping_method" id="shipping-pickup" value="pickup"{% if order.is_pickup %} checked{% endif %}>
-                                        <div class="shipping-card-inner pickup-card-inner">
-                                            <img src="{% static 'assets/img/logo-pick-up.svg' %}" alt="iBands" class="shipping-card-logo shipping-card-wordmark">
-                                            <span class="pickup-card-copy ms-auto text-end">
-                                                <span class="d-block fw-semibold">Вземане от място</span>
-                                                <span class="d-block small text-muted text-center">Безплатно</span>
-                                            </span>
-                                        </div>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-12">
-                            <div id="econt-shipping-block" class="collapsible-section">
-                                <div class="shipping-panel">
-                                <div class="card-wrap rounded mb-4">
-                                    <div class="card-wrap-header px-3 py-2 border-bottom d-flex align-items-center justify-content-between">
-                                        <div class="card-header-flex">
-                                            <h4 class="fs-md fw-semibold mb-1">Еконт доставка</h4>
-                                        </div>
-                                    </div>
-                                    <div class="card-wrap-body px-3 py-3">
-                                        <div id="econt-error-block"></div>
-                                        <div id="econt-saved" class="d-flex flex-wrap"></div>
-                                        {% include "store/_delivery_form.html" with carrier="econt" city_key="city_id" address_kind="street" %}
-                                    </div>
-                                    </div>
-                                </div>
-                            </div>
-                            </div>
-                            <div class="col-12">
-                            <div id="speedy-shipping-block" class="collapsible-section">
-                                <div class="shipping-panel">
-                                <div class="card-wrap rounded mb-4">
-                                    <div class="card-wrap-header px-3 py-2 border-bottom">
-                                        <div class="card-header-flex">
-                                            <h4 class="fs-md fw-semibold mb-1">Спиди доставка</h4>
-                                        </div>
-                                    </div>
-                                    <div class="card-wrap-body px-3 py-3">
-                                        <div id="speedy-error-block"></div>
-                                        <div id="speedy-saved" class="d-flex flex-wrap"></div>
-                                        {% include "store/_delivery_form.html" with carrier="speedy" city_key="site_id" address_kind="line" %}
-                                    </div>
-                                </div>
-                                </div>
-                            </div>
-                            </div>
-                            <div class="col-12">
-                            <div id="pigeon-shipping-block" class="collapsible-section">
-                                <div class="shipping-panel">
-                                <div class="card-wrap rounded mb-4">
-                                    <div class="card-wrap-header px-3 py-2 border-bottom">
-                                        <div class="card-header-flex">
-                                            <h4 class="fs-md fw-semibold mb-1">Pigeon Express доставка</h4>
-                                        </div>
-                                    </div>
-                                    <div class="card-wrap-body px-3 py-3">
-                                        <div id="pigeon-error-block"></div>
-                                        <div id="pigeon-saved" class="d-flex flex-wrap"></div>
-                                        {% include "store/_delivery_form.html" with carrier="pigeon" city_key="city_id" address_kind="street" locker="1" %}
-                                    </div>
-                                </div>
-                                </div>
-                            </div>
-                            </div>
-                            <div class="col-12">
-                                <div id="pickup-shipping-block" class="collapsible-section" inert>
-                                    <div class="shipping-panel">
-                                        <div class="card-wrap rounded mb-4">
-                                            <div class="card-wrap-body p-3">
-                                                <p class="fw-semibold mb-1">{{ pickup_city }}, България, {{ pickup_address }}</p>
-                                                <p class="small mb-2">{% include "partials/_store_hours.html" %}</p>
-                                                <p class="text-muted small mb-3">Ще получите имейл, когато поръчката е готова.</p>
-                                                <div id="pickup-error-block"></div>
-                                                <div class="row g-3">
-                                                    <div class="col-md-4">
-                                                        <label class="form-label" for="pickup_name">Име</label>
-                                                        <input type="text" class="form-control" id="pickup_name" autocomplete="name" maxlength="200" required>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label class="form-label" for="pickup_phone">Телефон</label>
-                                                        <input type="tel" class="form-control" id="pickup_phone" autocomplete="tel" maxlength="50" required>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label class="form-label" for="pickup_email">Имейл</label>
-                                                        <input type="email" class="form-control" id="pickup_email" autocomplete="email" maxlength="100" required>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label" for="pickup_email">Имейл</label>
+                                        <input type="email" class="form-control" id="pickup_email" autocomplete="email" maxlength="100" required>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
-                <div class="col-lg-3">
-                    <div class="sticky-order-summary">
-                    <h4 class="fw-bold">Обобщение на поръчката</h4>
-                    <div id="order-summary-block">
-                        {% include "store/_checkout_summary.html" %}
-                    </div>
-
-                    <div id="coupon-box" class="shadow rounded p-3 mt-3">
-                        <h4 class="fw-bold">Купони</h4>
-                        <form id="coupon-form" class="mb-0 d-flex" action="{% url 'store:coupon_apply' order.order_id %}" method="POST">
-                            {% csrf_token %}
-                            <input type="text" class="form-control" name="coupon_code" placeholder="Код за отстъпка" />
-                            <button type="submit" class="btn btn-success"><i class="fas fa-check-circle"></i></button>
-                        </form>
-                        <form id="coupon-remove-form" class="d-none" action="{% url 'store:coupon_remove' order.order_id %}" method="POST">
-                            {% csrf_token %}
-                        </form>
-                        <div id="coupon-feedback"></div>
-                    </div>
-                    
-                    <div class="p-3 mt-3">
-                        <div id="checkout-error-block"></div>
-                        <button type="button" id="continue-payment" class="btn btn-primary w-100">Завърши поръчка</button>
-                    </div>
-
-                    {% if request.session.spin_reward.coupon_code %}
-                    <div class="alert alert-success shadow-sm small" role="status" aria-live="polite">
-                        <i class="fas fa-gift me-1"></i>
-                        Награда от колелото: <strong>{{ request.session.spin_reward.label }}</strong>
-                        <br>Код: <code>{{ request.session.spin_reward.coupon_code }}</code>
-                    </div>
+                    <p id="payment-card-alert" class="checkout-estimate"><i class="far fa-clock" aria-hidden="true"></i> Доставка на следващия работен ден за поръчки до <strong>17:00</strong></p>
+                </section>
+                <section class="checkout-section" aria-labelledby="payment-title">
+                    <h2 id="payment-title">Начин на плащане</h2>
+                    {% if order.payment_status == "failed" %}
+                        <div class="alert alert-danger" role="status">Плащането с карта не бе успешно. Можете да опитате отново.</div>
                     {% endif %}
-                    {% if mystery_gift_added or mystery_gift_shortfall or mystery_milestone_added or mystery_milestone_shortfall %}
-                    <div class="alert alert-success shadow-sm small" role="status" aria-live="polite">
-                        <i class="fas fa-gift me-1"></i>
-                        {% if mystery_gift_added %}
-                            Mystery gift е добавен към поръчката.
-                        {% elif mystery_gift_shortfall %}
-                            Mystery gift при поръчка над {{ mystery_gift_shortfall|dual_price:0 }}
-                        {% endif %}
-                        {% if mystery_milestone_added %}
-                            Mystery Box е добавен към поръчката.
-                        {% elif mystery_milestone_shortfall %}
-                            Mystery Box при поръчка над {{ mystery_milestone_shortfall|dual_price:0 }}
-                        {% endif %}
+                    <div id="payment-error-block" role="alert"></div>
+                    <div class="checkout-options" role="radiogroup" aria-labelledby="payment-title">
+                        {% include 'store/_checkout_option.html' with group='payment' value='card' logo='assets/img/card-payment.svg' label='Плащане с карта' %}
+                        {% include 'store/_checkout_option.html' with group='payment' value='cash_on_delivery' control_id='payment-cod' logo='assets/img/cash-payment.svg' label='Наложен платеж' label_id='payment-cash-label' %}
                     </div>
-                    {% endif %}
-
-                    <div id="free-ship-anchor" class="d-none"></div>
-                    <div id="free-ship-box" class="mt-3 mb-4 p-3 rounded shadow border free-ship-widget" role="region" aria-label="Прогрес до безплатна доставка" data-office-threshold="{{ free_shipping_threshold }}" data-prize-minimums="{{ shipping_prize_minimums }}">
-                        <div class="d-flex align-items-center justify-content-between mb-2">
-                            <div class="text-dark fw-semibold free-ship-title">
-                                <i class="fas fa-shipping-fast me-1"></i>
-                                <span id="free-ship-text">Изчисляване...</span>
-                            </div>
-                        </div>
-                        <div class="progress free-ship-progress">
-                            <div id="free-ship-bar" class="progress-bar bg-success" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-                        </div>
-                    </div>
-                    <div id="sidebar-card-alert-anchor" class="d-none"></div>
-                    <div id="payment-card-alert" class="alert alert-info shadow border text-dark text-center mb-4" role="alert">
-                        <i class="fas fa-shipping-fast"></i>
-                        Доставка на следващия работен ден за поръчки до <strong>17:00</strong>
-                    </div>
-                </div>
+                </section>
+                <section class="checkout-section" aria-labelledby="checkout-products">
+                    <h2 id="checkout-products">Продукти</h2>
+                    {% include 'store/_checkout_items.html' %}
+                </section>
             </div>
+            <aside class="basket-summary checkout-summary" aria-labelledby="checkout-summary-title">
+                <h2 id="checkout-summary-title">Обобщение на поръчката</h2>
+                {% include 'store/_checkout_summary.html' %}
+                <div id="coupon-box">
+                    <form id="coupon-form" action="{% url 'store:coupon_apply' order.order_id %}" method="post">
+                        {% csrf_token %}
+                        <label for="checkout-coupon">Код за отстъпка</label>
+                        <div class="checkout-coupon-input">
+                            <input id="checkout-coupon" class="form-control" type="text" name="coupon_code">
+                            <button type="submit">Приложи</button>
+                        </div>
+                    </form>
+                    <form id="coupon-remove-form" hidden action="{% url 'store:coupon_remove' order.order_id %}" method="post">{% csrf_token %}</form>
+                    <div id="coupon-feedback" role="status"></div>
+                </div>
+                <div id="free-ship-box" class="basket-shipping" data-office-threshold="{{ free_shipping_threshold }}" data-prize-minimums="{{ shipping_prize_minimums }}">
+                    <div><i class="fas fa-shipping-fast" aria-hidden="true"></i> <span id="free-ship-text">Изчисляване...</span></div>
+                    <div class="progress"><div id="free-ship-bar" class="progress-bar bg-success" role="progressbar" aria-label="Прогрес до безплатна доставка" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div></div>
+                </div>
+                {% if request.session.spin_reward.coupon_code %}
+                <div class="alert alert-success small" role="status" aria-live="polite">
+                    <i class="fas fa-gift me-1"></i>
+                    Награда от колелото: <strong>{{ request.session.spin_reward.label }}</strong>
+                    <br>Код: <code>{{ request.session.spin_reward.coupon_code }}</code>
+                </div>
+                {% endif %}
+                {% if mystery_gift_added or mystery_gift_shortfall or mystery_milestone_added or mystery_milestone_shortfall %}
+                <div class="alert alert-success small" role="status" aria-live="polite">
+                    <i class="fas fa-gift me-1"></i>
+                    {% if mystery_gift_added %}
+                        Mystery gift е добавен към поръчката.
+                    {% elif mystery_gift_shortfall %}
+                        Mystery gift при поръчка над {{ mystery_gift_shortfall|dual_price:0 }}
+                    {% endif %}
+                    {% if mystery_milestone_added %}
+                        Mystery Box е добавен към поръчката.
+                    {% elif mystery_milestone_shortfall %}
+                        Mystery Box при поръчка над {{ mystery_milestone_shortfall|dual_price:0 }}
+                    {% endif %}
+                </div>
+                {% endif %}
+                <div id="checkout-error-block" role="alert"></div>
+                <button type="button" id="continue-payment" class="basket-primary">Завърши поръчка</button>
+            </aside>
         </div>
     </section>
-
 {% endblock %}
 
 {% block extra_scripts %}
@@ -270,7 +138,6 @@
 {{ checkout_config|json_script:"checkout-config" }}
 <script src="https://js.stripe.com/v3/"></script>
 <script src="{% static 'assets/js/free_shipping.js' %}"></script>
-<script src="{% static 'assets/js/checkout_layout.js' %}"></script>
 <script src="{% static 'assets/js/delivery_form.js' %}?v=8"></script>
-<script src="{% static 'assets/js/checkout.js' %}?v=4"></script>
+<script src="{% static 'assets/js/checkout.js' %}?v=5"></script>
 {% endblock %}

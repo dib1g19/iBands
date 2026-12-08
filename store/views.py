@@ -2737,6 +2737,7 @@ def payment_status(request, order_id):
 
     context = {"order": order, "payment_status": status}
     if status == "paid":
+        context["items"] = order.order_items.select_related("product__category").prefetch_related("product__colors")
         context["unlocked"] = order.earned_milestone_awards.select_related("milestone")
         context["ladder"] = order_ladder(order.customer)
     return render(request, "store/payment_status.html", context)

@@ -1,104 +1,98 @@
 {% extends 'base.html' %}
-{% load pricing %}
+{% load static pricing i18n %}
 
-{% block robots %}
-    <meta name="robots" content="noindex, nofollow">
-{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block title %}{% if payment_status == 'paid' %}Поръчката е потвърдена{% elif payment_status == 'failed' %}Неуспешно плащане{% else %}Плащането се проверява{% endif %} – iBands{% endblock %}
 
-{% block title %}
-    {% if payment_status == 'paid' %}
-        Поръчката е завършена – iBands
-    {% elif payment_status == 'failed' %}
-        Плащането не бе успешно – iBands
-    {% else %}
-        Статус на плащането – iBands
-    {% endif %}
-{% endblock %}
+{% block meta_description %}Статус на поръчката и плащането в iBands.{% endblock %}
 
-{% block meta_description %}
-    {% if payment_status == 'paid' %}
-        Вашата поръчка беше успешно завършена. Благодарим ви, че избрахте iBands!
-    {% elif payment_status == 'failed' %}
-        Плащането на поръчката не бе успешно. Моля, опитайте отново или се свържете с нас за помощ.
-    {% else %}
-        Статус на вашето плащане в iBands.
-    {% endif %}
+{% block extra_styles %}
+    <link rel="stylesheet" href="{% static 'assets/css/cart.css' %}?v=5">
+    <link rel="stylesheet" href="{% static 'assets/css/checkout.css' %}">
 {% endblock %}
 
 {% block content %}
-    <section class="middle" style="margin-bottom: 600px;">
-        <div class="container">
-            <div class="row justify-content-center">
-                <div class="col-12 col-md-10 col-lg-12 col-xl-12 text-center">
-                    {% if payment_status == 'paid' %}
-                        <!-- Icon -->
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-primary text-primary mx-auto mb-4">
-                            <i class="fas fa-heart fs-lg"></i>
-                        </div>
-                        <!-- Heading -->
-                        <h2 class="mb-2 fw-semibold">Поръчката е завършена!</h2>
-                        <!-- Text -->
-                        <p class="fw-normal fs-md mb-4 mb-sm-5">
-                            Вашата поръчка <span class="text-body text-dark fw-bold">#{{ order.order_id }}</span> е успешно завършена.<br /> Изпратихме детайлите на поръчката на вашия имейл.
-                        </p>
-                        {% if order.is_pickup %}
-                            <div class="mb-4">
-                                <h3 class="fs-md fw-semibold">Вземане от място</h3>
-                                <p class="mb-1">{{ order.address.city }}, {{ order.address.address }}</p>
-                                <p class="mb-2">{% include "partials/_store_hours.html" %}</p>
-                                {% if order.pickup_instructions %}<p class="mb-1">{{ order.pickup_instructions }}</p>{% endif %}
-                                {% if order.payment_status == 'cash_at_pickup' %}
-                                    <p class="mb-0">Плащане в брой при вземане <strong>{{ order.total|dual_price }}</strong></p>
-                                {% else %}
-                                    <p class="mb-0">{{ order.get_payment_status_display }}</p>
-                                {% endif %}
-                            </div>
-                        {% endif %}
-                        <!-- Button -->
-                        <a href="{% url 'customer:order_detail' order.order_id %}" class="btn rounded btn-primary">Виж поръчката</a>
-
-                        {% if unlocked %}
-                            <div class="mt-4">
-                                <p class="fw-semibold mb-1"><i class="fas fa-gift text-success me-2"></i>Тази поръчка отключи награда за следващата:</p>
-                                {% for award in unlocked %}
-                                    <p class="mb-0">{{ award.title }}</p>
-                                {% endfor %}
-                            </div>
-                        {% elif order.customer_id and ladder.next %}
-                            <p class="mt-4 mb-0"><i class="fas fa-gift text-success me-2"></i>Още {{ ladder.remaining }} {% if ladder.remaining == 1 %}поръчка{% else %}поръчки{% endif %} и отключвате: {{ ladder.next.title }}</p>
-                        {% elif not order.customer_id and ladder.next %}
-                            {% url 'customer:order_detail' order.order_id as order_url %}
-                            <div class="mt-4">
-                                <p class="mb-2"><i class="fas fa-gift text-success me-2"></i>Създайте профил с имейла от поръчката и тя ще се брои за награди. Първата: {{ ladder.next.title }}.</p>
-                                <a href="{% url 'userauths:sign-up' %}?next={{ order_url|urlencode }}" class="btn btn-sm rounded btn-outline-primary">Създай профил</a>
-                                <a href="{% url 'userauths:sign-in' %}?next={{ order_url|urlencode }}" class="btn btn-sm rounded btn-link">Имам профил</a>
-                            </div>
-                        {% endif %}
-                    {% endif %}
-                </div>
-                <div class="col-12 col-md-10 col-lg-8 col-xl-6 text-center">
-                    {% if payment_status == 'failed' %}
-                        <!-- Icon -->
-                        <div class="p-4 d-inline-flex align-items-center justify-content-center rounded-circle bg-light-danger text-danger mx-auto mb-4">
-                            <i class="fas fa-ban fs-lg"></i>
-                        </div>
-                        <!-- Heading -->
-                        <h2 class="mb-2 fw-semibold">Плащането не бе успешно!</h2>
-                        <!-- Text -->
-                        <p class="fw-normal fs-md mb-4 mb-sm-5">Вашата поръчка не можа да бъде завършена, моля опитайте отново.</p>
-                        <!-- Button -->
-                        <a href="{% url 'store:checkout' order.order_id %}" class="btn btn-sm rounded btn-danger">Опитайте отново <i class="fas fa-rotate ms-2"></i></a>
-                    {% elif payment_status == 'processing' %}
-                        <h2 class="mb-2 fw-semibold">Плащането се проверява</h2>
-                        <p class="fw-normal fs-md">
-                            Плащането за поръчка #{{ order.order_id }} още не е потвърдено.
-                            Ако сумата е изтеглена, свържете се с нас, преди да опитате отново.
-                        </p>
-                        <a href="{% url 'store:contact' %}" class="btn btn-sm rounded btn-primary">Връзка с нас</a>
-                    {% endif %}
-                </div>
+    <section class="basket" aria-labelledby="receipt-title">
+        <header class="basket-heading">
+            <div>
+                <p class="mb-2 fw-semibold">Поръчка #{{ order.order_id }}</p>
+                <h1 id="receipt-title">{% if payment_status == 'paid' %}Благодарим за поръчката!{% elif payment_status == 'failed' %}Плащането не бе успешно!{% else %}Плащането се проверява{% endif %}</h1>
             </div>
-        </div>
+        </header>
+        {% if payment_status == 'paid' %}
+            {% url 'customer:order_detail' order.order_id as order_url %}
+            <div class="basket-layout">
+                <div>
+                    <section class="checkout-section">
+                        <h2>{% if order.is_pickup %}Вземане от място{% else %}Доставка{% endif %}</h2>
+                        {% if not order.is_pickup and order.address.delivery_method %}
+                            <p class="mb-1 fw-semibold">{{ order.address.get_delivery_method_display }}</p>
+                        {% endif %}
+                        {% if order.address.city %}<p class="mb-1">{{ order.address.city }}</p>{% endif %}
+                        {% if order.address.office_name %}<p>{{ order.address.office_name }}</p>{% elif order.address.address %}<p>{{ order.address.address }}</p>{% endif %}
+                        {% if order.is_pickup %}
+                            <p>{% include 'partials/_store_hours.html' %}</p>
+                            {% if order.pickup_instructions %}<p>{{ order.pickup_instructions }}</p>{% endif %}
+                        {% endif %}
+                        <p class="mb-0">Изпратихме потвърждение на{% if order.address.email %} <strong class="text-break">{{ order.address.email }}</strong>{% else %} имейла от поръчката{% endif %}.</p>
+                    </section>
+                    {% if items %}
+                        <section class="checkout-section">
+                            <h2>Поръчани продукти</h2>
+                            {% language "bg" %}
+                            <ul class="checkout-items">
+                                {% for item in items %}
+                                    <li class="checkout-item">
+                                        <span class="basket-photo">{% if item.product.image %}<img src="{{ item.product.image.url }}" alt="" width="76" height="76">{% else %}<i class="far fa-image" aria-hidden="true"></i>{% endif %}</span>
+                                        <div class="basket-description">
+                                            <h3>{{ item.product.selected_product_name }}</h3>
+                                            {% include 'store/_item_details.html' %}
+                                            <p class="basket-unit mb-0">{{ item.qty }} бр. × {{ item.price|dual_price }}</p>
+                                        </div>
+                                        <strong class="checkout-line-total">{{ item.sub_total|dual_price }}</strong>
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                            {% endlanguage %}
+                        </section>
+                    {% endif %}
+                </div>
+                <aside class="basket-summary">
+                    <h2>Обобщение на поръчката</h2>
+                    {% language "bg" %}
+                    <dl class="checkout-totals">
+                        <div><dt>Плащане</dt><dd>{% if order.payment_status == 'paid' %}Платено{% if order.payment_method == 'card' %} с карта{% endif %}{% elif order.payment_status == 'cash_at_pickup' %}Плащане в брой при вземане{% else %}Наложен платеж{% endif %}</dd></div>
+                        <div><dt>Междинна сума</dt><dd>{{ order.sub_total|dual_price }}</dd></div>
+                        {% if order.saved %}<div class="checkout-saving"><dt>Отстъпка</dt><dd>−{{ order.saved|dual_price }}</dd></div>{% endif %}
+                        <div><dt>Доставка</dt><dd>{% if order.shipping %}{{ order.shipping|dual_price }}{% else %}Безплатно{% endif %}</dd></div>
+                        <div class="checkout-total"><dt>Общо</dt><dd>{{ order.total|dual_price }}</dd></div>
+                    </dl>
+                    {% endlanguage %}
+                    <a href="{{ order_url }}" class="basket-primary text-white">{% if order.customer_id %}Виж поръчката{% else %}Виж поръчката в профила{% endif %}</a>
+                    <div class="basket-account"><a href="{% url 'store:shop' %}">Към магазина</a></div>
+                </aside>
+            </div>
+            {% if unlocked or ladder.next %}
+                <section class="checkout-section mt-4">
+                    <h2>Награди</h2>
+                    {% if unlocked %}
+                        <p class="mb-1">Тази поръчка отключи награда за следващата:</p>
+                        {% for award in unlocked %}<p class="mb-1 fw-semibold">{{ award.title }}</p>{% endfor %}
+                    {% elif order.customer_id %}
+                        <p>Още {{ ladder.remaining }} {% if ladder.remaining == 1 %}поръчка{% else %}поръчки{% endif %} и отключвате: {{ ladder.next.title }}</p>
+                    {% else %}
+                        <p>Създайте профил с имейла от поръчката и тя ще се брои за награди. Първата: {{ ladder.next.title }}.</p>
+                        <a class="link-primary text-decoration-underline" href="{% url 'userauths:sign-up' %}?next={{ order_url|urlencode }}">Създай профил</a>
+                    {% endif %}
+                </section>
+            {% endif %}
+        {% elif payment_status == 'failed' %}
+            <p>Поръчката не е завършена. Можете да опитате плащането отново.</p>
+            <a href="{% url 'store:checkout' order.order_id %}" class="basket-primary text-white">Опитайте отново</a>
+        {% else %}
+            <p>Плащането още не е потвърдено. Ако сумата е изтеглена, свържете се с нас, преди да опитате отново.</p>
+            <a href="{% url 'store:contact' %}" class="basket-primary text-white">Връзка с нас</a>
+        {% endif %}
     </section>
 {% endblock %}
 {% block extra_scripts %}

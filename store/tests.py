@@ -357,6 +357,16 @@ class StripeCheckoutTests(TestCase):
         self.assertEqual(Client().get(url).status_code, 404)
         response = self.client.get(url, {"payment_status": "paid"})
         self.assertEqual(response.context["payment_status"], "processing")
+        self.assertNotContains(response, "Обобщение на поръчката")
+
+    def test_receipt_shows_saved_line_prices_and_cash_still_due(self):
+        product = store_models.Product.objects.create(name="Black", sku="RECEIPT", price=99)
+        self.order.order_items.create(product=product, qty=2, price=5, sub_total=10)
+        store_models.Order.objects.filter(pk=self.order.pk).update(payment_status="cash_on_delivery")
+        receipt = self.client.get(self._url("payment_status"))
+        for value in ("Наложен платеж", "2 бр. × 5,00 €", "10,50 €", "Black"):
+            self.assertContains(receipt, value)
+        self.assertNotContains(receipt, "Платено с карта")
 
     def _card_attempt(self, session_id="cs_attempt"):
         self.order.payment_method = "card"

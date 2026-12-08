@@ -5,11 +5,13 @@ from django.contrib.admin.widgets import AutocompleteSelect, RelatedFieldWidgetW
 from django.db import connection, models, transaction
 from django.db.models import Prefetch
 from django import forms
-from django.http import HttpResponseRedirect
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.template.defaultfilters import linebreaksbr
-from django.urls import reverse
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
+from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
@@ -21,6 +23,7 @@ from store.inventory import UnavailableSelection, validate_order_stock
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
+from store.pickup_label import pickup_label_pdf
 from itertools import product as cartesian_product
 
 
@@ -591,15 +594,37 @@ class OrderAdmin(iBandsModelAdmin):
             return None
         return reverse("customer:order_detail", args=[obj.order_id])
 
+    def get_urls(self):
+        return [
+            path("<int:object_id>/pickup-label.pdf", self.admin_site.admin_view(self.pickup_label),
+                 name="store_order_pickup_label"),
+        ] + super().get_urls()
+
+    def pickup_label(self, request, object_id):
+        order = self.get_object(request, object_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
+        if order is None or not order.has_pickup_label:
+            raise Http404
+        response = HttpResponse(pickup_label_pdf(order), content_type="application/pdf")
+        response["Content-Disposition"] = content_disposition_header(False, f"ibands-pickup-{order.order_id}.pdf")
+        return response
+
     @admin.display(description="Site")
     def view_on_site_link(self, obj):
         url = self.view_on_site(obj)
         if not url:
             return "—"
-        return format_html(
+        link = format_html(
             '<a href="{}" target="_blank" rel="noopener noreferrer">View</a>',
             url,
         )
+        if obj.has_pickup_label:
+            return format_html(
+                '{}<br><a href="{}" target="_blank" rel="noopener">Печат на етикет</a>',
+                link, reverse("admin:store_order_pickup_label", args=[obj.pk]),
+            )
+        return link
 
     def address_display(self, obj):
         if obj.address:

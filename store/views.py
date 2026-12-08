@@ -2414,6 +2414,7 @@ def _finish_checkout(request, order, *, clear_basket):
         email_heading=f"Поръчка #{order.order_id} е получена",
         email_title="iBands: Поръчката е получена",
         to_email=settings.ORDER_NOTIFICATION_EMAIL,
+        include_pickup_label=True,
     )
     if clear_basket:
         clear_cart_items(request)

@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
+from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -533,6 +534,16 @@ class PickupCheckoutTests(TestCase):
             self._url("save_pickup"), {**self.contact, **extra}, content_type="application/json",
         )
 
+    def _assert_staff_pickup_pdf(self):
+        copies = [
+            (message.to, part.get_filename(), part.get_payload(decode=True))
+            for message in mail.outbox
+            for part in message.message().walk() if part.get_content_type() == "application/pdf"
+        ]
+        self.assertEqual([(to, filename) for to, filename, _ in copies],
+                         [([settings.ORDER_NOTIFICATION_EMAIL], f"ibands-pickup-{self.order.order_id}.pdf")])
+        self.assertTrue(copies[0][2].startswith(b"%PDF-"))
+
     def _open_card_attempt(self):
         self.assertEqual(self._save_pickup().status_code, 200)
         attempt = self.order.stripe_checkout_attempts.create(
@@ -622,6 +633,7 @@ class PickupCheckoutTests(TestCase):
         self.assertIn(self.address, ready_email.body)
         self.assertIn("посочете номера на поръчката", ready_email.body)
         self.assertIn("Събота 11:00 – 18:00", ready_email.body)
+        self._assert_staff_pickup_pdf()
 
     @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_pickup"))
     @patch("store.views.stripe.checkout.Session.retrieve")
@@ -659,6 +671,36 @@ class PickupCheckoutTests(TestCase):
         self.assertContains(detail, self.address)
         self.assertContains(detail, "Събота 11:00 – 18:00", count=2)
         self.assertNotContains(detail, "ID за проследяване")
+        self._assert_staff_pickup_pdf()
+
+    def test_staff_can_reprint_only_confirmed_pickup_labels(self):
+        self._save_pickup()
+        url = reverse("admin:store_order_pickup_label", args=[self.order.pk])
+        self.assertEqual(self.client.get(url).status_code, 302)
+        staff = get_user_model().objects.create_user(email="print@example.com", username="print", is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        staff.user_permissions.add(Permission.objects.get(codename="view_order", content_type__app_label="store"))
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.order.refresh_from_db()
+        self.order.order_status = "received"
+        self.order.payment_status = "cash_at_pickup"
+        self.order.save()
+        for page in (reverse("admin:store_order_changelist"), reverse("admin:store_order_change", args=[self.order.pk])):
+            self.assertContains(self.client.get(page), url)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response["Content-Disposition"].startswith("inline;"))
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+        store_models.Order.objects.filter(pk=self.order.pk).update(order_status="canceled")
+        self.assertEqual(self.client.get(url).status_code, 404)
+        store_models.Order.objects.filter(pk=self.order.pk).update(order_status="received")
+        self.order.address.delivery_method = "econt"
+        self.order.address.save()
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("admin:store_order_changelist")), url)
 
     def test_pickup_requires_owner_and_valid_contact(self):
         url = self._url("save_pickup")

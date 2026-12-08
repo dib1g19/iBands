@@ -1,3 +1,4 @@
+import logging
 from email.mime.image import MIMEImage
 from pathlib import Path
 from urllib.parse import quote
@@ -10,6 +11,10 @@ from django.template.loader import render_to_string
 from django.conf import settings
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
+
+from store.pickup_label import pickup_label_pdf
+
+logger = logging.getLogger(__name__)
 
 def _validated_email(email_value):
     """Return a cleaned, valid email or None if invalid."""
@@ -37,7 +42,7 @@ def _validated_email(email_value):
     return candidate
 
 
-def send_order_notification_email(order, email_heading, email_title, to_email, *, payment_url=None):
+def send_order_notification_email(order, email_heading, email_title, to_email, *, payment_url=None, include_pickup_label=False):
     site_url = settings.SITE_URL.rstrip("/")
     action_url = site_url + reverse("customer:order_detail", args=[order.order_id])
     action_label = "Виж поръчката" if order.customer_id else "Виж поръчката в профила"
@@ -83,6 +88,14 @@ def send_order_notification_email(order, email_heading, email_title, to_email, *
         image["Content-ID"] = f"<{icon.stem}@ibands.online>"
         image["Content-Disposition"] = "inline"
         msg.attach(image)
+    if include_pickup_label and order.has_pickup_label:
+        try:
+            label = pickup_label_pdf(order)
+        except Exception:
+            logger.exception("Could not render the staff pickup label for order %s", order.pk)
+        else:
+            msg.mixed_subtype = "mixed"
+            msg.attach(f"ibands-pickup-{order.order_id}.pdf", label, "application/pdf")
     try:
         return msg.send() == 1
     except Exception:

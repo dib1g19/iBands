@@ -820,6 +820,14 @@ class Order(models.Model):
         return self.address_id is not None and self.address.delivery_method == "pickup"
 
     @property
+    def has_pickup_label(self):
+        return (
+            self.is_pickup
+            and self.order_status in ("received", "ready", "completed")
+            and self.payment_status in ("paid", "cash_at_pickup")
+        )
+
+    @property
     def pickup_instructions(self):
         if self.order_status == "received":
             return "Ще получите имейл, когато поръчката е готова."

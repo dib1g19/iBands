@@ -1,9 +1,9 @@
 {% load pricing %}
 {% load i18n %}
 {% language "bg" %}
-<div id="order-summary-block">
+<div id="order-summary-block" data-goods-total="{{ goods_total|dual_price }}">
     <dl class="checkout-totals">
-        <div><dt>Междинна сума</dt><dd id="backend-order-subtotal" data-value="{{ order.sub_total|floatformat:'2u' }}">{{ order.sub_total|dual_price }}</dd></div>
+        <div><dt>Междинна сума</dt><dd>{{ order.sub_total|dual_price }}</dd></div>
         {% if order.saved %}
             {% for coupon in order.coupons.all %}
                 <div class="checkout-saving">
@@ -13,9 +13,9 @@
             {% endfor %}
             <div class="checkout-saving"><dt>Отстъпка</dt><dd>−{{ order.saved|dual_price }}</dd></div>
         {% endif %}
-        <div id="shipping-cost-row"><dt>Доставка</dt><dd><span id="shipping-summary-value" aria-live="polite">{% if order.shipping != None %}{{ order.shipping|dual_price }}{% else %}–{% endif %}</span><button type="button" class="quote-retry" id="retry-delivery" hidden><span aria-hidden="true">↻</span> Опитай отново</button></dd></div>
-        <div class="checkout-total"><dt id="total-summary-label">Общо</dt><dd id="total-summary-value">{% if order.total != None %}{{ order.total|dual_price }}{% else %}–{% endif %}</dd></div>
+        <div id="shipping-cost-row"><dt>Доставка</dt><dd><span id="shipping-summary-value" aria-live="polite">{% if order.is_pickup %}Безплатно вземане от магазина{% else %}Предстои изчисляване{% endif %}</span><button type="button" class="quote-retry" id="retry-delivery" hidden><span aria-hidden="true">↻</span> Опитай отново</button></dd></div>
+        <div class="checkout-total"><dt id="total-summary-label">{% if order.is_pickup %}Общо{% else %}Общо без доставка{% endif %}</dt><dd id="total-summary-value">{{ goods_total|dual_price }}</dd></div>
     </dl>
-    <span id="backend-order-saved" data-value="{{ order.saved|default:0|floatformat:'2u' }}" hidden></span>
+    {% include "store/_shipping_offer.html" with offer=shipping_offer only %}
 </div>
 {% endlanguage %}

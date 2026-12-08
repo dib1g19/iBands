@@ -98,10 +98,6 @@
                     <form id="coupon-remove-form" hidden action="{% url 'store:coupon_remove' order.order_id %}" method="post">{% csrf_token %}</form>
                     <div id="coupon-feedback" role="status"></div>
                 </div>
-                <div id="free-ship-box" class="basket-shipping" data-office-threshold="{{ free_shipping_threshold }}" data-prize-minimums="{{ shipping_prize_minimums }}">
-                    <div><i class="fas fa-shipping-fast" aria-hidden="true"></i> <span id="free-ship-text">Изчисляване...</span></div>
-                    <div class="progress"><div id="free-ship-bar" class="progress-bar bg-success" role="progressbar" aria-label="Прогрес до безплатна доставка" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div></div>
-                </div>
                 {% if request.session.spin_reward.coupon_code %}
                 <div class="alert alert-success small" role="status" aria-live="polite">
                     <i class="fas fa-gift me-1"></i>
@@ -138,7 +134,6 @@
 {{ checkout_contact|json_script:"checkout-contact" }}
 {{ checkout_config|json_script:"checkout-config" }}
 <script src="https://js.stripe.com/v3/"></script>
-<script src="{% static 'assets/js/free_shipping.js' %}"></script>
-<script src="{% static 'assets/js/delivery_form.js' %}?v=9"></script>
-<script src="{% static 'assets/js/checkout.js' %}?v=6"></script>
+<script src="{% static 'assets/js/delivery_form.js' %}?v=10"></script>
+<script src="{% static 'assets/js/checkout.js' %}?v=7"></script>
 {% endblock %}

@@ -197,7 +197,7 @@ $(document).ready(function () {
             promo.classList.toggle("d-none", !line.free_units);
             promo.textContent = line.free_units ? "+" + line.free_units + " бр. безплатно" : "";
         }
-        window.FreeShippingWidget?.update?.();
+        $("#free-ship-box").replaceWith(response.shipping_html);
     }
 
     async function showCartRemoval(row, message) {

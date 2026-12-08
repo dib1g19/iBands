@@ -15,7 +15,7 @@ from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
 from customer.models import Address
-from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductItem, Size, StoreThemeSettings
+from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductItem, Size, SpinEntry, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -652,6 +652,52 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(page.locator("#order-items-block .checkout-item")).to_have_count(1)
                     expect(page.locator("#shipping-pickup")).to_be_checked()
                     browser.close()
+
+    @patch("store.views._speedy_quote", return_value={"price": 5, "currency": "EUR"})
+    def test_cart_and_checkout_show_the_wheel_reward_after_a_coupon(self, _quote):
+        buyer = get_user_model().objects.create_user(email="shipping@example.test", username="shipping")
+        self.client.force_login(buyer)
+        SpinEntry.objects.create(user=buyer, prize_type="free_shipping", min_order_total=Decimal("14.99"))
+        Coupon.objects.create(code="FIVE", discount=5)
+        product = Product.objects.get(sku="MID-00")
+        product.price, product.stock = Decimal("15.78"), 4
+        product.save()
+        self.assertEqual(self.client.post(reverse("store:add_to_cart"), {"id": product.pk, "qty": 2}).status_code, 200)
+        Address.objects.create(user=buyer, saved=True, is_main=True, city="София", site_id="1",
+                               delivery_method="speedy_office", office_name="Тест офис", office_code="12")
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            context = self.open_context(browser)
+            context.add_cookies([{
+                "name": settings.SESSION_COOKIE_NAME, "value": self.client.session.session_key, "url": self.live_server_url,
+            }])
+            page = context.new_page()
+            page.route("**/speedy/find-offices/?*", lambda route: route.fulfill(json={"offices": []}))
+            page.goto(self.live_server_url + reverse("store:cart"))
+            reason = "награда от Колелото на късмета"
+            hint = page.locator("#free-ship-box")
+            expect(hint).to_contain_text(reason)
+            page.locator('[data-quantity-step="1"]').click()
+            expect(hint).to_contain_text("при поръчка от 40 €")
+            for qty in ("2", "1"):
+                page.locator('[data-quantity-step="-1"]').click()
+                expect(page.locator('[id^="cart-qty-"]')).to_have_value(qty)
+            expect(hint).to_contain_text(reason)
+            page.get_by_role("button", name="Продължи към поръчка").click()
+            expect(hint).to_contain_text(reason)
+            page.locator("#shipping-speedy").check()
+            page.locator("#payment-card").check()
+            page.locator("#checkout-coupon").fill("FIVE")
+            page.get_by_role("button", name="Приложи").click()
+            expect(page.locator("#total-summary-value")).to_have_text("14,99 €")
+            expect(page.locator("#shipping-summary-value")).to_have_text("Безплатно (" + reason + ")")
+            expect(hint).to_be_hidden()
+            page.locator('label[for="speedy_mode_address"]').click()
+            page.locator("#speedy_address").fill("ул. Тест 1")
+            expect(page.locator("#shipping-summary-value")).to_have_text("5,00 €")
+            expect(page.locator("#total-summary-value")).to_have_text("19,99 €")
+            browser.close()
 
     def test_courier_retry_recovers_the_quote_without_editing_the_address(self):
         order = Order.objects.create(sub_total=20, total=20, address=Address.objects.create(

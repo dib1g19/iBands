@@ -203,7 +203,7 @@
             clearTimeout(quoteTimer);
             var revision = ++quoteRevision;
             quoteToken = null;
-            config.price.shipping_price_cod = null;
+            config.price.delivery = null;
             if (config.price.error) el(carrier + '-error-block').replaceChildren();
             config.price.error = null;
             config.price.retryable = false;
@@ -229,9 +229,9 @@
                 }
                 if (!selected() || revision !== quoteRevision) return;
                 config.price.retrying = false;
-                if (response?.ok && data?.quote_token && data.quote?.price != null) {
+                if (response?.ok && data?.quote_token && data.delivery?.charge != null) {
                     quoteToken = data.quote_token;
-                    config.price.shipping_price_cod = parseFloat(data.quote.price).toFixed(2);
+                    config.price.delivery = data.delivery;
                 } else {
                     config.price.outageToken = data?.outage_token;
                     config.price.retryable = Boolean(data?.retryable || !response || response.status >= 500);

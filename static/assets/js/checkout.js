@@ -127,9 +127,9 @@ function persistPaymentMethod(method) {
 let selectedPayment = null;
 let selectedShipping = null;
 const shippingPrices = {
-    econt: { shipping_price_cod: null },
-    speedy: { shipping_price_cod: null },
-    pigeon: { shipping_price_cod: null },
+    econt: {},
+    speedy: {},
+    pigeon: {},
 };
 
 function formatDualCurrency(value) {
@@ -143,24 +143,10 @@ function updateSummaryForPayment() {
     const shippingSummaryElem = document.getElementById('shipping-summary-value');
     const totalSummaryElem = document.getElementById('total-summary-value');
     const courierQuote = selectedPayment ? shippingPrices[selectedShipping] : null;
-    const shipping = selectedShipping === 'pickup' ? 0 : (courierQuote?.shipping_price_cod ?? null);
-    const officeSelected = !!document.getElementById(selectedShipping + '_office_name')?.value;
-
-    const subtotal = Number(document.getElementById('backend-order-subtotal')?.dataset.value);
-    const discount = Number(document.getElementById('backend-order-saved')?.dataset.value);
-    const goods = Math.max(0, subtotal - discount);
-    const shippingWidget = window.FreeShippingWidget;
-    let freeDeliveryThreshold = 40;
-    let prizeNow = false;
-    try {
-        if (shippingWidget) {
-            shippingWidget.update();
-            if (shippingWidget.officeThreshold) freeDeliveryThreshold = shippingWidget.officeThreshold();
-            if (shippingWidget.prizeApplies) prizeNow = shippingWidget.prizeApplies();
-        }
-    } catch (e) {}
-    const freeOffice = shipping !== null && officeSelected && (prizeNow || goods >= freeDeliveryThreshold);
-    const total = goods + (freeOffice ? 0 : Number(shipping ?? 0));
+    const delivery = courierQuote?.delivery;
+    const pickup = selectedShipping === 'pickup';
+    const address = document.getElementById(selectedShipping + '_mode_address')?.checked;
+    document.getElementById('free-ship-box').hidden = Boolean(pickup || address || delivery);
     const retry = document.getElementById('retry-delivery');
     retry.hidden = !(courierQuote?.retryable || courierQuote?.retrying);
     retry.disabled = Boolean(courierQuote?.retrying);
@@ -169,13 +155,15 @@ function updateSummaryForPayment() {
     const submit = document.getElementById('continue-payment');
     if (!submit.disabled) submit.textContent = courierQuote?.outageToken ? 'Изпрати заявка' : 'Завърши поръчка';
     if (shippingSummaryElem) {
-        shippingSummaryElem.textContent = freeOffice
-            ? 'Безплатна доставка до офис или автомат'
-            : (courierQuote?.retrying ? 'Изчисляваме цената…' : courierQuote?.error || (shipping === null ? 'Предстои изчисляване' : formatDualCurrency(shipping)));
+        let label = courierQuote?.error || 'Предстои изчисляване';
+        if (pickup) label = 'Безплатно вземане от магазина';
+        else if (courierQuote?.retrying) label = 'Изчисляваме цената…';
+        else if (delivery) label = delivery.reason ? 'Безплатно (' + delivery.reason + ')' : formatDualCurrency(delivery.charge);
+        shippingSummaryElem.textContent = label;
     }
     if (totalSummaryElem) {
-        document.getElementById('total-summary-label').textContent = shipping === null ? 'Общо без доставка' : 'Общо';
-        totalSummaryElem.textContent = formatDualCurrency(total);
+        document.getElementById('total-summary-label').textContent = pickup || delivery ? 'Общо' : 'Общо без доставка';
+        totalSummaryElem.textContent = delivery ? formatDualCurrency(delivery.total) : document.getElementById('order-summary-block').dataset.goodsTotal;
     }
 }
 
@@ -191,7 +179,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const shippingRadios = document.querySelectorAll('input[name="shipping_method"]');
     const cashLabel = document.getElementById('payment-cash-label');
     const deliveryEstimate = document.getElementById('payment-card-alert');
-    const freeShipBox = document.getElementById('free-ship-box');
 
     // Ensure no payment method is preselected
     if (paymentCardRadio) paymentCardRadio.checked = false;
@@ -203,7 +190,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const pickup = selectedShipping === 'pickup';
         cashLabel.textContent = pickup ? 'Плащане в брой при вземане' : 'Наложен платеж';
         deliveryEstimate.classList.toggle('d-none', pickup);
-        freeShipBox.classList.toggle('d-none', pickup);
         updateSummaryForPayment();
     }
 

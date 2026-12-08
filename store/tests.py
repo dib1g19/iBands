@@ -590,8 +590,8 @@ class PickupCheckoutTests(TestCase):
         with translation.override("bg"):
             checkout = self.client.get(self._url("checkout"))
         self.assertContains(checkout, 'value="pickup" checked')
-        self.assertContains(checkout, 'id="backend-order-subtotal" data-value="20.00"')
-        self.assertContains(checkout, 'id="backend-order-saved" data-value="2.00"')
+        self.assertContains(checkout, 'data-goods-total="18,00 €"')
+        self.assertContains(checkout, "Безплатно вземане от магазина")
         self.assertContains(checkout, "Събота 11:00 – 18:00", count=2)
 
         for _ in range(2):
@@ -811,7 +811,8 @@ class CouponDiscountTests(TestCase):
         self.assertTrue(payload["success"])
         self.assertIn("SAVE10", payload["summary_html"])
         self.assertIn("−4,00 €", payload["summary_html"])
-        self.assertIn("41,00 €", payload["summary_html"])
+        self.assertIn("Общо без доставка", payload["summary_html"])
+        self.assertIn("36,00 €", payload["summary_html"])
         self.assertIn("20,00 €", payload["items_html"])
         self.assertIn("40,00 €", payload["items_html"])
         order.refresh_from_db()
@@ -1818,8 +1819,7 @@ class SpinPrizeFulfillmentTests(TestCase):
 
         page = self.client.get(reverse("store:cart"))
 
-        self.assertContains(page, 'data-office-threshold="40"')
-        self.assertContains(page, 'data-prize-minimums="[20.0]"')
+        self.assertContains(page, "Още 10,00 € до безплатна доставка до офис или автомат (награда от Колелото на късмета)")
 
     def test_free_shipping_prize_covers_office_below_the_standing_threshold(self):
         user = self._user()
@@ -1847,8 +1847,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         self.assertTrue(office.prize_free_shipping)
         self.assertEqual(office.total, Decimal("30.00"))
         page = self.client.get(reverse("store:checkout", args=[office.order_id]))
-        self.assertContains(page, 'data-office-threshold="40"')
-        self.assertContains(page, 'data-prize-minimums="[20.0]"')
+        self.assertContains(page, "Безплатна доставка до офис или автомат (награда от Колелото на късмета)")
 
     def test_free_shipping_prize_waits_for_its_minimum(self):
         user = self._user()
@@ -1869,14 +1868,47 @@ class SpinPrizeFulfillmentTests(TestCase):
         self.assertEqual(small.shipping, Decimal("6.20"))
         self.assertFalse(small.prize_free_shipping)
         page = self.client.get(reverse("store:checkout", args=[small.order_id]))
-        self.assertContains(page, 'data-office-threshold="40"')
-        self.assertContains(page, 'data-prize-minimums="[25.0]"')
+        self.assertContains(page, "Още 5,00 € до безплатна доставка")
 
         large = self._order(user, sub_total="25.00")
         self._save_shipping(large, office=True)
         large.refresh_from_db()
         self.assertEqual(large.shipping, Decimal("0.00"))
         self.assertTrue(large.prize_free_shipping)
+
+    @patch("store.views._econt_quote", return_value={"price": 5.0, "currency": "EUR"})
+    def test_wheel_quote_and_saved_order_agree_at_exact_coupon_minimum(self, _provider):
+        user = self._user()
+        self.client.force_login(user)
+        spin = store_models.SpinEntry.objects.create(
+            user=user, date=timezone.localdate(), result_label="Доставка", prize_type="free_shipping",
+            min_order_total=Decimal("14.99"),
+        )
+        order = self._order(user, sub_total="15.78")
+        store_models.Coupon.objects.create(code="FIVE", discount=5)
+        coupon = self.client.post(reverse("store:coupon_apply", args=[order.order_id]), {"coupon_code": "FIVE"},
+                                  HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertIn('data-goods-total="14,99 €"', coupon.json()["summary_html"])
+        reason = "награда от Колелото на късмета"
+        self.assertIn(reason, coupon.json()["summary_html"])
+        destination = {
+            "delivery_method": "econt_office", "office_code": "1234", "city": "София",
+            "phone": "0888123456", "email": "test@example.com", "payment_method": "card",
+        }
+        quote = self.client.post(reverse("store:econt_quote", args=[order.order_id]), destination, content_type="application/json").json()
+        self.assertEqual(quote["delivery"], {"charge": "0.00", "total": "14.99", "reason": reason})
+        destination["quote_token"] = quote["quote_token"]
+        save_url = reverse("store:save_econt_address", args=[order.order_id])
+        self.assertEqual(self.client.post(save_url, destination, content_type="application/json").status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual((order.shipping, order.total), (Decimal("0.00"), Decimal("14.99")))
+        self.assertTrue(order.prize_free_shipping)
+
+        spin.date -= timedelta(days=1)
+        spin.save(update_fields=["date"])
+        self.assertEqual(self.client.post(save_url, destination, content_type="application/json").status_code, 409)
+        order.refresh_from_db()
+        self.assertEqual(order.shipping, Decimal("0.00"))
 
     def test_coupon_changes_whether_the_free_shipping_prize_applies(self):
         user = self._user()

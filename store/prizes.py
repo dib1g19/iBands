@@ -1,6 +1,7 @@
 """Apply a customer's unredeemed spin and milestone prizes to an order."""
 
 import random
+from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Q
@@ -92,22 +93,60 @@ def goods_after_coupon(order):
     return Order.as_money(net)
 
 
-def free_shipping_minimums(user):
-    """Minimums for the customer's free-shipping prizes. None means no minimum."""
-    return [None if minimum is None else float(Order.as_money(minimum)) for _prize, minimum in _free_shipping_candidates(user)]
+@dataclass(frozen=True)
+class OfficeShippingOffer:
+    merchandise: Decimal
+    minimum: Decimal
+    prize: SpinEntry | SpinMilestoneAward | None = None
+
+    @property
+    def remaining(self):
+        return max(Decimal("0.00"), self.minimum - self.merchandise)
+
+    @property
+    def progress(self):
+        return int(100 * self.merchandise / self.minimum) if self.remaining else 100
+
+    @property
+    def reason(self):
+        if isinstance(self.prize, SpinEntry):
+            return "награда от Колелото на късмета"
+        if self.prize:
+            milestone = self.prize.milestone
+            return "награда за " + (
+                _plural(milestone.threshold_spins, "поръчка", "поръчки") if milestone.counts == "orders"
+                else _plural(milestone.threshold_spins, "завъртане", "завъртания")
+            )
+        return f"при поръчка от {FREE_SHIPPING_THRESHOLD} €"
+
+
+def office_shipping_offer(user, merchandise):
+    """Prefer the standard offer, then the first earned prize, or show the closest minimum."""
+    goods = Order.as_money(merchandise)
+    closest = OfficeShippingOffer(goods, FREE_SHIPPING_THRESHOLD)
+    if closest.remaining:
+        for prize, minimum in _free_shipping_candidates(user):
+            offer = OfficeShippingOffer(goods, minimum or Decimal("0"), prize)
+            if not offer.remaining:
+                return offer
+            if offer.minimum < closest.minimum:
+                closest = offer
+    return closest
+
+
+def quoted_shipping(order, user, quoted_price, is_office):
+    if is_office:
+        offer = office_shipping_offer(user, goods_after_coupon(order))
+        if not offer.remaining:
+            return Decimal("0.00"), offer
+    return quoted_price, None
 
 
 def apply_quoted_shipping(order, user, quoted_price, is_office):
-    """Store the carrier quote, or zero it for an office when the threshold or a prize says so."""
-    goods = goods_after_coupon(order) if is_office else None
-    office_free = is_office and goods >= FREE_SHIPPING_THRESHOLD
-    prize_free = is_office and not office_free and free_shipping_prize(user, goods) is not None
-    if office_free or prize_free:
-        order.shipping = Decimal("0.00")
-        order.prize_free_shipping = prize_free
-    elif quoted_price is not None:
-        order.shipping = Order.as_money(quoted_price)
-        order.prize_free_shipping = False
+    charge, offer = quoted_shipping(order, user, quoted_price, is_office)
+    if charge is not None:
+        order.shipping = Order.as_money(charge)
+        order.prize_free_shipping = bool(offer and offer.prize)
 
 
 def _mystery_gift_products():

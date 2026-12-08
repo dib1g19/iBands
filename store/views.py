@@ -53,11 +53,13 @@ from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
     apply_mystery_box_prizes,
     apply_quoted_shipping,
-    free_shipping_minimums,
+    goods_after_coupon,
     issue_milestone_award,
     mystery_gift_shortfall,
     mystery_milestone_shortfall,
+    office_shipping_offer,
     order_ladder,
+    quoted_shipping,
     redeem_prizes,
     sync_order_milestones,
 )
@@ -682,23 +684,25 @@ def _shipping_quote_context(order, fields, payment_method):
     return [order.pk, payment_method, str(_goods_total(order)), destination]
 
 
-def _sign_shipping_quote(order, fields, payment_method, price):
+def _sign_shipping_quote(order, fields, payment_method, price, charge):
     return signing.dumps(
-        {"context": _shipping_quote_context(order, fields, payment_method), "price": str(price)},
+        {"context": _shipping_quote_context(order, fields, payment_method), "price": str(price), "charge": str(charge)},
         salt=SHIPPING_QUOTE_SALT,
     )
 
 
-def _shipping_quote_price(order, fields, payment_method, token):
-    if not token or not isinstance(token, str):
-        return None
+def _apply_signed_shipping_quote(order, user, fields, payment_method, token):
+    if not isinstance(token, str):
+        return False
     try:
         quote = signing.loads(token, salt=SHIPPING_QUOTE_SALT, max_age=SHIPPING_QUOTE_MAX_AGE)
     except signing.BadSignature:
-        return None
-    if quote["context"] != _shipping_quote_context(order, fields, payment_method):
-        return None
-    return Decimal(quote["price"])
+        return False
+    if quote["context"] != _shipping_quote_context(order, fields, payment_method) or "charge" not in quote:
+        return False
+    is_office = fields["delivery_method"] in customer_models.OFFICE_DELIVERY_METHODS
+    apply_quoted_shipping(order, user, Decimal(quote["price"]), is_office)
+    return order.shipping == Decimal(quote["charge"])
 
 
 def _shipping_quote_changed():
@@ -777,8 +781,7 @@ def _persist_destination(request, order, data, delivery_method):
         }
     fields = _destination_fields(data, delivery_method)
     token = data.get("quote_token")
-    quote = _shipping_quote_price(order, fields, data.get("payment_method"), token)
-    if (token or leaving_pickup) and quote is None:
+    if (token or leaving_pickup) and not _apply_signed_shipping_quote(order, user, fields, data.get("payment_method"), token):
         raise ValidationError("Цената за доставка е променена.", code="shipping_quote")
     if pickup:
         _validate_contact(fields)
@@ -797,7 +800,8 @@ def _persist_destination(request, order, data, delivery_method):
             order.shipping_service = None
         if user:
             _upsert_saved_address(user, fields)
-        apply_quoted_shipping(order, user, quote, delivery_method in customer_models.OFFICE_DELIVERY_METHODS)
+        if not token:
+            apply_quoted_shipping(order, user, None, delivery_method in customer_models.OFFICE_DELIVERY_METHODS)
     apply_coupon_discount(order, destination_changed=True)
     return order.address
 
@@ -1367,7 +1371,9 @@ def courier_quote(request, order_id, carrier, office_methods):
         if not price.is_finite() or not 0 <= price < Decimal("10000000000"):
             return _quote_unavailable(outage)
         result["quote"]["price"] = float(price)
-        result["quote_token"] = _sign_shipping_quote(order, fields, payment_method, price)
+        charge, offer = quoted_shipping(order, request.user, price, method in office_methods)
+        result["delivery"] = {"charge": charge, "total": _goods_total(order) + charge, "reason": offer.reason if offer else ""}
+        result["quote_token"] = _sign_shipping_quote(order, fields, payment_method, price, charge)
     return JsonResponse(result)
 
 
@@ -1968,7 +1974,7 @@ def add_to_cart(request):
             else:
                 result = {"error": str(exc)}
                 if item_id:
-                    result.update(cart_totals(list(lines)))
+                    result.update(cart_totals(list(lines), request.user))
                 return JsonResponse(result, status=409)
         if not request.session.get("cart_id"):
             request.session["cart_id"] = token_hex(16)
@@ -1987,7 +1993,7 @@ def add_to_cart(request):
         "message": message,
         "item_sub_total": "{:,.2f}".format(line.sub_total),
         "current_qty": max(line.qty, 0),
-        **cart_totals(current),
+        **cart_totals(current, request.user),
     })
 
 
@@ -2004,21 +2010,25 @@ def cart(request):
         {"label": "Количка", "url": ""},
     ]
 
+    subtotal = sum(item.sub_total or 0 for item in items)
     context = {
         "items": items,
-        "cart_sub_total": sum(item.sub_total or 0 for item in items),
+        "cart_sub_total": subtotal,
         "breadcrumbs": breadcrumbs,
-        "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
-        "shipping_prize_minimums": json.dumps(free_shipping_minimums(request.user)),
+        "shipping_offer": office_shipping_offer(request.user, subtotal) if items else None,
     }
     return render(request, "store/cart.html", context)
 
 
-def cart_totals(lines):
+def cart_totals(lines, user):
+    subtotal = sum(item.sub_total or 0 for item in lines)
     limits = cart_quantity_limits(lines)
     return {
         "total_cart_items": sum(item.qty or 0 for item in lines),
-        "cart_sub_total": "{:,.2f}".format(sum(item.sub_total or 0 for item in lines)),
+        "cart_sub_total": "{:,.2f}".format(subtotal),
+        "shipping_html": render_to_string(
+            "store/_shipping_offer.html", {"offer": office_shipping_offer(user, subtotal)},
+        ) if lines else "",
         "lines": {str(item.pk): {
             "qty": item.qty, "max_qty": limits[item.pk],
             "unit_price": str(item.price),
@@ -2042,7 +2052,7 @@ def delete_cart_item(request):
     recalc_cart_group_promos(lines.filter(product_id=item.product_id))
     return JsonResponse({
         "message": "Продуктът е премахнат от количката.",
-        **cart_totals(list(lines)),
+        **cart_totals(list(lines), request.user),
     })
 
 
@@ -2157,12 +2167,17 @@ def _prefetch_checkout_items(order):
     ))
 
 
-def _coupon_json(order, message):
+def _checkout_shipping_context(user, order):
+    goods = goods_after_coupon(order)
+    return {"goods_total": goods, "shipping_offer": office_shipping_offer(user, goods)}
+
+
+def _coupon_json(order, message, user):
     _prefetch_checkout_items(order)
     return JsonResponse({
         "success": True,
         "message": message,
-        "summary_html": render_to_string("store/_checkout_summary.html", {"order": order}),
+        "summary_html": render_to_string("store/_checkout_summary.html", {"order": order, **_checkout_shipping_context(user, order)}),
         "items_html": render_to_string("store/_checkout_items.html", {"order": order}),
     })
 
@@ -2223,7 +2238,7 @@ def coupon_apply(request, order_id):
 
         msg = "Купонът е активиран."
         if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-            return _coupon_json(order, msg)
+            return _coupon_json(order, msg, request.user)
         messages.success(request, msg)
         return redirect("store:checkout", order.order_id)
 
@@ -2255,7 +2270,7 @@ def coupon_remove(request, order_id):
     apply_coupon_discount(order)
     msg = "Купонът е премахнат."
     if request.headers.get("x-requested-with") == "XMLHttpRequest":
-        return _coupon_json(order, msg)
+        return _coupon_json(order, msg, request.user)
     messages.success(request, msg)
     return redirect("store:checkout", order.order_id)
 
@@ -2329,8 +2344,7 @@ def checkout(request, order_id):
         "checkout_contact": contact,
         "pickup_city": PICKUP_CITY,
         "pickup_address": PICKUP_ADDRESS,
-        "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
-        "shipping_prize_minimums": json.dumps(free_shipping_minimums(request.user)),
+        **_checkout_shipping_context(request.user, order),
         "mystery_gift_added": order.order_items.filter(note__startswith="prize:spin:").exists(),
         "mystery_gift_shortfall": mystery_gift_shortfall(request.user, order.sub_total),
         "mystery_milestone_added": order.order_items.filter(note__startswith="prize:milestone:").exists(),
@@ -2355,13 +2369,11 @@ def _checkout_quote_matches(request, order, payment_method):
         return not token and order.shipping == 0
 
     fields = _destination_fields(vars(order.address), order.address.delivery_method)
-    price = _shipping_quote_price(order, fields, payment_method, token)
-    if price is None:
-        return False
     original_shipping = order.shipping, order.prize_free_shipping
-    user = request.user if request.user.is_authenticated else None
-    apply_quoted_shipping(order, user, price, fields["delivery_method"] in customer_models.OFFICE_DELIVERY_METHODS)
-    return original_shipping == (order.shipping, order.prize_free_shipping)
+    return (
+        _apply_signed_shipping_quote(order, request.user, fields, payment_method, token)
+        and original_shipping == (order.shipping, order.prize_free_shipping)
+    )
 
 
 def _finish_checkout(request, order, *, clear_basket):

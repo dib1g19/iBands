@@ -1,0 +1,7 @@
+{% load i18n pricing %}
+{% language "bg" %}
+<div id="free-ship-box" class="basket-shipping">
+    <div><i class="fas fa-shipping-fast" aria-hidden="true"></i> {% if offer.remaining %}Още {{ offer.remaining|dual_price }} до безплатна доставка до офис или автомат{% if offer.prize %} ({{ offer.reason }}){% endif %}.{% else %}Безплатна доставка до офис или автомат ({{ offer.reason }}).{% endif %}</div>
+    <div class="progress"><div class="progress-bar bg-success" role="progressbar" aria-label="Прогрес до безплатна доставка" aria-valuenow="{{ offer.progress }}" aria-valuemin="0" aria-valuemax="100" style="width: {{ offer.progress }}%"></div></div>
+</div>
+{% endlanguage %}

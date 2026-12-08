@@ -85,6 +85,17 @@ def reserve_shipping_reward(order, prize):
     return True
 
 
+def claim_paid_shipping_reward(order, attempt):
+    """Honour the paid price even if another order has already claimed this exact reward."""
+    if not attempt.quoted_shipping_reward or not order.customer_id:
+        return
+    kind, pk = attempt.quoted_shipping_reward.split(":")
+    model = {"spinentry": SpinEntry, "spinmilestoneaward": SpinMilestoneAward}[kind]
+    model.objects.filter(
+        pk=pk, user_id=order.customer_id, reserved_order__isnull=True, redeemed_order__isnull=True,
+    ).update(reserved_order=order)
+
+
 def finish_shipping_reservation(order, *, redeemed=False):
     if not order.customer_id:
         return 0

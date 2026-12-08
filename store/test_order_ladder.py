@@ -1,10 +1,12 @@
+import hmac
+import json
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -80,64 +82,94 @@ class OrderLadderTests(TestCase):
         self.assertContains(page, "Тази поръчка отключи")
         self.assertContains(page, "Безплатна доставка до офис при поръчка от поне 10.00 €")
 
-    @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_reserved"))
-    def test_two_checkouts_cannot_switch_or_share_the_same_shipping_reward(self, create):
+    @patch("store.views.send_meta_purchase_event")
+    @patch("store.views._send_shipment")
+    @patch("store.views.stripe.checkout.Session.retrieve")
+    @patch("store.views.stripe.checkout.Session.create")
+    def test_declined_card_order_keeps_reward_available_and_two_paid_quotes_claim_it_once(self, create, retrieve, shipment, purchase):
+        from store.stripe_webhooks import _record_payment_failure, _claim_paid_session_reward
         self.client.force_login(self.user)
         self._order(status="completed", customer=self.user)
         loyalty = self._awards().get()
         wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping", min_order_total=15)
-        first, second = [self._ship_to_office(self._order(customer=self.user)) for _ in range(2)]
-        tokens = [verified_shipping(order, payment_method="card", price="6.20") for order in (first, second)]
-        self.assertFalse(store_models.SpinEntry.objects.filter(reserved_order__isnull=False).exists())
-        def pay(order, token):
-            return self.client.post(reverse("store:stripe_payment", args=[order.order_id]), token)
-        self.assertEqual(pay(first, tokens[0]).json()["sessionId"], "cs_reserved")
-        self.assertEqual(pay(second, tokens[1]).status_code, 409)
-        create.assert_called_once()
-        wheel.refresh_from_db()
-        loyalty.refresh_from_db()
-        self.assertEqual(wheel.reserved_order_id, first.pk)
-        self.assertIsNone(loyalty.reserved_order_id)
+        orders = []
+        for sid in ("cs_first", "cs_replacement"):
+            order = self._ship_to_office(self._order(customer=self.user))
+            orders.append(order)
+            self.assertTrue(order.prize_free_shipping)
+            create.return_value = SimpleNamespace(id=sid)
+            response = self.client.post(reverse("store:stripe_payment", args=[order.order_id]),
+                                        verified_shipping(order, payment_method="card", price="6.20"))
+            self.assertEqual(response.json()["sessionId"], sid)
+            attempt = order.stripe_checkout_attempts.get()
+            self.assertEqual(attempt.quoted_shipping_reward, f"spinentry:{wheel.pk}")
+            wheel.refresh_from_db()
+            self.assertIsNone(wheel.reserved_order_id)
+            if sid == "cs_first":
+                _record_payment_failure({"created": int(timezone.now().timestamp()), "data": {"object": {
+                    "id": "pi_first", "amount": 2000, "currency": "eur",
+                    "metadata": {"ibands_checkout_attempt": str(attempt.reference)},
+                }}})
+                order.refresh_from_db()
+                self.assertEqual(order.payment_status, "failed")
 
-        # Payment can return on another day. A different eligible award must stay available.
         wheel.date -= timedelta(days=1)
         wheel.save(update_fields=["date"])
-        with patch("store.views.stripe.checkout.Session.retrieve", return_value={
-            "id": "cs_reserved", "client_reference_id": str(first.pk), "mode": "payment", "payment_status": "paid",
-            "amount_total": 2000, "currency": "eur", "payment_intent": "pi_reserved",
-        }), patch("store.views._send_shipment"), patch("store.views.send_meta_purchase_event"):
-            self.client.get(reverse("store:stripe_payment_verify", args=[first.order_id]), {"session_id": "cs_reserved"})
-        first.refresh_from_db()
-        self.assertEqual(first.order_status, "received")
-        first.order_status = "completed"
-        first.save(update_fields=["order_status"])
+        for order, sid, intent in ((orders[1], "cs_replacement", "pi_retry"), (orders[0], "cs_first", "pi_first")):
+            session = {"id": sid, "client_reference_id": str(order.pk), "mode": "payment", "payment_status": "paid",
+                       "amount_total": 2000, "currency": "eur", "payment_intent": intent}
+            if sid == "cs_replacement":
+                store_models.Order.objects.filter(pk=order.pk).update(prize_free_shipping=False)
+                _claim_paid_session_reward({**session, "payment_status": "unpaid"})
+                wheel.refresh_from_db()
+                self.assertIsNone(wheel.reserved_order_id)
+            else:
+                _claim_paid_session_reward(session)
+            retrieve.return_value = session
+            verify = reverse("store:stripe_payment_verify", args=[order.order_id])
+            self.client.get(verify, {"session_id": sid})
+            self.client.get(verify, {"session_id": sid})
+            order.refresh_from_db()
+            self.assertTrue(order.prize_free_shipping)
+            self.assertEqual((order.payment_status, order.shipping, order.total), ("paid", Decimal("0"), Decimal("20")))
+            wheel.refresh_from_db()
+            self.assertEqual(wheel.reserved_order_id, orders[1].pk)
+        orders[1].order_status = "completed"
+        orders[1].save(update_fields=["order_status"])
         wheel.refresh_from_db()
         loyalty.refresh_from_db()
-        self.assertEqual(wheel.redeemed_order_id, first.pk)
+        self.assertEqual(wheel.redeemed_order_id, orders[1].pk)
+        self.assertIsNone(loyalty.reserved_order_id)
         self.assertIsNone(loyalty.redeemed_order_id)
 
-    @patch("store.views.stripe.checkout.Session.create", return_value=SimpleNamespace(id="cs_canceled"))
-    def test_return_from_stripe_releases_the_prize_only_after_verified_expiry(self, create):
-        self.client.force_login(self.user)
-        wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping")
-        order = self._ship_to_office(self._order(customer=self.user))
-        payment = self.client.post(reverse("store:stripe_payment", args=[order.order_id]),
-                                   verified_shipping(order, payment_method="card", price="6.20"))
-        self.assertEqual(payment.json()["sessionId"], "cs_canceled")
-        verify_url = reverse("store:stripe_payment_verify", args=[order.order_id])
-        self.client.get(verify_url, {"canceled": 1})
-        wheel.refresh_from_db()
-        self.assertEqual(wheel.reserved_order, order)
-        attempt = order.stripe_checkout_attempts.get()
-        expired = {"id": attempt.session_id, "client_reference_id": str(order.pk), "status": "expired", "payment_status": "unpaid"}
-        with patch("store.views.stripe.checkout.Session.retrieve", return_value=expired):
-            self.client.get(verify_url, {"canceled": 1, "attempt": str(attempt.reference)})
-        wheel.refresh_from_db()
-        self.assertIsNone(wheel.reserved_order_id)
-        self.assertTrue(self._ship_to_office(self._order(customer=self.user)).prize_free_shipping)
-
-    def test_late_expiry_event_cannot_release_another_attempts_reservation(self):
+    @override_settings(STRIPE_WEBHOOK_SECRET="whsec_reward_test")
+    def test_paid_webhook_claims_exact_milestone_without_a_browser_return(self):
+        self._order(status="completed", customer=self.user)
+        prize = self._awards().get()
         order = self._order(customer=self.user)
+        order.stripe_checkout_attempts.create(session_id="cs_paid", amount_minor=2000, currency="eur",
+                                             quoted_shipping_reward=f"spinmilestoneaward:{prize.pk}")
+        session = {"id": "cs_paid", "client_reference_id": str(order.pk), "mode": "payment",
+                   "payment_status": "paid", "amount_total": 2000, "currency": "eur"}
+        def deliver(session):
+            payload = json.dumps({"object": "event", "type": "checkout.session.completed",
+                                  "data": {"object": session}}).encode()
+            now = int(timezone.now().timestamp())
+            signature = hmac.digest(b"whsec_reward_test", f"{now}.".encode() + payload, "sha256").hex()
+            response = self.client.post(reverse("store:stripe_webhook"), data=payload, content_type="application/json",
+                                        HTTP_STRIPE_SIGNATURE=f"t={now},v1={signature}")
+            self.assertEqual(response.status_code, 200)
+
+        deliver({**session, "amount_total": 2100})
+        prize.refresh_from_db()
+        self.assertIsNone(prize.reserved_order_id)
+        deliver(session)
+        deliver(session)
+        prize.refresh_from_db()
+        self.assertEqual(prize.reserved_order_id, order.pk)
+
+    def test_late_expiry_event_cannot_release_another_reviewed_attempts_reservation(self):
+        order = self._order(status="awaiting_card_payment", customer=self.user)
         wheel = store_models.SpinEntry.objects.create(user=self.user, prize_type="free_shipping", reserved_order=order)
         old, current = [order.stripe_checkout_attempts.create(session_id=sid, amount_minor=2000, currency="eur")
                         for sid in ("cs_old", "cs_latest")]

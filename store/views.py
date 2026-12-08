@@ -53,6 +53,7 @@ from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
     apply_mystery_box_prizes,
     apply_quoted_shipping,
+    claim_paid_shipping_reward,
     goods_after_coupon,
     issue_milestone_award,
     mystery_gift_shortfall,
@@ -693,25 +694,20 @@ def _sign_shipping_quote(order, fields, payment_method, price, charge, offer):
     )
 
 
-def _apply_signed_shipping_quote(order, user, fields, payment_method, token, *, submit=False):
+def _verified_shipping_quote(order, user, fields, payment_method, token):
     if not isinstance(token, str):
-        return False
+        return None
     try:
         quote = signing.loads(token, salt=SHIPPING_QUOTE_SALT, max_age=SHIPPING_QUOTE_MAX_AGE)
     except signing.BadSignature:
-        return False
+        return None
     if quote["context"] != _shipping_quote_context(order, fields, payment_method) or "charge" not in quote:
-        return False
+        return None
     is_office = fields["delivery_method"] in customer_models.OFFICE_DELIVERY_METHODS
     charge, offer = quoted_shipping(order, user, Decimal(quote["price"]), is_office)
-    prize = offer.prize if offer else None
     if charge != Decimal(quote["charge"]) or quote.get("reward") != (offer.reward_key if offer else None):
-        return False
-    if submit and ((charge, bool(prize)) != (order.shipping, order.prize_free_shipping) or not reserve_shipping_reward(order, prize)):
-        return False
-    order.shipping = charge
-    order.prize_free_shipping = bool(prize)
-    return True
+        return None
+    return charge, offer
 
 
 def _shipping_quote_changed():
@@ -790,8 +786,12 @@ def _persist_destination(request, order, data, delivery_method):
         }
     fields = _destination_fields(data, delivery_method)
     token = data.get("quote_token")
-    if (token or leaving_pickup) and not _apply_signed_shipping_quote(order, user, fields, data.get("payment_method"), token):
-        raise ValidationError("Цената за доставка е променена.", code="shipping_quote")
+    if token or leaving_pickup:
+        quote = _verified_shipping_quote(order, user, fields, data.get("payment_method"), token)
+        if quote is None:
+            raise ValidationError("Цената за доставка е променена.", code="shipping_quote")
+        order.shipping, offer = quote
+        order.prize_free_shipping = bool(offer and offer.prize)
     if pickup:
         _validate_contact(fields)
     if not customer_models.delivery_is_complete(
@@ -2376,19 +2376,26 @@ def _order_ready_for_payment(order):
     )
 
 
-def _checkout_quote_matches(request, order, payment_method, *, submit=False):
+def _checkout_reward_key(request, order, payment_method, *, reserve=False):
+    """Return the exact quoted key, an empty string for no reward, or None for a stale quote."""
     if order.order_status == "awaiting_card_payment":
-        return payment_method == order.payment_method == "card"
+        return "" if payment_method == order.payment_method == "card" else None
     token = request.POST.get("quote_token")
     if order.is_pickup:
-        return not token and order.shipping == 0 and (not submit or reserve_shipping_reward(order, None))
-
-    fields = _destination_fields(vars(order.address), order.address.delivery_method)
-    original_shipping = order.shipping, order.prize_free_shipping
-    return (
-        _apply_signed_shipping_quote(order, request.user, fields, payment_method, token, submit=submit)
-        and original_shipping == (order.shipping, order.prize_free_shipping)
-    )
+        if token or order.shipping != 0:
+            return None
+        offer = None
+    else:
+        fields = _destination_fields(vars(order.address), order.address.delivery_method)
+        quote = _verified_shipping_quote(order, request.user, fields, payment_method, token)
+        if quote is None:
+            return None
+        charge, offer = quote
+        if (charge, bool(offer and offer.prize)) != (order.shipping, order.prize_free_shipping):
+            return None
+    if reserve and not reserve_shipping_reward(order, offer.prize if offer else None):
+        return None
+    return offer.reward_key if offer and offer.prize else ""
 
 
 def _finish_checkout(request, order, *, clear_basket):
@@ -2420,7 +2427,7 @@ def cod_payment(request, order_id):
             return redirect("store:payment_status", order_id)
         if not _order_ready_for_payment(order):
             return JsonResponse({"message": "Попълнете данните за доставка."}, status=400)
-        if not _checkout_quote_matches(request, order, "cash_on_delivery"):
+        if _checkout_reward_key(request, order, "cash_on_delivery") is None:
             return _shipping_quote_changed()
         latest_attempt = order.stripe_checkout_attempts.order_by("-pk").first()
         if latest_attempt:
@@ -2431,7 +2438,7 @@ def cod_payment(request, order_id):
             validate_order_stock(order)
         except UnavailableSelection as exc:
             return JsonResponse({"message": str(exc)}, status=409)
-        if not _checkout_quote_matches(request, order, "cash_on_delivery", submit=True):
+        if _checkout_reward_key(request, order, "cash_on_delivery", reserve=True) is None:
             return _shipping_quote_changed()
         order.payment_method = "cash_at_pickup" if order.is_pickup else "cash_on_delivery"
         order.payment_status = order.payment_method
@@ -2702,7 +2709,8 @@ def _start_card_payment(request, order):
         raise Http404
     if not _order_ready_for_payment(order):
         return JsonResponse({"message": "Поръчката не е готова за плащане."}, status=400)
-    if not _checkout_quote_matches(request, order, "card"):
+    reward_key = _checkout_reward_key(request, order, "card")
+    if reward_key is None:
         return _shipping_quote_changed()
     amount_minor = int(order.total * 100)
     if amount_minor <= 0:
@@ -2716,7 +2724,8 @@ def _start_card_payment(request, order):
 
     latest_attempt = order.stripe_checkout_attempts.order_by("-pk").first()
     if latest_attempt:
-        action = _resolve_stripe_checkout(order, latest_attempt, None if stock_error else amount_minor)
+        reusable = not stock_error and latest_attempt.quoted_shipping_reward == reward_key
+        action = _resolve_stripe_checkout(order, latest_attempt, amount_minor if reusable else None)
         if action is not None:
             if "sessionId" in action:
                 with transaction.atomic():
@@ -2724,7 +2733,7 @@ def _start_card_payment(request, order):
                     if (not _checkout_open(current) or int(current.total * 100) != amount_minor
                             or current.stripe_checkout_attempts.filter(pk__gt=latest_attempt.pk).exists()
                             or store_models.StripeCheckoutAttempt.objects.filter(pk=latest_attempt.pk, expired=True).exists()
-                            or not _checkout_quote_matches(request, current, "card", submit=True)):
+                            or _checkout_reward_key(request, current, "card") != reward_key):
                         return _shipping_quote_changed()
             return JsonResponse(action)
 
@@ -2778,11 +2787,12 @@ def _start_card_payment(request, order):
             or current_attempt_pk != (latest_attempt.pk if latest_attempt else None)
         ):
             return JsonResponse({"message": "Поръчката се промени. Обновете страницата и опитайте отново."}, status=409)
-        if not _order_ready_for_payment(order) or not _checkout_quote_matches(request, order, "card", submit=True):
+        if not _order_ready_for_payment(order) or _checkout_reward_key(request, order, "card") != reward_key:
             return _shipping_quote_changed()
 
         order.stripe_checkout_attempts.create(
             session_id=checkout_session.id,
+            quoted_shipping_reward=reward_key,
             reference=reference,
             amount_minor=amount_minor,
             currency=STRIPE_CURRENCY,
@@ -2806,7 +2816,7 @@ def stripe_payment_verify(request, order_id):
     if order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
         return redirect("store:payment_status", order_id)
     if request.GET.get("canceled") == "1":
-        if order.prize_free_shipping and request.GET.get("attempt"):
+        if order.order_status == "awaiting_card_payment" and order.prize_free_shipping and request.GET.get("attempt"):
             attempt = order.stripe_checkout_attempts.order_by("-pk").first()
             if attempt and str(attempt.reference) == request.GET["attempt"]:
                 action = _resolve_stripe_checkout(order, attempt)
@@ -2858,11 +2868,14 @@ def stripe_payment_verify(request, order_id):
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
                 return _stripe_payment_needs_review(order)
             clear_basket = order.order_status != "awaiting_card_payment"
+            if clear_basket:
+                claim_paid_shipping_reward(order, attempt)
+                order.prize_free_shipping = bool(attempt.quoted_shipping_reward)
             order.payment_id = payment_intent_id
             order.payment_status = "paid"
             order.payment_method = "card"
             order.order_status = "received"
-            order.save(update_fields=["payment_id", "payment_status", "payment_method", "order_status"])
+            order.save(update_fields=["payment_id", "payment_status", "payment_method", "order_status", "prize_free_shipping"])
     except IntegrityError:
         return _stripe_payment_needs_review(order)
 

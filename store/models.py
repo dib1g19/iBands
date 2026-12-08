@@ -879,6 +879,7 @@ class Order(models.Model):
 class StripeCheckoutAttempt(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="stripe_checkout_attempts")
     session_id = models.CharField(max_length=255, unique=True)
+    quoted_shipping_reward = models.CharField(max_length=64, blank=True, default="", db_default="", editable=False)
     expired = models.BooleanField(default=False, db_default=False, editable=False)
     reference = models.UUIDField(unique=True, null=True, editable=False)
     amount_minor = models.PositiveBigIntegerField()

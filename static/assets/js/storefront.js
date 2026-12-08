@@ -200,6 +200,22 @@ $(document).ready(function () {
         window.FreeShippingWidget?.update?.();
     }
 
+    async function showCartRemoval(row, message) {
+        row.inert = true;
+        const height = row.getBoundingClientRect().height + "px";
+        await animateStorefront(row, {opacity: [1, 0]})?.finished;
+
+        const label = document.createElement("span");
+        label.textContent = message;
+        row.replaceChildren(label);
+        row.className = "basket-removal";
+        animateStorefront(row, {height: [height, row.offsetHeight + "px"], opacity: [0, 1]});
+
+        await new Promise(resolve => setTimeout(resolve, 1800));
+        await animateStorefront(row, {height: [row.offsetHeight + "px", "0px"], opacity: [1, 0]})?.finished;
+        row.remove();
+    }
+
     $(document).on("click", "[data-cart-item] [data-quantity-step], .delete_cart_item", function () {
         const controls = this.closest("#cart-controls");
         if (controls.disabled || this.disabled) return;
@@ -208,6 +224,8 @@ $(document).ready(function () {
         const data = {item_id: itemId};
         if (stepper) data.qty = this.dataset.quantityStep;
         const focused = document.activeElement;
+        const status = document.getElementById("cart-status");
+        status.textContent = "";
         controls.disabled = true;
         $.ajax({
             url: stepper ? "/add-to-cart/" : "/delete-cart-item/",
@@ -215,10 +233,25 @@ $(document).ready(function () {
             headers: {"X-CSRFToken": csrfToken},
             dataType: "json",
             data,
-            success: response => {
+            success: async response => {
                 updateCartTotals(response);
-                if (!response.lines[itemId]) $(".item_div_" + itemId).addClass("d-none");
-                Toast.fire({icon: "success", title: response.message});
+                if (response.lines[itemId]) return;
+                const row = this.closest(".basket-item");
+                const list = row.parentElement;
+                const removal = showCartRemoval(row, response.message);
+                const empty = response.total_cart_items === 0;
+                if (empty) {
+                    controls.querySelector(".basket-summary").remove();
+                    document.querySelector(".basket-heading a")?.remove();
+                    document.querySelector(".basket-empty").hidden = false;
+                }
+                status.textContent = response.message;
+                if (focused === this) {
+                    const target = list.querySelector(".basket-item:not([inert]) .basket-description a") || document.querySelector(".basket-empty a");
+                    target?.focus({preventScroll: true});
+                }
+                await removal;
+                if (empty) controls.form.remove();
             },
             error: xhr => {
                 if (xhr.responseJSON?.lines) updateCartTotals(xhr.responseJSON);

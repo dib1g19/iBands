@@ -1,0 +1,70 @@
+.basket {
+    --ink: #15202d;
+    --muted: #53606e;
+    --line: #d9dfe5;
+    --surface: #f4f6f8;
+    color: var(--ink);
+    max-width: 1280px;
+    margin-inline: auto;
+    padding: clamp(24px, 4vw, 52px) clamp(16px, 3vw, 42px) clamp(48px, 7vw, 92px);
+}
+.basket :is(a, button, input):focus-visible { outline: 3px solid #0062c4; outline-offset: 3px; }
+.basket-heading, .basket-total, .basket-actions, .basket-account {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.basket-heading { flex-wrap: wrap; margin-bottom: clamp(18px, 3vw, 32px); }
+.basket h1, .basket h2 { color: var(--ink); margin: 0; line-height: 1.15; }
+.basket h1 { font-size: clamp(34px, 4vw, 54px); letter-spacing: -.035em; }
+.basket-heading a, .basket-account a { color: #005ebd; text-underline-offset: .2em; }
+.basket a:hover { text-decoration: underline; }
+.basket-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 32%); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.basket-items { border-top: 1px solid var(--line); margin: 0; padding: 0; list-style: none; }
+.basket-item {
+    display: grid;
+    grid-template-columns: clamp(76px, 8vw, 108px) minmax(0, 1fr) 44px;
+    grid-template-areas: "photo description remove" "photo actions actions";
+    align-items: start;
+    gap: 10px clamp(12px, 2vw, 24px);
+    padding-block: 20px;
+    border-bottom: 1px solid var(--line);
+}
+.basket-photo { grid-area: photo; display: grid; place-items: center; aspect-ratio: 1; background: var(--surface); color: var(--muted); border-radius: 14px; overflow: hidden; }
+.basket-photo img { width: 100%; height: 100%; object-fit: contain; }
+.basket-description { grid-area: description; overflow-wrap: anywhere; }
+.basket-description h2 { margin: 0 0 5px; font-size: clamp(16px, 1.6vw, 20px); }
+.basket-description h2 a { color: inherit; }
+.basket-description p, .basket-unit, .basket-summary p { color: var(--muted); font-size: .94rem; line-height: 1.5; }
+.basket-unit { margin-top: 6px; }
+.basket-unit del { margin-right: 4px; }
+.basket-actions { grid-area: actions; flex-wrap: wrap; }
+.basket-remove { grid-area: remove; justify-self: end; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; color: var(--muted); background: transparent; }
+.basket-remove:hover { background: var(--surface); color: #9c2929; }
+.basket-line-total { margin-left: auto; font-size: 1.1rem; }
+.basket-summary, .basket-empty { border-radius: 20px; background: var(--surface); padding: clamp(20px, 2.4vw, 32px); }
+.basket-summary { position: sticky; top: 80px; }
+.basket-summary h2, .basket-empty h2 { font-size: clamp(22px, 2.1vw, 28px); letter-spacing: -.025em; }
+.basket-total { flex-wrap: wrap; margin: 20px 0 6px; padding-top: 18px; border-top: 1px solid var(--line); font-weight: 600; }
+.basket-total strong { font-size: 1.5rem; }
+.basket-summary p { margin: 0; }
+.basket-shipping { color: #235a40; font-size: .94rem; line-height: 1.45; margin: 18px 0 22px; }
+.basket-shipping i { margin-right: 4px; }
+.basket-shipping .progress { height: 5px; margin-top: 8px; background: #dce5df; }
+.basket-primary { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 10px 18px; border: 0; border-radius: 12px; background: #0067cb; color: white; font: inherit; font-weight: 700; }
+.basket-summary .basket-primary { width: 100%; }
+.basket .basket-primary:hover { background: #0058b2; color: white; text-decoration: none; }
+.basket-account { justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.basket-empty { display: grid; justify-items: center; gap: 20px; text-align: center; padding-block: clamp(40px, 7vw, 80px); }
+.basket-empty[hidden] { display: none; }
+.basket-removal { overflow: hidden; color: #235a40; }
+.basket-removal span { display: block; padding: 14px 16px; border-radius: 12px; background: #edf6f1; }
+.basket-empty > i { color: #53606e; font-size: 2rem; }
+@media (max-width: 820px) {
+    .basket-layout { grid-template-columns: minmax(0, 1fr); }
+    .basket-summary { position: static; }
+}
+@media (max-width: 420px) {
+    .basket-item { grid-template-areas: "photo description remove" "actions actions actions"; gap: 12px 8px; grid-template-columns: 68px minmax(0, 1fr) 44px; }
+}

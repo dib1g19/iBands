@@ -1403,9 +1403,20 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                         const values = document.querySelectorAll('[data-cart-item] input, .cart-amount > [data-value]');
                         window.cartRolls = Array.from(values, el => el.getAnimations()[0]?.effect.getKeyframes()[0].transform);
                     })""")
-                    cart_plus.click()
+                    # The pending request locks the form, but only a stock limit should grey a button.
+                    available_colour = cart_plus.evaluate("button => getComputedStyle(button).color")
+                    held = []
+                    page.route("**/add-to-cart/", lambda route: held.append(route))
+                    with page.expect_request("**/add-to-cart/"):
+                        cart_plus.click()
+                    expect(cart_plus).to_be_disabled()
+                    expect(cart_plus).to_have_css("color", available_colour)
+                    expect(cart_minus).to_have_css("color", available_colour)
+                    held.pop().continue_()
+                    page.unroute("**/add-to-cart/")
                     expect(cart_quantity).to_have_value("3")
                     expect(cart_plus).to_be_disabled()
+                    expect(cart_plus).not_to_have_css("color", available_colour)
                     rolls = page.evaluate("window.cartRolls")
                     self.assertEqual(len(rolls), 3)
                     self.assertTrue(all(re.findall(r"-?\d+%", roll) == ["100%"] for roll in rolls))
@@ -1438,6 +1449,16 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     expect(page.locator(".pdp-cart-link")).to_be_visible()
                     expect(page.locator("#cart-count")).to_have_text("3")
                     self.assertTrue(page.evaluate("window.headerCartStill"))
+                    page.goto(self.live_server_url + "/cart/")
+                    page.get_by_role("button", name=re.compile("^Премахни ")).click()
+                    expect(page.get_by_role("heading", name="Количката е празна")).to_be_visible()
+                    expect(page.locator("#cart-status")).to_have_text("Продуктът е премахнат от количката.")
+                    notice = page.locator(".basket-removal")
+                    expect(notice).to_have_text("Продуктът е премахнат от количката.")
+                    self.assertEqual(notice.evaluate("row => row.getAnimations().length"), 0)
+                    expect(notice).to_have_count(0)
+                    expect(page.get_by_role("link", name="Разгледай магазина")).to_have_attribute("href", "/shop/")
+                    expect(page.get_by_role("button", name="Поръчай като гост")).to_have_count(0)
                     context.close()
                     browser.close()
 

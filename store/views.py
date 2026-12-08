@@ -1873,7 +1873,7 @@ def add_to_cart(request):
     if line.qty < 1:
         line.delete()
         line.sub_total = 0
-        message = "Продуктът е изтрит от количката"
+        message = "Продуктът е премахнат от количката."
     else:
         try:
             # A stale sibling must be removable. Validate only the selected product's lines on addition.
@@ -1916,12 +1916,6 @@ def cart(request):
     limits = cart_quantity_limits(items)
     for item in items:
         item.max_qty = limits[item.pk]
-    cart_sub_total = lines.aggregate(sub_total=models.Sum("sub_total"))["sub_total"]
-
-    if not items:
-        messages.warning(request, "Количката е празна")
-        return redirect("store:index")
-
     breadcrumbs = [
         {"label": "Начална Страница", "url": reverse("store:index")},
         {"label": "Магазин", "url": reverse("store:shop")},
@@ -1930,7 +1924,7 @@ def cart(request):
 
     context = {
         "items": items,
-        "cart_sub_total": cart_sub_total,
+        "cart_sub_total": sum(item.sub_total or 0 for item in items),
         "breadcrumbs": breadcrumbs,
         "free_shipping_threshold": FREE_SHIPPING_THRESHOLD,
         "shipping_prize_minimums": json.dumps(free_shipping_minimums(request.user)),
@@ -1965,7 +1959,7 @@ def delete_cart_item(request):
     item.delete()
     recalc_cart_group_promos(lines.filter(product_id=item.product_id))
     return JsonResponse({
-        "message": "Продуктът е изтрит",
+        "message": "Продуктът е премахнат от количката.",
         **cart_totals(list(lines)),
     })
 

@@ -1,0 +1,28 @@
+{% if item.product.category and not item.product.category.is_color_family %}
+    <p class="mb-0 mt-0">{{ item.product.category.title }}</p>
+{% endif %}
+{% if item.size %}
+    <p class="mb-0">
+        <span class="fw-bold">Дължина:</span> {{ item.size }}
+    </p>
+{% endif %}
+{% if item.model %}
+    <p class="mb-0">
+        <span class="fw-bold">Модел:</span> {{ item.model }}
+    </p>
+{% endif %}
+{% if item.note %}
+    {% if item.is_prize %}
+        <p class="mb-0 text-success">Безплатна награда</p>
+    {% else %}
+        <p class="mb-0"><span class="fw-bold">Бележка:</span> {{ item.note }}</p>
+    {% endif %}
+{% endif %}
+{% if item.mystery_device_models %}
+    <p class="mb-0">
+        <span class="fw-bold">Устройства:</span>
+        {% for d in item.mystery_device_models %}
+            {{ d }}{% if not forloop.last %}, {% endif %}
+        {% endfor %}
+    </p>
+{% endif %}

@@ -249,7 +249,7 @@
             wheelTime = event.timeStamp;
             wheelDistance += event.deltaX;
             if (!wheelAdvanced && Math.abs(wheelDistance) >= 40) {
-                select(index + Math.sign(wheelDistance));
+                stepBy(Math.sign(wheelDistance));
                 wheelAdvanced = true;
             }
         }, {passive: false});

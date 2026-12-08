@@ -1207,9 +1207,18 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     next_button.evaluate("button => { button.click(); button.click(); button.click(); }")
                     expect(dots.nth(2)).to_have_attribute("aria-current", "true")
                     expect(track).to_have_css("transform", "none")
+                    sliding = track.evaluate("""track => {
+                        for (const deltaX of [20, 25, 50, 15]) {
+                            track.dispatchEvent(new WheelEvent("wheel", {bubbles: true, deltaX}));
+                        }
+                        return track.getAnimations().length === 1;
+                    }""")
+                    self.assertTrue(sliding)
+                    expect(track).to_have_css("transform", "none")
+                    expect(dots.last).to_have_attribute("aria-current", "true")
                     page.emulate_media(reduced_motion="reduce")
                     next_button.click()
-                    expect(dots.last).to_have_attribute("aria-current", "true")
+                    expect(dots.first).to_have_attribute("aria-current", "true")
                     self.assertEqual(track.evaluate("el => el.getAnimations().length"), 0)
                     browser.close()
 

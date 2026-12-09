@@ -20,6 +20,7 @@ MENU_SECTIONS = [
         "icon": "fas fa-box",
         "open": True,
         "items": [
+            "inventory list",
             "store.product",
             "store.productitem",
             "store.category",

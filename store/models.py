@@ -232,6 +232,12 @@ VALID_SALE = models.Q(sale_price__gt=0, sale_price__lt=models.F("price"))
 
 
 class ProductQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        for obj in objs:
+            obj.set_initial_numbers()
+        return super().bulk_create(objs, *args, **kwargs)
+
     def with_catalog_price(self):
         current_deal = BandOfTheWeek.objects.filter(
             week_start=BandOfTheWeek._to_week_start(timezone.localdate()),
@@ -316,6 +322,11 @@ class Product(models.Model):
     status = models.CharField(choices=STATUS, max_length=50, default="published")
     featured = models.BooleanField(default=False, verbose_name="Marketplace Featured")
     sku = models.CharField(max_length=50, unique=True, verbose_name="SKU")
+    product_no = models.CharField("Product No.", max_length=50, unique=True)
+    item_no = models.CharField(
+        "Item No.", max_length=64, unique=True, null=True, blank=True,
+        help_text="For a product sold without variants. Otherwise enter an Item No. on each product item.",
+    )
     slug = models.SlugField(max_length=255, null=True, blank=True)
     # Special product type that allows custom note and multi-device selection
     is_mystery_box = models.BooleanField(default=False, db_index=True)
@@ -449,7 +460,13 @@ class Product(models.Model):
         if errors:
             raise ValidationError(errors)
 
+    def set_initial_numbers(self):
+        self.product_no = self.product_no or self.sku
+        self.sku = self.sku or self.product_no
+
     def save(self, *args, **kwargs):
+        if self._state.adding:
+            self.set_initial_numbers()
         if not self.slug:
             self.slug = slugify(self.name)
         if self.status != "disabled" and self.category_id and Category.branch_disabled(self.category_id):
@@ -1078,7 +1095,7 @@ class ProductItem(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
-    sku = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    sku = models.CharField("Item No.", max_length=64, unique=True, null=True, blank=True)
     quantity = models.PositiveIntegerField(default=0)
     wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this SKU, including units.")
     price_delta = models.DecimalField(

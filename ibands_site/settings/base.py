@@ -224,6 +224,10 @@ JAZZMIN_SETTINGS = {
     "copyright": "iBands",
     "user_avatar": admin_user_avatar,
     "show_sidebar": True,
+    "custom_links": {"store": [{
+        "name": "Inventory List", "url": "admin:store_inventory_list", "icon": "fas fa-boxes",
+        "permissions": ["store.view_product", "store.view_productitem"],
+    }]},
     "icons": {
         "store.Product": "fas fa-box",
         "store.ProductItem": "fas fa-barcode",

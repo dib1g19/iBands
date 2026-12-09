@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="col-12">
+    <form method="get" class="form-inline mb-3">
+        <label for="inventory-q" class="mr-2">Product, Product No. or Item No.</label>
+        <input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-3">
+        <label class="mr-3"><input type="checkbox" name="missing" value="1" class="mr-1" {% if missing %}checked{% endif %}> Missing Item No.</label>
+        <button class="btn btn-primary" type="submit">Search</button>
+    </form>
+    <div class="table-responsive">
+        <table class="table table-striped">
+            <thead><tr><th>Product No.</th><th>Item No.</th><th>Product</th><th>Category</th><th>Color</th><th>Size / device</th><th>Stock</th></tr></thead>
+            <tbody>{% for row in page %}
+                <tr>
+                    <td><a href="{% url 'admin:store_product_change' row.pk %}">{{ row.product_no }}</a></td>
+                    <td><a href="{% if row.variant_id %}{% url 'admin:store_productitem_change' row.variant_id %}{% else %}{% url 'admin:store_product_change' row.pk %}{% endif %}">{{ row.inventory_number|default:"Missing" }}</a></td>
+                    <td>{{ row.name }}</td><td>{{ row.category.title|default:"—" }}</td><td>{{ row.colour_label|default:"—" }}</td>
+                    <td>{{ row.inventory_variant.size.name }} {% for device in row.inventory_variant.device_models.all %}{{ device.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% if not row.inventory_variant.size %}—{% endif %}{% endfor %}</td>
+                    <td>{{ row.inventory_stock|default_if_none:"—" }}</td>
+                </tr>
+            {% empty %}<tr><td colspan="7">No matching inventory items.</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    <nav aria-label="Inventory pages">
+        {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a> · {% endif %}
+        Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} items
+        {% if page.has_next %} · <a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+    </nav>
+</div>
+{% endblock %}

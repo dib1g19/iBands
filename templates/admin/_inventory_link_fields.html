@@ -1,5 +1,24 @@
-{% csrf_token %}
-<input type="hidden" name="product" value="{{ row.product.pk }}">
-{% if row.variant %}<input type="hidden" name="variant" value="{{ row.variant.pk }}">{% endif %}
-<input type="hidden" name="original_sku" value="{{ row.sku }}">
-{% if not row.sku %}<label>Listing SKU <input name="listing_sku" required maxlength="64" class="form-control form-control-sm"></label>{% endif %}
+<div data-link-row>
+    <input type="hidden" name="row" value="{{ row.key }}">
+    <input type="hidden" name="original-{{ row.key }}" value="{{ row.sku }}">
+    {% if not row.sku %}
+        <label>Listing SKU <input name="sku-{{ row.key }}" value="{{ row.draft.listing_sku }}" maxlength="64" class="form-control form-control-sm"></label>
+    {% endif %}
+    {% if row.candidates %}
+        {% if row.sku_item %}
+            <button type="button" class="btn btn-outline-primary btn-sm" data-pick="{{ row.sku_item.item_no }}" hidden>Use listing SKU</button>
+        {% elif row.suggestion %}
+            <button type="button" class="btn btn-outline-primary btn-sm" data-pick="{{ row.suggestion.item_no }}" hidden>Use suggested {{ row.suggestion.item_no }}</button>
+        {% endif %}
+        <select name="selected-{{ row.key }}" aria-label="Item to pack for {{ row.sku|default:row.product.name }}" class="form-control form-control-sm">
+            <option value="">Choose an item</option>
+            {% for item in row.candidates %}
+                <option value="{{ item.item_no }}"{% if row.draft.selected == item.item_no %} selected{% endif %}>{{ item.item_no }} · {{ item.description }}</option>
+            {% endfor %}
+        </select>
+        <details{% if row.draft.manual %} open{% endif %}><summary>Use another Item No.</summary>
+    {% endif %}
+    <label>Inventory Item No. <input data-manual name="manual-{{ row.key }}" value="{{ row.draft.manual }}" maxlength="64" class="form-control form-control-sm"></label>
+    {% if row.candidates %}</details>{% endif %}
+    {% if row.draft.error %}<div class="text-danger" role="alert">{{ row.draft.error }}</div>{% endif %}
+</div>

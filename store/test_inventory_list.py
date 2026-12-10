@@ -25,10 +25,69 @@ class InventoryListTests(TestCase):
         url = reverse("admin:store_listing_match_review")
         page = self.client.get(url, {"status": "Unmatched"})
         self.assertEqual(len(page.context["page"]), 3)
-        self.assertContains(page, "Link item")
+        self.assertContains(page, "Link selected items")
         self.staff.is_superuser = False
         self.staff.save()
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_bulk_links_selected_rows_once_and_retains_failed_choices(self):
+        url = reverse("admin:store_listing_match_review", query={"status": "pending", "page": 1})
+        item = PhysicalItem.objects.create(item_no="CABLE", quantity=5)
+        single = f"{self.single.pk}:"
+        small = f"{self.group.pk}:{self.small.pk}"
+        large = f"{self.group.pk}:{self.large.pk}"
+        selection = {
+            "action": "link_selected", "row": [single, small, large],
+            f"original-{single}": self.single.item_no, f"manual-{single}": item.item_no,
+            f"original-{small}": self.small.sku, f"selected-{small}": item.item_no,
+        }
+        response = self.client.post(url, {**selection, f"manual-{large}": "TYPO", f"sku-{large}": "NEW"})
+        self.assertContains(response, "Linked 2 selected choices.")
+        self.assertContains(response, "Could not identify one inventory item for TYPO")
+        self.assertContains(response, 'value="TYPO"')
+        self.assertContains(response, 'value="NEW"')
+        self.assertRedirects(self.client.post(url, selection), url)
+        self.single.refresh_from_db()
+        self.small.refresh_from_db()
+        self.large.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual((self.single.physical_item_id, self.small.physical_item_id, self.large.physical_item_id),
+                         (item.pk, item.pk, None))
+        self.assertEqual((self.single.stock, self.small.quantity, self.large.quantity, item.quantity), (4, 2, 3, 5))
+
+    def test_use_listing_sku_requires_one_matching_inventory_code(self):
+        url = reverse("admin:store_listing_match_review")
+        item = PhysicalItem.objects.create(item_no=self.small.sku, group_no="OTHER")
+        response = self.client.get(url)
+        self.assertContains(response, "Use listing SKU", count=1)
+        self.assertContains(response, f'data-pick="{item.item_no}"')
+        self.assertContains(response, "differs from inventory group OTHER")
+        self.assertNotContains(response, f'value="{item.item_no}" selected')
+        key = f"{self.group.pk}:{self.small.pk}"
+        blank = {"action": "link_selected", "row": [key], f"original-{key}": self.small.sku}
+        self.assertContains(self.client.post(url, blank, follow=True), "Select an item before saving.")
+        self.small.refresh_from_db()
+        self.assertIsNone(self.small.physical_item_id)
+        PhysicalItem.objects.create(item_no="0020-s", group_no="other")
+        self.assertNotContains(self.client.get(url), "Use listing SKU")
+
+    def test_bulk_keeps_existing_link_and_checks_change_permission(self):
+        first = PhysicalItem.objects.create(item_no="FIRST")
+        second = PhysicalItem.objects.create(item_no="SECOND")
+        url = reverse("admin:store_listing_match_review")
+        key = f"{self.single.pk}:"
+        post = {"action": "link_selected", "row": [key], f"original-{key}": self.single.item_no,
+                f"selected-{key}": second.item_no}
+        Product.objects.filter(pk=self.single.pk).update(physical_item=first)
+        self.assertContains(self.client.post(url, post), "already has a different inventory link")
+        self.single.refresh_from_db()
+        self.assertEqual(self.single.physical_item_id, first.pk)
+        self.staff.is_superuser = False
+        self.staff.save()
+        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store",
+                                                                 codename__in=["view_product", "view_productitem"]))
+        self.assertEqual(self.client.post(url, post).status_code, 403)
+        self.assertNotContains(self.client.get(url), "Link selected items")
 
     def test_catalog_menu_and_item_details_use_one_inventory_list(self):
         master = reverse("admin:store_inventory_list")

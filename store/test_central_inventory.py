@@ -284,7 +284,7 @@ class InventoryWorkflowTests(TestCase):
         variant = ProductItem.objects.create(product=product, sku="ISAB12", quantity=10)
         variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
         url = reverse("admin:store_listing_match_review", query={"prefix": "42", "status": "SKU match"})
-        self.assertContains(self.client.get(url), "Link ISAB12")
+        self.assertContains(self.client.get(url), 'data-pick="ISAB12"')
         payload = {"product": product.pk, "variant": variant.pk, "original_sku": "ISAB12", "item_no": "ISAB12"}
         response = self.client.post(url, payload, follow=True)
         self.assertEqual(response.redirect_chain, [(url, 302)])

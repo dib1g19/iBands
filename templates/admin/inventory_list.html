@@ -2,7 +2,7 @@
 {% block content_title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="col-12">
-    {% if review %}<p>Exact matches link automatically on inventory imports and catalog edits. Review the remaining choices and select the Item No. staff pack.</p>
+    {% if review %}<p>Exact matches link automatically on imports and catalog edits. For the remaining choices, select the Item No. staff pack and save your selections before changing pages.</p>
     {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
@@ -15,6 +15,12 @@
         </select>{% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
+    {% if can_link_page %}
+    <form method="post" id="link-selected">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="link_selected">
+        <button type="submit" class="btn btn-primary mb-2">Link selected items<span data-count></span></button>
+    {% endif %}
     <div class="table-responsive"><table class="table table-striped">
     {% if review %}
         <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Item to pack</th></tr></thead>
@@ -23,32 +29,7 @@
             <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status_label }}{% if row.reason %}<br><small>{{ row.reason }}</small>{% endif %}</td>
             <td>
                 {% if row.can_link %}
-                    {% if row.suggestion %}
-                        <div>{{ row.suggestion.description }}</div>
-                        <form method="post">
-                            {% include "admin/_inventory_link_fields.html" %}
-                            <button class="btn btn-primary btn-sm" name="item_no" value="{{ row.suggestion.item_no }}">Link {{ row.suggestion.item_no }}</button>
-                        </form>
-                    {% endif %}
-                    {% if row.candidates and not row.suggestion %}
-                        <form method="post">
-                            {% include "admin/_inventory_link_fields.html" %}
-                            <label>Item to pack
-                                <select name="item_no" required class="form-control form-control-sm">
-                                    <option value="">Choose an item</option>
-                                    {% for item in row.candidates %}<option value="{{ item.item_no }}">{{ item.item_no }} · {{ item.description }}</option>{% endfor %}
-                                </select>
-                            </label>
-                            <button class="btn btn-primary btn-sm">Link selected item</button>
-                        </form>
-                    {% endif %}
-                    {% if row.candidates %}<details><summary>Use another Item No.</summary>{% endif %}
-                    <form method="post">
-                        {% include "admin/_inventory_link_fields.html" %}
-                        <label>Inventory Item No. <input name="item_no" required maxlength="64" class="form-control form-control-sm"></label>
-                        <button class="btn btn-outline-primary btn-sm">Link item</button>
-                    </form>
-                    {% if row.candidates %}</details>{% endif %}
+                    {% include "admin/_inventory_link_fields.html" %}
                 {% else %}
                     {% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
                 {% endif %}
@@ -64,6 +45,39 @@
         </tr>{% empty %}<tr><td colspan="8">No matching inventory items.</td></tr>{% endfor %}</tbody>
     {% endif %}
     </table></div>
+    {% if can_link_page %}
+        <button type="submit" class="btn btn-primary mb-2">Link selected items<span data-count></span></button>
+    </form>
+    <script>
+        (() => {
+            const form = document.getElementById("link-selected");
+            const rows = [...form.querySelectorAll("[data-link-row]")];
+            function updateCount() {
+                const count = rows.filter(row => row.querySelector("select")?.value || row.querySelector("[data-manual]").value.trim()).length;
+                for (const label of form.querySelectorAll("[data-count]")) {
+                    label.textContent = " (" + count + ")";
+                    label.parentElement.disabled = count === 0;
+                }
+            }
+            for (const row of rows) {
+                const select = row.querySelector("select");
+                const manual = row.querySelector("[data-manual]");
+                select?.addEventListener("change", () => { manual.value = ""; updateCount(); });
+                manual.addEventListener("input", () => { if (select) select.value = ""; updateCount(); });
+                const shortcut = row.querySelector("[data-pick]");
+                if (shortcut) {
+                    shortcut.hidden = false;
+                    shortcut.addEventListener("click", () => {
+                        select.value = shortcut.dataset.pick;
+                        manual.value = "";
+                        updateCount();
+                    });
+                }
+            }
+            updateCount();
+        })();
+    </script>
+    {% endif %}
     <nav aria-label="Inventory pages">{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a> · {% endif %}
         Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} results
         {% if page.has_next %} · <a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}

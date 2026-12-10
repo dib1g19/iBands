@@ -17,6 +17,8 @@ from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
 
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
+REVIEW_PAGE_SIZE = 50
+LINK_CONFLICT = "The listing SKU or mapping conflicts with another record. Check the choice and try again."
 
 REVIEW_STATUSES = {
     "Linked": "Linked",
@@ -28,14 +30,14 @@ REVIEW_STATUSES = {
 
 
 @transaction.atomic
-def link_review_item(site, request):
-    variant_id = request.POST.get("variant")
+def link_review_item(site, request, data):
+    variant_id = data.get("variant")
     model = ProductItem if variant_id else Product
     editor = site.get_model_admin(model)
     if not editor.has_change_permission(request):
         raise PermissionDenied
     identifier = forms.IntegerField(min_value=1, max_value=2**63 - 1)
-    parent_id = identifier.clean(request.POST.get("product"))
+    parent_id = identifier.clean(data.get("product"))
     if variant_id:
         variant_id = identifier.clean(variant_id)
     parent = Product.objects.select_for_update().filter(pk=parent_id).first()
@@ -52,7 +54,7 @@ def link_review_item(site, request):
         choice, sku_field = parent, "item_no"
     if not editor.has_change_permission(request, choice):
         raise PermissionDenied
-    number = request.POST.get("item_no", "").strip()
+    number = data.get("item_no", "").strip()
     if not number:
         raise ValidationError("Choose or enter the Inventory Item No. that staff pack.")
     items = list(PhysicalItem.objects.select_for_update().filter(item_no__iexact=number).order_by("pk")[:2])
@@ -63,11 +65,11 @@ def link_review_item(site, request):
     if choice.physical_item_id and choice.physical_item_id != item.pk:
         raise ValidationError("This choice already has a different inventory link. Refresh the review.")
     if not choice.physical_item_id:
-        if sku != request.POST.get("original_sku", ""):
+        if sku != data.get("original_sku", ""):
             raise ValidationError("The listing SKU changed. Refresh the review.")
         changes = {"physical_item": item}
         if not sku:
-            sku = choice._meta.get_field(sku_field).clean(request.POST.get("listing_sku", "").strip(), choice)
+            sku = choice._meta.get_field(sku_field).clean(data.get("listing_sku", "").strip(), choice)
             if not sku:
                 raise ValidationError("Enter a unique Listing SKU for this choice.")
             changes[sku_field] = sku
@@ -75,6 +77,42 @@ def link_review_item(site, request):
         editor.log_change(request, choice, f"Linked listing SKU {sku} to inventory Item No. {item.item_no}.")
     url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": sku})
     return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
+
+
+def link_selected_items(site, request):
+    keys = request.POST.getlist("row")
+    if len(keys) > REVIEW_PAGE_SIZE or len(set(keys)) != len(keys):
+        raise ValidationError("Refresh the review and submit one page of choices at a time.")
+    errors = {}
+    saved = 0
+    for key in keys:
+        selected = request.POST.get(f"selected-{key}", "")
+        manual = request.POST.get(f"manual-{key}", "").strip()
+        if not (manual or selected):
+            continue
+        product, _, variant = key.partition(":")
+        original_sku = request.POST.get(f"original-{key}", "")
+        listing_sku = request.POST.get(f"sku-{key}", "")
+        try:
+            link_review_item(site, request, {
+                "product": product, "variant": variant, "original_sku": original_sku,
+                "listing_sku": listing_sku, "item_no": manual or selected,
+            })
+        except ValidationError as exc:
+            error = " ".join(exc.messages)
+        except IntegrityError:
+            error = LINK_CONFLICT
+        else:
+            saved += 1
+            continue
+        errors[key] = {"selected": selected, "manual": manual, "listing_sku": listing_sku, "error": error}
+        messages.error(request, f"{original_sku or listing_sku or 'Listing'} → {manual or selected}: {error}")
+    if saved:
+        noun = "choice" if saved == 1 else "choices"
+        messages.success(request, f"Linked {saved} selected {noun}.")
+    elif not errors:
+        messages.info(request, "Select an item before saving.")
+    return errors
 
 
 def inventory_list(site, request, *, review=False):
@@ -96,18 +134,22 @@ def inventory_list(site, request, *, review=False):
         status = "Linked"
     # Existing bookmarks used series=400 for all product numbers starting with 4.
     prefix = request.GET.get("prefix", "4" if request.GET.get("series") == "400" else "").strip()
+    errors = {}
     if request.method == "POST":
         if not review:
             raise PermissionDenied
         try:
-            result = link_review_item(site, request)
+            if request.POST.get("action") == "link_selected":
+                errors = link_selected_items(site, request)
+            else:
+                # Accept individual submissions from already-open review pages.
+                messages.success(request, link_review_item(site, request, request.POST))
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         except IntegrityError:
-            messages.error(request, "The listing SKU or mapping conflicts with another record. Check the choice and try again.")
-        else:
-            messages.success(request, result)
-        return HttpResponseRedirect(return_url)
+            messages.error(request, LINK_CONFLICT)
+        if not errors:
+            return HttpResponseRedirect(return_url)
     if review:
         rows = []
         for row in listing_review(prefix=prefix):
@@ -129,15 +171,23 @@ def inventory_list(site, request, *, review=False):
             rows = rows.filter(Q(item_no__icontains=query) | Q(group_no__icontains=query) |
                                Q(description__icontains=query) | Q(make__icontains=query) |
                                Q(color__icontains=query) | Q(item_type__icontains=query) | Q(size__icontains=query))
-    page = Paginator(rows, 50).get_page(request.GET.get("page"))
+    page = Paginator(rows, REVIEW_PAGE_SIZE).get_page(request.GET.get("page"))
+    can_link_page = False
     if review:
         for row in page:
             row["status_label"] = REVIEW_STATUSES[row["status"]]
             choice = row["variant"] or row["product"]
             row["can_link"] = (not choice.physical_item_id and
                                site.get_model_admin(type(choice)).has_change_permission(request, choice))
-            if row["status"] in ("SKU match", "Suggested") and len(row["candidates"]) == 1:
-                row["suggestion"] = row["candidates"][0]
+            if row["can_link"]:
+                can_link_page = True
+                key = f'{row["product"].pk}:{row["variant"].pk if row["variant"] else ""}'
+                row["key"], row["draft"] = key, errors.get(key)
+                exact = [i for i in row["candidates"] if i.item_no.casefold() == row["sku"].casefold()]
+                if len(exact) == 1:
+                    row["sku_item"] = exact[0]
+                elif row["status"] in ("SKU match", "Suggested") and len(row["candidates"]) == 1:
+                    row["suggestion"] = row["candidates"][0]
     else:
         items = list(page)
         ids = [i.pk for i in items]
@@ -151,7 +201,7 @@ def inventory_list(site, request, *, review=False):
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
         **site.each_context(request), "title": "Listing Match Review" if review else "Inventory List",
-        "page": page, "q": query,
+        "page": page, "q": query, "can_link_page": can_link_page,
         "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),
     })
 

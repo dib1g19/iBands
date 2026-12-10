@@ -153,6 +153,17 @@ class InventoryWorkflowTests(TestCase):
         self.item = item
         self.assertEqual(self.movement("opening", 3, reconciled="on").status_code, 302)
 
+    def test_phone_suggestions_follow_the_verified_family_when_excel_numbers_changed(self):
+        product = Product.objects.create(product_no="45301", name="Black")
+        sibling = PhysicalItem.objects.create(group_no="42101", item_no="ISAB11", make="iPhone", size="11", color="Black")
+        target = PhysicalItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro", color="Black")
+        PhysicalItem.objects.create(group_no="45301", item_no="ILB12P", make="iPhone", size="12 pro", color="Black")
+        ProductItem.objects.create(product=product, sku="ISAB11", physical_item=sibling)
+        variant = ProductItem.objects.create(product=product, sku="ISAB12P")
+        variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
+        row = next(r for r in listing_review(series_400=True) if r["variant"] == variant)
+        self.assertEqual((row["status"], row["candidates"]), ("Suggested", [target]))
+
 
 class InventoryConcurrencyTests(TransactionTestCase):
     def setUp(self):

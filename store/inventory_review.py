@@ -43,7 +43,10 @@ def listing_review(*, series_400=False):
         phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
         title = normalized(product.category.title if product.category_id else product.name)
         colors = {normalized(product.name), *(normalized(c.name_en) for c in product.colors.all())} - {""}
-        for variant in list(product.items.all()) or [None]:
+        variants = list(product.items.all())
+        # Website group numbers can have a different meaning in Excel after renumbering.
+        linked_groups = {v.physical_item.group_no.casefold() for v in variants if v.physical_item_id}
+        for variant in variants or [None]:
             choice = variant or product
             sku = (variant.sku if variant else product.item_no) or ""
             size = normalized(variant.size.name if variant and variant.size_id else "")
@@ -53,7 +56,8 @@ def listing_review(*, series_400=False):
                 status = "Active" if choice.physical_item.active else "Approved for staging"
             else:
                 group = re.sub(r"(?<=\d)[a-z]$", "", product.product_no.casefold())
-                pool = by_group.get(group, [])
+                groups = linked_groups if phone and linked_groups else {group}
+                pool = [item for key in sorted(groups) for item in by_group.get(key, [])]
                 exact = by_code.get(sku.casefold())
                 if not pool:
                     pool = [i for color in colors for i in by_description.get((title, color), [])]
@@ -66,12 +70,12 @@ def listing_review(*, series_400=False):
                 matches = [i for i in pool if fits(i)
                            and (not i.color or normalized(i.color) in colors)]
                 candidates = list(dict.fromkeys(([exact] if exact else []) + (matches or pool)))
-                if (exact and (not phone or group == exact.group_no.casefold())
+                if (exact and (not phone or exact.group_no.casefold() in groups)
                         and (not pool or exact in matches)
                         and (not exact.color or normalized(exact.color) in colors)
                         and fits(exact)):
                     candidates, status = [exact], "SKU match"
-                elif len(matches) == 1 and not exact:
+                elif len(matches) == 1 and not exact and (not phone or linked_groups):
                     status = "Suggested"
                 elif candidates:
                     status = "Review"

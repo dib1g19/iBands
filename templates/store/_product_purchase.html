@@ -3,7 +3,10 @@
     <input type="hidden" name="id" value="{{ product.pk }}">
     <input type="hidden" name="reviewed_size" value="{{ selected.size|default:'' }}">
     <input type="hidden" name="reviewed_model" value="{{ selected.model|default:'' }}">
-    {% if device_models %}
+    {% if single_model %}
+        <p class="pdp-hint">Модел: <strong>{{ single_model }}</strong></p>
+        <input type="radio" name="model" value="{{ single_model }}" checked hidden>
+    {% elif device_models %}
         {% include 'store/_product_options.html' with field='model' label='Модел' help='Сверете модела и размера с означението на вашето устройство.' options=device_models current=chosen_model %}
     {% endif %}
     {% if sizes %}
@@ -37,7 +40,7 @@
                 <textarea class="form-control" name="note" id="mystery-note" rows="3" placeholder="Добави бележка ако имаш допълнителни предпочитания">{{ request.POST.note }}</textarea>
             </div>
         {% endif %}
-    <noscript>{% if sizes or device_models %}<button name="review" value="1" formnovalidate>Проверете цена и наличност</button>{% endif %}</noscript>
+    <noscript>{% if sizes or device_models and not single_model %}<button name="review" value="1" formnovalidate>Проверете цена и наличност</button>{% endif %}</noscript>
     <div class="pdp-stock">
         <label for="pdp-quantity">Количество</label>
         {% include 'store/_quantity_stepper.html' with field_id='pdp-quantity' value=request.POST.qty|default:'1' max_qty=selected.qty only %}

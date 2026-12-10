@@ -59,9 +59,10 @@ class PurchaseOptions:
                 self.choices.setdefault(key, option)
         if not items:
             self.choices[None, None] = purchase_option(product, None, product.item_no)
+        self.single_model = next(iter(self.devices)) if len(self.devices) == 1 else None
 
     def resolve(self, size, device):
-        key = (size or None, device or None)
+        key = (size or None, device or self.single_model)
         if key not in self.choices:
             raise UnavailableSelection("Избраната комбинация не е налична.")
         return self.choices[key]
@@ -83,6 +84,7 @@ class PurchaseOptions:
         return {
             "sizes": sorted(self.sizes.values(), key=lambda size: (size.sort_order, size.name.lower())),
             "device_models": sorted(self.devices.values(), key=lambda device: (device.sort_order, device.name.lower())),
+            "single_model": self.single_model,
             "sku_data": rows,
             "has_skus": self.has_skus,
             "total_stock": max((row["qty"] for row in rows), default=0),

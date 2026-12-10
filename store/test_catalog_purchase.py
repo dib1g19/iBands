@@ -38,6 +38,32 @@ class CatalogPurchaseTests(TestCase):
             "size": size, "model": model,
         })
 
+    def test_only_model_is_shown_as_text_and_packs_its_item(self):
+        from store.inventory import PurchaseOptions, product_items
+        from store.models import PhysicalItem
+
+        product = Product.objects.create(name="Black", sku="32601", category=self.category, price=15)
+        physical = PhysicalItem.objects.create(item_no="MSB9A")
+        variant = ProductItem.objects.create(product=product, physical_item=physical)
+        variant.device_models.add(self.watch6)
+        page = self.client.get(product.get_absolute_url())
+        self.assertContains(page, 'type="radio" name="model" value="Watch 6" checked hidden')
+        self.assertNotContains(page, '<legend>Модел</legend>')
+        self.assertTrue(page.context["can_purchase"])
+        self.assertEqual(self.client.post(product.get_absolute_url(), {
+            "id": product.pk, "model": "Watch 6", "reviewed_model": "Watch 6", "qty": 1,
+        }).status_code, 302)
+        self.assertEqual(Cart.objects.get(product=product).model, "Watch 6")
+        # Older orders for formerly simple products have no saved model.
+        options = PurchaseOptions(product, product_items().filter(product=product))
+        self.assertEqual(options.resolve(None, None).item_no, "MSB9A")
+        response = self.client.post(reverse("store:add_to_cart"), {
+            "id": product.pk, "model": "Watch 8", "qty": 1,
+        })
+        self.assertEqual(response.status_code, 409)
+        Product.objects.filter(pk=product.pk).update(price=None)
+        self.assertEqual(self.client.get(product.get_absolute_url()).status_code, 200)
+
     def test_page_and_cart_use_same_purchasable_variant_when_duplicate_is_sold_out(self):
         page = self.client.get(self.product.get_absolute_url())
         self.assertEqual([item for item in page.context["sku_data"] if item["model"] == "Watch 6"],

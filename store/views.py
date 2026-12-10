@@ -1629,7 +1629,7 @@ def band_of_the_week(request):
     future = deal.week_start > BandOfTheWeek._to_week_start(today)
     inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
     variant_context = product_cart_context(inventory, session_cart(request))
-    pricing = _product_prices(product, variant_context["sku_data"])
+    pricing = _product_prices(product, variant_context["sku_data"], model=inventory.single_model)
 
     # Weekly history: show last N weeks (e.g., 4) as cards, independent of selected week
     history_weeks_count = 4
@@ -1827,7 +1827,7 @@ def product_detail(request, category_path, product_slug):
     variant_context = product_cart_context(inventory, session_cart(request))
     choices = variant_context["sku_data"]
     data = request.POST if request.method == "POST" else request.GET
-    size, model = data.get("size") or None, data.get("model") or None
+    size, model = data.get("size") or None, data.get("model") or inventory.single_model
     pricing = _product_prices(product, choices, size, model)
     selected = pricing["selected"]
     error = ""
@@ -1842,7 +1842,7 @@ def product_detail(request, category_path, product_slug):
         else:
             error = "Проверете избрания вариант и цената преди добавяне."
 
-    if request.method != "POST" and (size or model):
+    if request.method != "POST" and (request.GET.get("size") or request.GET.get("model")):
         if not pricing["matches"] or (not category.is_color_family and not pricing["can_purchase"]):
             return redirect(product.get_absolute_url())
     others = public_products(listing_taxonomy(request, category)).exclude(pk=product.pk)

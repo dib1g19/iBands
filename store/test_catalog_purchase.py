@@ -41,21 +41,21 @@ class CatalogPurchaseTests(TestCase):
     def test_page_and_cart_use_same_purchasable_variant_when_duplicate_is_sold_out(self):
         page = self.client.get(self.product.get_absolute_url())
         self.assertEqual([item for item in page.context["sku_data"] if item["model"] == "Watch 6"],
-                         [{"size": "Small", "model": "Watch 6", "delta": 4.50, "stock": 3, "qty": 3, "pool": self.available.pk, "fit": ""}])
+                         [{"size": "Small", "model": "Watch 6", "delta": 4.50, "stock": 10, "qty": 10, "pool": self.available.pk, "fit": ""}])
         self.assertContains(page, "25.00")
         self.assertEqual(self.add(model="Watch 8").status_code, 409)
         self.assertEqual(self.add(model="").status_code, 409)
         self.assertEqual(self.add(qty="unknown").status_code, 400)
-        self.assertEqual(self.add(qty=2).status_code, 200)
+        self.assertEqual(self.add(qty=9).status_code, 200)
         self.assertEqual(self.add(qty=2).status_code, 409)
         self.assertEqual(self.add(qty=2, model="Watch 7").status_code, 409)
         line = Cart.objects.get()
-        self.assertEqual((line.qty, line.price), (2, Decimal("29.50")))
+        self.assertEqual((line.qty, line.price), (9, Decimal("29.50")))
         update = {"cart_id": line.cart_id, "item_id": line.pk, "qty": 1}
         self.assertEqual(self.client.post(reverse("store:add_to_cart"), update).status_code, 200)
         self.assertEqual(self.client.post(reverse("store:add_to_cart"), update).status_code, 409)
         line.refresh_from_db()
-        self.assertEqual((line.qty, line.price, line.sub_total), (3, Decimal("29.50"), Decimal("88.50")))
+        self.assertEqual((line.qty, line.price, line.sub_total), (10, Decimal("29.50"), Decimal("295.00")))
 
     def test_discount_badge_matches_the_displayed_variant_prices(self):
         url = self.product.get_absolute_url()
@@ -79,33 +79,33 @@ class CatalogPurchaseTests(TestCase):
             self.assertEqual(removed.json()["total_cart_items"], remaining)
         self.assertEqual(self.client.get(self.product.get_absolute_url()).context["total_cart_items"], 0)
 
-    def test_cart_limits_follow_shared_stock_after_edits_and_stock_changes(self):
+    def test_device_labels_for_one_variant_share_the_temporary_cart_limit(self):
         self.add(qty=2)
         result = self.add(model="Watch 7").json()
         first = Cart.objects.get(model="Watch 6")
         second = Cart.objects.get(model="Watch 7")
-        self.assertEqual(result["lines"][str(first.pk)]["max_qty"], 2)
-        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 1)
+        self.assertEqual(result["lines"][str(first.pk)]["max_qty"], 9)
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 8)
         page = self.client.get(reverse("store:cart"))
-        self.assertEqual({row.pk: row.max_qty for row in page.context["items"]}, {first.pk: 2, second.pk: 1})
+        self.assertEqual({row.pk: row.max_qty for row in page.context["items"]}, {first.pk: 9, second.pk: 8})
         edit = reverse("store:add_to_cart")
         result = self.client.post(edit, {"item_id": first.pk, "qty": -1}).json()
-        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 2)
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 9)
         ProductItem.objects.filter(pk=self.available.pk).update(quantity=1)
-        conflict = self.client.post(edit, {"item_id": second.pk, "qty": 1})
+        conflict = self.client.post(edit, {"item_id": second.pk, "qty": 9})
         self.assertEqual(conflict.status_code, 409)
-        self.assertEqual(conflict.json()["lines"][str(second.pk)]["max_qty"], 0)
+        self.assertEqual(conflict.json()["lines"][str(second.pk)]["max_qty"], 9)
         result = self.client.post(reverse("store:delete_cart_item"), {"item_id": first.pk}).json()
-        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 1)
+        self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 10)
 
-    def test_cart_can_reduce_a_line_when_product_stock_has_dropped(self):
+    def test_stored_quantity_change_does_not_change_the_cart_limit(self):
         product = Product.objects.create(name="Cable", sku="CABLE", category=self.category, stock=3, price=10)
         edit = reverse("store:add_to_cart")
         self.client.post(edit, {"id": product.pk, "qty": 3})
         line = Cart.objects.get()
         Product.objects.filter(pk=product.pk).update(stock=1)
         result = self.client.post(edit, {"item_id": line.pk, "qty": -1}).json()
-        self.assertEqual(result["lines"][str(line.pk)]["max_qty"], 1)
+        self.assertEqual(result["lines"][str(line.pk)]["max_qty"], 10)
         self.assertEqual(result["current_qty"], 2)
         self.assertEqual(result["cart_sub_total"], "20.00")
 
@@ -206,7 +206,7 @@ class CatalogPurchaseTests(TestCase):
         selection = {"size": "Small", "model": "Watch 6"}
         selected = self.client.get(url, selection)
         self.assertContains(selected, sibling.get_absolute_url() + "?size=Small&amp;model=Watch+6")
-        self.assertEqual(self.client.get(sibling.get_absolute_url(), selection).context["selected"]["qty"], 1)
+        self.assertEqual(self.client.get(sibling.get_absolute_url(), selection).context["selected"]["qty"], 10)
 
     def test_exact_generation_selects_its_price_fit_and_remaining_shared_stock(self):
         newer = "Series 10 42mm"
@@ -219,7 +219,7 @@ class CatalogPurchaseTests(TestCase):
         self.assertIsNone(self.client.get(url, {"size": "Large", "model": newer}, follow=True).context["selected"])
         self.assertEqual(self.add(qty=2, model="Watch 7").status_code, 200)
         page = self.client.get(url, {"size": "Small", "model": newer})
-        self.assertEqual(page.context["selected"]["qty"], 1)
+        self.assertEqual(page.context["selected"]["qty"], 8)
         self.assertEqual(page.context["selected"]["fit"], "150–185 mm")
         self.assertEqual(page.context["display_price"], Decimal("29.50"))
         older = self.client.get(url, {"size": "Large", "model": legacy})
@@ -233,13 +233,13 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(page.context["display_price"], Decimal("29.50"))
         self.assertFalse(Cart.objects.exists())
         fields.update(reviewed_size="Small", reviewed_model="Watch 6")
-        failure = self.client.post(url, {**fields, "qty": 4})
+        failure = self.client.post(url, {**fields, "qty": 11})
         self.assertContains(failure, "Недостатъчна наличност.")
         self.assertEqual(failure.context["selected"]["model"], "Watch 6")
         self.assertRedirects(self.client.post(url, fields), reverse("store:cart"), fetch_redirect_response=False)
         self.assertEqual(Cart.objects.get().qty, 2)
 
-    def test_checkout_reprices_promotions_and_rejects_stale_stock_before_payment(self):
+    def test_checkout_reprices_promotions_and_rejects_removed_variant_before_payment(self):
         Product.objects.filter(pk=self.product.pk).update(promo_type="buy_x_get_y", promo_buy_qty=1, promo_get_qty=1)
         self.assertEqual(self.add(qty=2).status_code, 200)
         ProductItem.objects.filter(pk=self.available.pk).update(price_delta=Decimal("5.50"))
@@ -249,7 +249,7 @@ class CatalogPurchaseTests(TestCase):
         item = order.order_items.get()
         self.assertEqual((item.price, item.sub_total, order.sub_total), (Decimal("30.50"),) * 3)
 
-        ProductItem.objects.filter(pk=self.available.pk).update(quantity=1)
+        ProductItem.objects.filter(product=self.product, size=self.small).delete()
         self.assertRedirects(self.client.post(reverse("store:create_order")), reverse("store:cart"))
         self.assertEqual(Order.objects.count(), 1)
         order.address = Address.objects.create(
@@ -332,36 +332,37 @@ class CatalogPurchaseTests(TestCase):
         paid = Cart.objects.exclude(pk=free.pk).get()
         result = self.client.post(reverse("store:delete_cart_item"), {"item_id": paid.pk}).json()
         self.assertEqual(result["lines"][str(free.pk)], {
-            "qty": 1, "max_qty": 3, "unit_price": "24.50", "sub_total": "24.50", "free_units": 0,
+            "qty": 1, "max_qty": 10, "unit_price": "24.50", "sub_total": "24.50", "free_units": 0,
         })
         self.assertEqual(result["cart_sub_total"], "24.50")
 
-    def test_connector_listing_shares_physical_stock_with_standalone_band(self):
-        from store.inventory import allocate_order_stock, release_order_stock, validate_order_stock, UnavailableSelection
+    def test_connector_and_standalone_each_allow_ten_and_keep_the_same_packing_code(self):
+        from store.inventory import record_packing_codes, release_order_stock, validate_order_stock
         from store.models import PhysicalItem
 
         stock = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, physical_item=stock)
         ProductItem.objects.filter(pk=self.available.pk).update(physical_item=stock)
-        self.assertEqual(self.add(qty=2).status_code, 200)
+        self.assertEqual(self.add(qty=10).status_code, 200)
         page = self.client.get(base.get_absolute_url())
-        self.assertEqual(page.context["selected"]["qty"], 1)
+        self.assertEqual(page.context["selected"]["qty"], 10)
         add_url = reverse("store:add_to_cart")
-        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 2}).status_code, 409)
-        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 1}).status_code, 200)
+        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 11}).status_code, 409)
+        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 10}).status_code, 200)
         self.client.post(reverse("store:create_order"))
         order = Order.objects.get()
-        allocate_order_stock(order)
-        allocate_order_stock(order)
+        record_packing_codes(order)
+        record_packing_codes(order)
         validate_order_stock(order)
         stock.refresh_from_db()
-        self.assertEqual(stock.quantity, 0)
+        self.assertEqual(stock.quantity, 3)
+        self.assertFalse(order.stock_allocations.exists())
         self.assertEqual(set(order.order_items.values_list("listing_no", "packed_item_no")),
                          {("BAND-1", "SHBL20"), ("20402", "SHBL20")})
         other = Order.objects.create()
         other.order_items.create(product=base, qty=1)
-        with self.assertRaises(UnavailableSelection):
-            allocate_order_stock(other)
+        record_packing_codes(other)
+        self.assertEqual(other.order_items.get().packed_item_no, "SHBL20")
         release_order_stock(order)
         release_order_stock(order)
         stock.refresh_from_db()

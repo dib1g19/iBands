@@ -82,9 +82,9 @@ class CatalogTests(TestCase):
         self.assertIsNone(detail.context["chosen_size"])
         self.assertTrue(self.client.get(colour.get_absolute_url(), {"model": watch.name, "size": size.name}).context["can_purchase"])
         colour.items.update(quantity=0)
-        unavailable = self.client.get(colour.get_absolute_url(), {"model": watch.name, "size": size.name})
-        self.assertEqual(unavailable.context["selected"]["qty"], 0)
-        self.assertFalse(unavailable.context["can_purchase"])
+        detail = self.client.get(colour.get_absolute_url(), {"model": watch.name, "size": size.name})
+        self.assertEqual(detail.context["selected"]["qty"], 10)
+        self.assertTrue(detail.context["can_purchase"])
 
     def test_header_skips_families_under_their_primary_and_linked_parents(self):
         Category.objects.filter(pk=self.silicone.pk).update(is_color_family=True)

@@ -3,7 +3,6 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
-from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -13,7 +12,7 @@ from django.urls import reverse
 from openpyxl import Workbook
 from openpyxl.worksheet.table import Table
 
-from store.inventory import UnavailableSelection, allocate_order_stock
+from store.inventory import record_packing_codes
 from store.inventory_review import listing_review
 from store.management.commands.import_inventory import HEADERS
 from store.models import Category, DeviceModel, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
@@ -29,26 +28,18 @@ class InventoryWorkflowTests(TestCase):
         self.product = Product.objects.create(name="Blue", category=self.category, product_no="20402", price=10,
                                               stock=9, physical_item=self.item, item_no="BLUE20-A")
 
-    def movement(self, kind, delta, **extra):
-        data = {"item": self.item.pk, "kind": kind, "delta": delta, "reason": "Counter entry",
-                "reference": str(uuid4()), **extra}
-        return self.client.post(reverse("admin:store_stockmovement_add"), data)
-
-    def test_staff_adjustments_are_signed_audited_and_cannot_replay_or_overwrite_a_sale(self):
-        token = str(uuid4())
-        self.assertEqual(self.movement("sale", -1, reference=token).status_code, 302)
-        self.assertEqual(self.movement("sale", -1, reference=token).status_code, 200)
-        self.assertEqual(self.movement("b2b", 1).status_code, 200)
-        self.assertEqual(self.movement("sample", -3).status_code, 200)
-        self.assertEqual(self.movement("receipt", 2).status_code, 302)
+    def test_inventory_admin_focuses_on_items_and_preserves_quantity_on_edit(self):
+        page = self.client.get(reverse("admin:store_inventory_list"))
+        self.assertNotContains(page, "Record stock movement")
+        self.assertNotContains(page, "Movement history")
+        self.assertContains(page, "Temporary stock")
+        self.assertEqual(self.item.temporary_stock, 10)
         edit = reverse("admin:store_physicalitem_change", args=[self.item.pk])
-        self.assertEqual(self.client.post(edit, {"description": "Revised", "quantity": "3"}).status_code, 302)
+        self.assertEqual(self.client.post(edit, {"description": "Revised", "quantity": "99"}).status_code, 302)
         self.item.refresh_from_db()
-        self.assertEqual(self.item.quantity, 4)
-        self.assertEqual(list(StockMovement.objects.order_by("pk").values_list("staff_id", "delta")),
-                         [(self.staff.pk, -1), (self.staff.pk, 2)])
+        self.assertEqual(self.item.quantity, 3)
 
-    def test_repeat_import_refreshes_only_excel_fields_then_activation_switches_all_links(self):
+    def test_repeat_import_refreshes_only_excel_fields(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.xlsx"
             for balance in [100, 8]:
@@ -67,58 +58,42 @@ class InventoryWorkflowTests(TestCase):
         staged = PhysicalItem.objects.get(item_no="BLUE22")
         self.assertFalse(staged.active)
         self.assertContains(self.client.get(reverse("admin:store_inventory_list")), "BLUE22")
-        for code in ["20403", "20403A"]:
-            Product.objects.create(name=code, product_no=code, stock=7, price=10,
-                                   category=self.category, physical_item=staged)
-        self.item = staged
-        self.assertEqual(self.movement("opening", 2).status_code, 200)
-        self.assertEqual(self.movement("opening", 2, reconciled="on").status_code, 302)
-        self.assertEqual(self.movement("opening", 2, reconciled="on").status_code, 200)
-        staged.refresh_from_db()
-        self.assertTrue(staged.active)
-        self.assertEqual(staged.quantity, 2)
-        self.assertEqual(sum(r["status"] == "Active" for r in listing_review()), 3)
 
     def test_cart_with_active_staged_and_unmapped_choices(self):
         staged = PhysicalItem.objects.create(item_no="B", quantity=0, excel_balance=100)
         pending = Product.objects.create(product_no="P", name="Pending", category=self.category, stock=2,
                                          physical_item=staged, price=10, item_no="P-SKU")
-        legacy = Product.objects.create(product_no="L", name="Legacy", category=self.category, stock=1, price=10)
+        legacy = Product.objects.create(product_no="L", name="Legacy", category=self.category, stock=0, price=10)
         add = reverse("store:add_to_cart")
-        for p, qty in [(self.product, 2), (pending, 2), (legacy, 1)]:
+        for p, qty in [(self.product, 10), (pending, 10), (legacy, 10)]:
             self.assertEqual(self.client.post(add, {"id": p.pk, "qty": qty}).status_code, 200)
         self.assertEqual(self.client.post(add, {"id": pending.pk, "qty": 1}).status_code, 409)
         self.client.post(reverse("store:create_order"))
         order = Order.objects.get()
-        allocate_order_stock(order)
-        self.assertEqual(list(order.stock_allocations.values_list("item_id", "quantity")), [(self.item.pk, 2)])
+        record_packing_codes(order)
+        self.assertFalse(order.stock_allocations.exists())
+        self.assertEqual(order.order_items.get(product=pending).packed_item_no, "B")
         pending.refresh_from_db()
         staged.refresh_from_db()
         self.assertEqual((pending.stock, staged.quantity), (2, 0))
 
-    def test_reopening_or_expiry_reserves_and_releases_only_once(self):
+    def test_retries_expiry_and_reopening_keep_original_packing_code_and_balance(self):
         order = Order.objects.create()
-        order.order_items.create(product=self.product, qty=3)
-        allocate_order_stock(order)
+        order.order_items.create(product=self.product, qty=10)
+        record_packing_codes(order)
         attempt = order.stripe_checkout_attempts.create(session_id="test", currency="eur", amount_minor=3000)
         expire_checkout_attempt(attempt)
         expire_checkout_attempt(attempt)
-        self.item.refresh_from_db()
-        self.assertEqual(self.item.quantity, 3)
-        allocate_order_stock(order)
+        Product.objects.filter(pk=self.product.pk).update(physical_item=PhysicalItem.objects.create(item_no="NEW"))
+        record_packing_codes(order)
         order.order_status = "canceled"
         order.save(update_fields=["order_status"])
-        self.assertEqual(self.movement("sale", -1).status_code, 302)
-        order.order_status = "received"
-        with self.assertRaises(UnavailableSelection):
-            order.save(update_fields=["order_status"])
-        order.refresh_from_db()
-        self.assertEqual(order.order_status, "canceled")
-        self.assertEqual(self.movement("receipt", 1).status_code, 302)
         order.order_status = "received"
         order.save(update_fields=["order_status"])
         self.item.refresh_from_db()
-        self.assertEqual((self.item.quantity, order.stock_allocations.get().quantity), (0, 3))
+        self.assertEqual(order.order_items.get().packed_item_no, "BLUE20")
+        self.assertEqual(self.item.quantity, 3)
+        self.assertFalse(order.stock_allocations.exists())
 
     def test_matches_include_phones_and_keep_conflicting_sizes_for_review(self):
         self.item.group_no, self.item.color, self.item.size = "20402", "Blue", "20 mm"
@@ -127,13 +102,13 @@ class InventoryWorkflowTests(TestCase):
         ProductItem.objects.create(product=p, sku="BLUE20", size=Size.objects.create(name="22 mm"))
         Product.objects.create(product_no="40101", name="Case")
         rows = list(listing_review())
-        self.assertEqual([r["status"] for r in rows], ["Active", "Review", "Unmatched"])
+        self.assertEqual([r["status"] for r in rows], ["Linked", "Review", "Unmatched"])
         self.assertEqual(rows[1]["candidates"], [self.item])
 
-    def test_phone_match_requires_every_device_and_allows_staging_and_activation(self):
+    def test_phone_match_requires_every_device_and_allows_linking(self):
         item = PhysicalItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")
         product = Product.objects.create(product_no="40101", name="Protector")
-        variant = ProductItem.objects.create(product=product, sku="IP17P")
+        variant = ProductItem.objects.create(product=product, sku="IP17P", quantity=4)
         device = DeviceModel.objects.create(name="iPhone 17 pro")
         variant.device_models.add(device)
         self.assertEqual(next(listing_review(prefix="4"))["status"], "SKU match")
@@ -149,9 +124,8 @@ class InventoryWorkflowTests(TestCase):
                                          "quantity": 0, "device_models": [device.pk]})
         self.assertEqual(response.status_code, 302)
         variant.refresh_from_db()
-        self.assertEqual(variant.physical_item_id, item.pk)
-        self.item = item
-        self.assertEqual(self.movement("opening", 3, reconciled="on").status_code, 302)
+        self.assertEqual((variant.physical_item_id, variant.quantity), (item.pk, 4))
+        self.assertFalse(item.active)
 
     def test_phone_suggestions_follow_the_verified_family_when_excel_numbers_changed(self):
         product = Product.objects.create(product_no="45301", name="Black")
@@ -182,7 +156,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual((variant.physical_item_id, variant.quantity), (target.pk, 10))
         self.assertFalse(StockMovement.objects.exists())
         self.assertContains(self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "q": "iPhone 12 pro"}),
-                            "Linked · listing stock")
+                            "Linked")
         self.assertContains(self.client.post(url, {**payload, "item_no": self.item.item_no}, follow=True),
                             "already has a different inventory link")
         variant.refresh_from_db()
@@ -215,25 +189,23 @@ class InventoryConcurrencyTests(TransactionTestCase):
             stock = PhysicalItem.objects.create(item_no=size, quantity=1, active=True)
             ProductItem.objects.create(product=self.p, physical_item=stock, size=Size.objects.create(name=size))
 
-    def test_two_checkouts_compete_for_last_band(self):
+    def test_two_checkouts_can_each_buy_ten_without_reserving_stock(self):
         orders = [Order.objects.create(), Order.objects.create()]
         for order in orders:
-            order.order_items.create(product=self.p, size="20 mm", qty=1)
+            order.order_items.create(product=self.p, size="20 mm", qty=10)
         barrier = Barrier(2)
 
         def buy(order):
             try:
                 barrier.wait(timeout=5)
-                allocate_order_stock(order)
+                record_packing_codes(order)
                 return True
-            except UnavailableSelection:
-                return False
             finally:
                 connections.close_all()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertCountEqual(pool.map(buy, orders), [True, False])
-        self.assertEqual(PhysicalItem.objects.get(item_no="20 mm").quantity, 0)
+            self.assertCountEqual(pool.map(buy, orders), [True, True])
+        self.assertEqual(PhysicalItem.objects.get(item_no="20 mm").quantity, 1)
 
     def test_add_to_cart_does_not_wait_for_other_width(self):
         ready, done = Event(), Event()
@@ -258,31 +230,3 @@ class InventoryConcurrencyTests(TransactionTestCase):
             finally:
                 done.set()
                 future.result()
-
-    def test_staff_sale_and_checkout_cannot_spend_the_same_unit(self):
-        item = PhysicalItem.objects.get(item_no="20 mm")
-        order = Order.objects.create()
-        order.order_items.create(product=self.p, size="20 mm", qty=1)
-        staff = get_user_model().objects.create_superuser(username="counter", email="counter@example.com", password="x")
-        self.client.force_login(staff)
-        barrier = Barrier(2)
-
-        def website_sale():
-            try:
-                barrier.wait(timeout=5)
-                allocate_order_stock(order)
-                return True
-            except UnavailableSelection:
-                return False
-            finally:
-                connections.close_all()
-
-        with ThreadPoolExecutor() as pool:
-            checkout = pool.submit(website_sale)
-            barrier.wait(timeout=5)
-            response = self.client.post(reverse("admin:store_stockmovement_add"), {
-                "item": item.pk, "kind": "sale", "delta": -1, "reason": "Counter sale", "reference": str(uuid4()),
-            })
-            self.assertEqual(int(checkout.result()) + int(response.status_code == 302), 1)
-        item.refresh_from_db()
-        self.assertEqual(item.quantity, 0)

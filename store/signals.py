@@ -22,8 +22,8 @@ def order_status_signal(sender, instance, **kwargs):
         return
     instance._previous_status = previous.order_status
     if status_saved and previous.order_status == "canceled" and instance.order_status != "canceled":
-        from .inventory import allocate_order_stock
-        allocate_order_stock(instance)
+        from .inventory import record_packing_codes
+        record_packing_codes(instance)
     if getattr(instance, "_skip_order_email", False):
         return
     if previous.order_status != "shipped" and instance.order_status == "shipped":

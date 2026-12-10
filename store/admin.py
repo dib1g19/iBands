@@ -20,7 +20,7 @@ from store.inventory_admin import inventory_list
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
-from store.inventory import UnavailableSelection, allocate_order_stock, validate_order_stock
+from store.inventory import PurchaseOptions, UnavailableSelection, product_items, record_packing_codes
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
@@ -57,19 +57,8 @@ class MultiFileField(forms.FileField):
 class StockMappingForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        stock = self.fields.get("quantity") or self.fields.get("stock")
-        if stock and self.instance.physical_item_id and self.instance.physical_item.active:
-            stock.disabled = True
-            stock.label = "Previous listing stock"
-            stock.help_text = f"Available from the physical item: {self.instance.physical_item.quantity}."
-
-    def clean(self):
-        data = super().clean()
-        if "physical_item" not in self.changed_data:
-            return data
-        if self.instance.physical_item_id and self.instance.physical_item.active:
-            self.add_error("physical_item", "Reconcile the current active inventory link before changing it.")
-        return data
+        if "physical_item" in self.fields:
+            self.fields["physical_item"].help_text = "Select the inventory item staff pack for this listing choice."
 
 
 class ProductAdminForm(StockMappingForm):
@@ -129,7 +118,7 @@ class ProductAdmin(iBandsModelAdmin):
     list_filter = ["status", "featured", "on_sale", "promo_type", "category"]
     search_fields = ["name", "sku", "product_no", "item_no", "items__sku", "physical_item__item_no", "items__physical_item__item_no", "category__title"]
     list_select_related = ["category", "category__parent", "category__parent__parent"]
-    readonly_fields = ["view_on_site_link", "base_listing"]
+    readonly_fields = ["view_on_site_link", "base_listing", "temporary_stock"]
 
     autocomplete_fields = ["physical_item"]
     form = ProductAdminForm
@@ -139,7 +128,7 @@ class ProductAdmin(iBandsModelAdmin):
 
     fieldsets = (
         (None, {
-            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "item_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
+            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "item_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "temporary_stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
         }),
         ("Promotion", {
             "fields": ("promo_type", "promo_buy_qty", "promo_get_qty", "promo_label_override"),
@@ -252,7 +241,7 @@ class ProductAdmin(iBandsModelAdmin):
 
         self.message_user(
             request,
-            f"{count} product copies created. They stay disabled, with no stock, until you publish them.",
+            f"{count} product copies created. They stay disabled until you publish them.",
         )
 
     duplicate_product.short_description = "Duplicate selected Products"
@@ -495,7 +484,22 @@ class CachedProductAutocompleteSelect(AutocompleteSelect):
         )
 
 
-class OrderItemInlineForm(forms.ModelForm):
+class OrderItemPackingForm(forms.ModelForm):
+    def save(self, commit=True):
+        line = super().save(commit=False)
+        if line.product_id and {"product", "model", "size"}.intersection(self.changed_data):
+            options = PurchaseOptions(line.product, list(product_items().filter(product_id=line.product_id)))
+            line.listing_no = line.product.product_no
+            key = (line.size or None, line.model or None) if options.has_skus else (None, None)
+            choice = options.choices.get(key)
+            line.packed_item_no = choice.item_no if choice else ""
+        if commit:
+            line.save()
+            self.save_m2m()
+        return line
+
+
+class OrderItemInlineForm(OrderItemPackingForm):
     class Meta:
         model = store_models.OrderItem
         fields = ("product", "model", "size", "qty", "price", "sub_total")
@@ -643,7 +647,7 @@ class OrderAdmin(iBandsModelAdmin):
             self.message_user(request, "Проверете данните за доставка.", messages.ERROR)
             return
         try:
-            validate_order_stock(order)
+            record_packing_codes(order)
         except UnavailableSelection as exc:
             self.message_user(request, str(exc), messages.ERROR)
             return
@@ -654,11 +658,6 @@ class OrderAdmin(iBandsModelAdmin):
             else:
                 self.message_user(request, "Имейлът не е изпратен. Цената е запазена. Опитайте отново.", messages.ERROR)
         elif order.payment_method == "cash_on_delivery":
-            try:
-                allocate_order_stock(order)
-            except UnavailableSelection as exc:
-                self.message_user(request, str(exc), messages.ERROR)
-                return
             order.order_status = "received"
             order.payment_status = order.payment_method
             transaction.on_commit(lambda: checkout_views._finish_checkout(None, order, clear_basket=False))
@@ -839,6 +838,7 @@ class OrderAdmin(iBandsModelAdmin):
 
 @admin.register(store_models.OrderItem)
 class OrderItemAdmin(iBandsModelAdmin):
+    form = OrderItemPackingForm
     readonly_fields = ["listing_no", "packed_item_no"]
     list_display = ["order", "listing_no", "packed_item_no", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
     list_filter = ["order__date"]
@@ -1095,7 +1095,8 @@ class ProductItemInline(admin.TabularInline):
     formset = InventoryInlineFormSet
     model = store_models.ProductItem
     extra = 0
-    fields = ["sku", "physical_item", "quantity", "price_delta", "device_models", "size", "wrist_fit"]
+    readonly_fields = ["temporary_stock"]
+    fields = ["sku", "physical_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
     autocomplete_fields = ["physical_item", "size", "device_models"]
 
 
@@ -1135,20 +1136,14 @@ class ModelGroupAdmin(iBandsModelAdmin):
 @admin.register(store_models.ProductItem)
 class ProductItemAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
-    list_display = ["product", "product_number", "size", "device_models_display", "quantity", "physical_item", "available_stock", "sku", "price_delta"]
-    list_editable = ["quantity", "price_delta"]
+    list_display = ["product", "product_number", "size", "device_models_display", "physical_item", "temporary_stock", "sku", "price_delta"]
+    list_editable = ["price_delta"]
+    exclude = ["quantity"]
     list_filter = ["product", "size"]
     search_fields = ["product__name", "product__sku", "product__product_no", "sku", "physical_item__item_no"]
-    readonly_fields = ["product_number"]
+    readonly_fields = ["product_number", "temporary_stock"]
     list_select_related = ["product", "size", "physical_item"]
     autocomplete_fields = ["product", "size", "device_models", "physical_item"]
-
-    def get_changelist_form(self, request, **kwargs):
-        return super().get_changelist_form(request, form=StockMappingForm, **kwargs)
-
-    @admin.display(description="Available stock")
-    def available_stock(self, obj):
-        return obj.physical_item.quantity if obj.physical_item_id and obj.physical_item.active else obj.quantity
 
     @admin.display(description="Product No.", ordering="product__product_no")
     def product_number(self, obj):

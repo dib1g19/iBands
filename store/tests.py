@@ -1744,7 +1744,8 @@ class OrderAdminProductLabelTests(TestCase):
         order.total = Decimal("24.00")
         order.save()
         replacement = store_models.Product.objects.create(
-            name="New band", sku="SKU-NEW", description="Band", price=Decimal("15.00")
+            name="New band", sku="SKU-NEW", description="Band", price=Decimal("15.00"),
+            physical_item=store_models.PhysicalItem.objects.create(item_no="NEW-PACK")
         )
 
         response = self._save_order(order, [item], product_ids={item.pk: replacement.pk})
@@ -1753,6 +1754,7 @@ class OrderAdminProductLabelTests(TestCase):
         item.refresh_from_db()
         order.refresh_from_db()
         self.assertEqual(item.product, replacement)
+        self.assertEqual((item.listing_no, item.packed_item_no), ("SKU-NEW", "NEW-PACK"))
         self.assertEqual(item.price, Decimal("15.00"))
         self.assertEqual(item.sub_total, Decimal("30.00"))
         self.assertEqual(order.sub_total, Decimal("30.00"))

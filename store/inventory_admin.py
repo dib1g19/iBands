@@ -1,6 +1,4 @@
 from collections import defaultdict
-from datetime import timedelta
-from uuid import uuid4
 
 from django import forms
 from django.contrib import admin, messages
@@ -11,17 +9,15 @@ from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
 from store.inventory_review import listing_review
-from store.models import PhysicalItem, Product, ProductItem, StockMovement, StripeCheckoutAttempt
+from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
 
 
 REVIEW_STATUSES = {
-    "Active": "Linked · live inventory",
-    "Approved for staging": "Linked · listing stock",
+    "Linked": "Linked",
     "SKU match": "SKU match",
     "Suggested": "Suggested",
     "Review": "Choose a match",
@@ -75,9 +71,8 @@ def link_review_item(site, request):
             changes[sku_field] = sku
         model.objects.filter(pk=choice.pk).update(**changes)
         editor.log_change(request, choice, f"Linked listing SKU {sku} to inventory Item No. {item.item_no}.")
-    stock_source = "Checkout uses live inventory." if item.active else "Checkout still uses listing stock."
     url = reverse("admin:store_inventory_list", query={"view": "review", "q": sku})
-    return format_html('Linked {} to {}. {} <a href="{}">View linked choice</a>', sku, item.item_no, stock_source, url)
+    return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
 
 
 def inventory_list(site, request):
@@ -86,6 +81,8 @@ def inventory_list(site, request):
     query = request.GET.get("q", "").strip()
     review = request.GET.get("view") == "review"
     status = request.GET.get("status", "")
+    if status in ("Approved for staging", "Active"):
+        status = "Linked"
     # Existing bookmarks used series=400 for all product numbers starting with 4.
     prefix = request.GET.get("prefix", "4" if request.GET.get("series") == "400" else "").strip()
     if request.method == "POST":
@@ -104,7 +101,7 @@ def inventory_list(site, request):
         rows = []
         for row in listing_review(prefix=prefix):
             if status == "pending":
-                if row["status"] in ("Active", "Approved for staging"):
+                if row["status"] == "Linked":
                     continue
             elif status and row["status"] != status:
                 continue
@@ -143,95 +140,22 @@ def inventory_list(site, request):
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
         **site.each_context(request), "title": "Inventory List", "page": page, "q": query,
-        "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),
+        "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),
     })
 
 
 @admin.register(PhysicalItem)
 class PhysicalItemAdmin(iBandsModelAdmin):
     search_fields = ["item_no", "description", "group_no", "make", "item_type", "color", "size"]
-    list_display = ["item_no", "description", "group_no", "snapshot_date", "excel_balance", "active", "available"]
+    list_display = ["item_no", "description", "group_no", "temporary_stock"]
     readonly_fields = ["item_no", "group_no", "make", "item_type", "color", "size", "excel_balance",
-                       "snapshot_date", "active", "available"]
-    exclude = ["quantity"]
-
-    @admin.display(description="Live available")
-    def available(self, obj):
-        return obj.quantity if obj.active else None
+                       "snapshot_date", "temporary_stock"]
+    exclude = ["quantity", "active"]
 
     def save_model(self, request, obj, form, change):
         obj.save(update_fields=["description"])
 
     def has_add_permission(self, request):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
-
-
-class MovementForm(forms.ModelForm):
-    reference = forms.UUIDField(initial=uuid4, widget=forms.HiddenInput)
-    reconciled = forms.BooleanField(required=False, label="Opening balance only",
-        help_text="I checked every listing that shares this item and deducted outstanding orders from the physical count.")
-
-    class Meta:
-        model = StockMovement
-        fields = ["item", "kind", "delta", "reason", "reference"]
-        help_texts = {"delta": "Positive for receipts, negative for sales or samples. Corrections can use either sign."}
-
-    def clean(self):
-        data = super().clean()
-        item, kind, delta = (data.get(key) for key in ("item", "kind", "delta"))
-        if item is None or delta is None or not kind:
-            return data
-        # The admin holds one transaction through validation and save.
-        item = PhysicalItem.objects.select_for_update().get(pk=item.pk)
-        if kind == "opening":
-            if item.active or not data.get("reconciled") or delta < 0:
-                raise forms.ValidationError("An opening balance requires a staged item and a reconciled available count.")
-            products = Product.objects.filter(Q(physical_item=item) | Q(items__physical_item=item)).distinct()
-            if not products.exists():
-                raise forms.ValidationError("An eligible approved listing is required before activation.")
-            if StripeCheckoutAttempt.objects.filter(
-                order__order_items__product__in=products, order__order_status__in=["initiated", "awaiting_card_payment"],
-                expired=False, created_at__gte=timezone.now() - timedelta(days=1),
-            ).exists():
-                raise forms.ValidationError("An open card checkout uses these listings. Reconcile it before activation.")
-        elif not item.active:
-            raise forms.ValidationError("This item is staged. Reconcile its opening balance first.")
-        elif (delta == 0 or (kind == "receipt" and delta < 0)
-              or (kind in ("sale", "b2b", "sample") and delta > 0) or item.quantity + delta < 0):
-            raise forms.ValidationError("Check the movement sign and available quantity.")
-        data["item"] = item
-        return data
-
-
-@admin.register(StockMovement)
-class StockMovementAdmin(iBandsModelAdmin):
-    form = MovementForm
-    list_display = ["created_at", "item", "kind", "delta", "reason", "staff"]
-    list_select_related = ["item", "staff"]
-    search_fields = ["item__item_no", "reason"]
-    list_filter = ["kind"]
-    ordering = ["-pk"]
-    autocomplete_fields = ["item"]
-
-    def get_fields(self, request, obj=None):
-        return ["item", "kind", "delta", "reason", "staff", "created_at"] if obj else [
-            "item", "kind", "delta", "reason", "reconciled", "reference"]
-
-    def save_model(self, request, obj, form, change):
-        obj.staff = request.user
-        obj.save(force_insert=True)
-        item = form.cleaned_data["item"]
-        if obj.kind == "opening":
-            item.active = True
-            item.quantity = obj.delta
-        else:
-            item.quantity += obj.delta
-        item.save(update_fields=["active", "quantity"])
-
-    def has_change_permission(self, request, obj=None):
         return False
 
     def has_delete_permission(self, request, obj=None):

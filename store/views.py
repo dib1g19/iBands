@@ -47,8 +47,8 @@ from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import delivery_payment_url, send_contact_notification_email, send_order_notification_email
 from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
-from store.inventory import (PurchaseOptions, UnavailableSelection, allocate_order_stock, cart_quantity_limits,
-                             cart_usage, product_cart_context, product_items, validate_order_stock, validate_purchase)
+from store.inventory import (PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_cart_context,
+                             product_items, purchase_lines, record_packing_codes, validate_order_stock)
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -1954,12 +1954,9 @@ def add_to_cart(request):
     if cart_id:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ["store cart:" + cart_id])
-    product = Product.objects.select_related("physical_item").filter(pk=product_id).first()
+    product = Product.objects.filter(pk=product_id).first()
     if product is None:
         return JsonResponse({"error": "Продуктът не е намерен."}, status=404)
-    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
-    shared = any(option.physical_id for option in inventory.choices.values())
-    other_usage = cart_usage(list(lines.exclude(product=product)))[0] if shared else {}
     siblings = list(lines.filter(product=product).select_for_update().order_by("pk"))
     if item_id:
         line = next((item for item in siblings if item.pk == line.pk), None)
@@ -1983,7 +1980,7 @@ def add_to_cart(request):
         try:
             # A stale sibling must be removable. Validate only the selected product's lines on addition.
             matching = [item for item in siblings if item.pk != line.pk]
-            price = validate_purchase([line, *matching], other_usage=other_usage)[0]
+            price = purchase_lines([line, *matching])[0][3]
         except UnavailableSelection as exc:
             if change < 0 and line.price is not None:
                 # A cart that became overstocked can be reduced one unit at a time.
@@ -2088,11 +2085,13 @@ def create_order(request):
         return redirect("store:cart")
 
     try:
-        prices = validate_purchase(items)
+        selections = purchase_lines(items)
     except UnavailableSelection as exc:
         messages.error(request, str(exc))
         return redirect("store:cart")
-    for line, price in zip(items, prices):
+    packing_codes = {}
+    for line, product, option, price in selections:
+        packing_codes[line.pk] = (product.product_no, option.item_no)
         line.price = price
     store_models.Cart.objects.bulk_update(items, ["price"])
     recalc_cart_group_promos(cart_lines)
@@ -2108,7 +2107,9 @@ def create_order(request):
         sub_total_snapshot = Decimal(str(i.sub_total or 0))
         store_models.OrderItem.objects.create(
             order=order,
-            product=i.product,
+            product_id=i.product_id,
+            listing_no=packing_codes[i.pk][0],
+            packed_item_no=packing_codes[i.pk][1],
             qty=i.qty,
             model=i.model,
             size=i.size,
@@ -2438,14 +2439,10 @@ def cod_payment(request, order_id):
             action = _resolve_stripe_checkout(order, latest_attempt)
             if action is not None:
                 return redirect(action["returnUrl"])
-        try:
-            validate_order_stock(order)
-        except UnavailableSelection as exc:
-            return JsonResponse({"message": str(exc)}, status=409)
         if _checkout_reward_key(request, order, "cash_on_delivery", reserve=True) is None:
             return _shipping_quote_changed()
         try:
-            allocate_order_stock(order)
+            record_packing_codes(order)
         except UnavailableSelection as exc:
             transaction.set_rollback(True)
             return JsonResponse({"message": str(exc)}, status=409)
@@ -2744,11 +2741,10 @@ def _start_card_payment(request, order):
                             or store_models.StripeCheckoutAttempt.objects.filter(pk=latest_attempt.pk, expired=True).exists()
                             or _checkout_reward_key(request, current, "card") != reward_key):
                         return _shipping_quote_changed()
-                    if not current.stock_allocations.exists():
-                        try:
-                            allocate_order_stock(current)
-                        except UnavailableSelection as exc:
-                            return JsonResponse({"message": str(exc)}, status=409)
+                    try:
+                        record_packing_codes(current)
+                    except UnavailableSelection as exc:
+                        return JsonResponse({"message": str(exc)}, status=409)
             return JsonResponse(action)
 
     if stock_error:
@@ -2805,7 +2801,7 @@ def _start_card_payment(request, order):
             return _shipping_quote_changed()
 
         try:
-            allocate_order_stock(order)
+            record_packing_codes(order)
         except UnavailableSelection as exc:
             return JsonResponse({"message": str(exc)}, status=409)
         order.stripe_checkout_attempts.create(
@@ -2885,11 +2881,11 @@ def stripe_payment_verify(request, order_id):
             )
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
                 return _stripe_payment_needs_review(order)
-            if (not order.stock_allocations.exists() and order.order_items.filter(
+            if order.order_items.filter(listing_no="", packed_item_no="").filter(
                 Q(product__physical_item__isnull=False) | Q(product__items__physical_item__isnull=False)
-            ).exists()):
+            ).exists():
                 try:
-                    allocate_order_stock(order)
+                    record_packing_codes(order)
                 except UnavailableSelection:
                     transaction.set_rollback(True)
                     return _stripe_payment_needs_review(order)

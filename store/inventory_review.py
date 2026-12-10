@@ -53,7 +53,7 @@ def listing_review(*, prefix=""):
             devices = [d.name for d in variant.device_models.all()] if variant else []
             if choice.physical_item_id:
                 candidates = [choice.physical_item]
-                status = "Active" if choice.physical_item.active else "Approved for staging"
+                status = "Linked"
             else:
                 group = re.sub(r"(?<=\d)[a-z]$", "", product.product_no.casefold())
                 groups = linked_groups if phone and linked_groups else {group}

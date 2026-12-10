@@ -259,7 +259,15 @@ class ProductQuerySet(models.QuerySet):
         )
 
 
+# Temporary catalog availability while the sales and purchasing reports are being built.
+TEMPORARY_STOCK = 10
+
+
 class PhysicalItem(models.Model):
+    @property
+    def temporary_stock(self):
+        return TEMPORARY_STOCK
+
     item_no = models.CharField("Item No.", max_length=64, unique=True)
     description = models.CharField(max_length=180)
     quantity = models.PositiveIntegerField("Available stock", default=0)
@@ -296,6 +304,10 @@ class StockMovement(models.Model):
 
 
 class InventoryMapping(models.Model):
+    @property
+    def temporary_stock(self):
+        return TEMPORARY_STOCK
+
     physical_item = models.ForeignKey(
         PhysicalItem, verbose_name="Inventory Item No.", blank=True, null=True,
         on_delete=models.PROTECT, related_name="+",

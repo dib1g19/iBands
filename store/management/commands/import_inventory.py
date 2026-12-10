@@ -45,7 +45,7 @@ def read_inventory(path, snapshot):
 
 
 class Command(BaseCommand):
-    help = "Stage inventory metadata and Excel balances from the InventoryList table. Live balances are preserved."
+    help = "Import inventory descriptions and dated Excel balances from the InventoryList table."
 
     def add_arguments(self, parser):
         parser.add_argument("workbook")
@@ -64,4 +64,4 @@ class Command(BaseCommand):
                                          update_fields=SNAPSHOT_FIELDS, batch_size=250)
         if dry_run:
             transaction.set_rollback(True)
-        self.stdout.write(f"{len(rows)} distinct inventory rows verified" + (" (dry run)." if dry_run else " and staged."))
+        self.stdout.write(f"{len(rows)} distinct inventory rows verified" + (" (dry run)." if dry_run else " and imported."))

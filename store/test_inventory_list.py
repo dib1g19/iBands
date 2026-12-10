@@ -103,15 +103,43 @@ class InventoryListTests(TestCase):
         ProductItem.objects.filter(pk=self.small.pk).update(sku="REVISED")
         all_manual = self.client.get(url, {"status": "manual"})
         self.assertEqual(all_manual.context["page"].paginator.count, 2)
+        self.assertNotContains(all_manual, "Manually linked by me")
+        self.assertContains(all_manual, "Only my links")
+        self.assertContains(all_manual, "Listing SKU REVISED differs from linked Item No. PACK")
+        self.assertNotContains(all_manual, "Before linking")
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.single.pk]))
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.group.pk]))
         self.assertContains(all_manual, reverse("admin:store_productitem_change", args=[self.small.pk]))
         self.assertNotContains(all_manual, reverse("admin:store_productitem_change", args=[self.large.pk]))
         mine = self.client.get(url, {"status": "mine"})
         self.assertEqual([r["sku"] for r in mine.context["page"]], ["REVISED"])
+        personal = self.client.get(url, {"status": "manual", "only_mine": "1"})
+        self.assertEqual([r["sku"] for r in personal.context["page"]], ["REVISED"])
         self.assertEqual(self.client.get(url, {"status": "mine", "q": "missing"}).context["page"].paginator.count, 0)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=other)
         self.assertEqual(self.client.get(url, {"status": "mine"}).context["page"].paginator.count, 0)
+
+    def test_manual_warning_survives_link_and_catalog_correction(self):
+        url = reverse("admin:store_listing_match_review")
+        item = PhysicalItem.objects.create(item_no=self.small.sku, group_no=self.group.product_no, color="Green")
+        row = next(r for r in self.client.get(url).context["page"] if r["variant"] == self.small)
+        self.assertEqual(row["reason"], "Color differs from inventory “Green”.")
+        key = row["key"]
+        post = {"action": "link_selected", "row": [key], f"original-{key}": self.small.sku,
+                f"selected-{key}": item.item_no, f"warning-{key}": row["signed_warning"]}
+        self.client.post(url, post)
+        response = self.client.get(url, {"status": "manual"})
+        self.assertContains(response, "Before linking and today")
+        self.assertNotContains(response, "Only my links")
+        self.assertEqual(response.context["page"][0]["reason"], row["reason"])
+        Product.objects.filter(pk=self.group.pk).update(name="Green")
+        for status in ("manual", "Linked", ""):
+            page = self.client.get(url, {"status": status})
+            saved = next(r for r in page.context["page"] if r["variant"] == self.small)
+            self.assertEqual((saved["status"], saved["approval_warning"], saved["reason"]),
+                             ("Linked", row["reason"], ""))
+            self.assertContains(page, "No differences found.")
+        self.assertNotIn(self.small, [r["variant"] for r in self.client.get(url).context["page"]])
 
     def test_catalog_menu_and_item_details_use_one_inventory_list(self):
         master = reverse("admin:store_inventory_list")

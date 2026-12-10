@@ -3,7 +3,7 @@
 {% block content %}
 <div class="col-12">
     {% if review %}
-        {% if status == "manual" or status == "mine" %}<p>These are the current packing links staff saved in Listing Match Review. Open the listing name or variant SKU to make changes in a new tab.</p>
+        {% if status == "manual" %}<p>Each row shows who approved the link and how the packing item compares with the listing today. Click the product name or variant SKU to edit it.</p>
         {% else %}<p>Exact matches link automatically on imports and catalog edits. For the remaining choices, select the Item No. staff pack and save your selections before changing pages.</p>{% endif %}
     {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
     <form method="get" class="form-inline mb-3">
@@ -14,7 +14,9 @@
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
             <option value="pending" {% if status == "pending" %}selected{% endif %}>Needs a link</option>
             {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-        </select>{% endif %}
+        </select>
+        {% if show_reviewer_filter %}<label class="mx-2"><input type="checkbox" name="only_mine" value="1"{% if only_mine %} checked{% endif %}> Only my links</label>{% endif %}
+        {% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
     {% if can_link_page %}
@@ -31,7 +33,11 @@
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
             <td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td>
             <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{{ row.sku|default:"Edit variant" }}</a>{% else %}{{ row.sku|default:"—" }}{% endif %}</td>
-            <td>{% if row.linked_at %}Manually linked<br><small>{{ row.linked_at|date:"SHORT_DATETIME_FORMAT" }}</small>{% else %}{{ row.status_label }}{% endif %}{% if row.reason %}<br><small>{{ row.reason }}</small>{% endif %}</td>
+            <td>{% if row.linked_at %}
+                Manually linked<br><small>{{ row.linked_by }} · {{ row.linked_at|date:"SHORT_DATETIME_FORMAT" }}</small>
+                {% if row.approval_warning and row.approval_warning != row.reason %}<br><small><strong>Before linking</strong> · {{ row.approval_warning }}</small>{% endif %}
+                <br><small><strong>{% if row.approval_warning and row.approval_warning == row.reason %}Before linking and today{% else %}Current check{% endif %}</strong> · {{ row.reason|default:"No differences found." }}</small>
+            {% else %}{{ row.status_label }}{% if row.reason %}<br><small>{{ row.reason }}</small>{% endif %}{% endif %}</td>
             <td>
                 {% if row.can_link %}
                     {% include "admin/_inventory_link_fields.html" %}

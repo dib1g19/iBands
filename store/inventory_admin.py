@@ -3,6 +3,7 @@ from collections import defaultdict
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.models import CHANGE, LogEntry
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
@@ -22,16 +23,20 @@ REVIEW_PAGE_SIZE = 50
 LINK_CONFLICT = "The listing SKU or mapping conflicts with another record. Check the choice and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
 MANUAL_LINK_TARGET = " to inventory Item No. "
+REVIEW_NOTE = "\nBefore linking: "
 
 REVIEW_STATUSES = {
     "Linked": "Linked",
     "manual": "Manually linked",
-    "mine": "Manually linked by me",
     "SKU match": "SKU match",
     "Suggested": "Suggested",
     "Review": "Choose a match",
     "Unmatched": "No suggestion",
 }
+
+
+def review_signer(key, sku):
+    return signing.Signer(salt=f"store.listing_review.{key}:{sku}")
 
 
 @transaction.atomic
@@ -72,6 +77,14 @@ def link_review_item(site, request, data):
     if not choice.physical_item_id:
         if sku != data.get("original_sku", ""):
             raise ValidationError("The listing SKU changed. Refresh the review.")
+        note = ""
+        if data.get("warning"):
+            try:
+                reason = review_signer(f"{parent_id}:{variant_id or ''}", sku).unsign(data["warning"])
+            except signing.BadSignature:
+                raise ValidationError("Refresh the review before saving this choice.")
+            if reason:
+                note = REVIEW_NOTE + reason
         changes = {"physical_item": item}
         if not sku:
             sku = choice._meta.get_field(sku_field).clean(data.get("listing_sku", "").strip(), choice)
@@ -79,7 +92,7 @@ def link_review_item(site, request, data):
                 raise ValidationError("Enter a unique Listing SKU for this choice.")
             changes[sku_field] = sku
         model.objects.filter(pk=choice.pk).update(**changes)
-        editor.log_change(request, choice, f"{MANUAL_LINK_PREFIX}{sku}{MANUAL_LINK_TARGET}{item.item_no}.")
+        editor.log_change(request, choice, f"{MANUAL_LINK_PREFIX}{sku}{MANUAL_LINK_TARGET}{item.item_no}.{note}")
     url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": sku})
     return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
 
@@ -101,7 +114,7 @@ def link_selected_items(site, request):
         try:
             link_review_item(site, request, {
                 "product": product, "variant": variant, "original_sku": original_sku,
-                "listing_sku": listing_sku, "item_no": manual or selected,
+                "listing_sku": listing_sku, "item_no": manual or selected, "warning": request.POST.get(f"warning-{key}"),
             })
         except ValidationError as exc:
             error = " ".join(exc.messages)
@@ -126,8 +139,8 @@ def latest_review_links():
         action_flag=CHANGE, content_type__app_label="store", content_type__model__in=("product", "productitem"),
         change_message__startswith=MANUAL_LINK_PREFIX,
     ).order_by("content_type_id", "object_id", "-pk").distinct("content_type_id", "object_id")
-    return {(model, pk): (message, user_id, time) for model, pk, message, user_id, time in entries.values_list(
-        "content_type__model", "object_id", "change_message", "user_id", "action_time",
+    return {(entry["content_type__model"], entry["object_id"]): entry for entry in entries.values(
+        "content_type__model", "object_id", "change_message", "user_id", "user__username", "action_time",
     )}
 
 
@@ -146,6 +159,9 @@ def inventory_list(site, request, *, review=False):
         review = True
     query = request.GET.get("q", "").strip()
     status = request.GET.get("status", "pending" if review else "")
+    only_mine = status == "mine" or request.GET.get("only_mine") == "1"
+    if status == "mine":  # Preserve earlier personal review bookmarks.
+        status = "manual"
     if status in ("Approved for staging", "Active"):
         status = "Linked"
     # Existing bookmarks used series=400 for all product numbers starting with 4.
@@ -166,21 +182,26 @@ def inventory_list(site, request, *, review=False):
             messages.error(request, LINK_CONFLICT)
         if not errors:
             return HttpResponseRedirect(return_url)
+    show_reviewer_filter = False
     if review:
         rows = []
-        manual_links = latest_review_links() if status in ("manual", "mine") else None
-        for row in listing_review(prefix=prefix):
-            if manual_links is not None:
+        manual_links = latest_review_links() if status in ("manual", "Linked", "") else {}
+        if status == "manual":
+            show_reviewer_filter = only_mine or any(e["user_id"] != request.user.pk for e in manual_links.values())
+        for row in listing_review(prefix=prefix, review_links=manual_links):
+            if manual_links and row["status"] == "Linked":
                 choice = row["variant"] or row["product"]
                 entry = manual_links.get((choice._meta.model_name, str(choice.pk)))
-                if not entry or not choice.physical_item_id:
+                if entry:
+                    link, _, warning = entry["change_message"].partition(REVIEW_NOTE)
+                    if link.endswith(f"{MANUAL_LINK_TARGET}{choice.physical_item.item_no}."):
+                        row.update(linked_at=entry["action_time"], linked_by=entry["user__username"],
+                                   own_link=entry["user_id"] == request.user.pk, approval_warning=warning)
+                    else:
+                        row["reason"] = ""
+            if status == "manual":
+                if not row.get("linked_at") or (only_mine and not row["own_link"]):
                     continue
-                message, user_id, time = entry
-                if not message.endswith(f"{MANUAL_LINK_TARGET}{choice.physical_item.item_no}."):
-                    continue
-                if status == "mine" and user_id != request.user.pk:
-                    continue
-                row["linked_at"] = time
             elif status == "pending":
                 if row["status"] == "Linked":
                     continue
@@ -211,6 +232,7 @@ def inventory_list(site, request, *, review=False):
                 can_link_page = True
                 key = f'{row["product"].pk}:{row["variant"].pk if row["variant"] else ""}'
                 row["key"], row["draft"] = key, errors.get(key)
+                row["signed_warning"] = review_signer(key, row["sku"]).sign(row["reason"])
                 exact = [i for i in row["candidates"] if i.item_no.casefold() == row["sku"].casefold()]
                 if len(exact) == 1:
                     row["sku_item"] = exact[0]
@@ -230,6 +252,7 @@ def inventory_list(site, request, *, review=False):
     return TemplateResponse(request, "admin/inventory_list.html", {
         **site.each_context(request), "title": "Listing Match Review" if review else "Inventory List",
         "page": page, "q": query, "can_link_page": can_link_page,
+        "show_reviewer_filter": show_reviewer_filter, "only_mine": only_mine,
         "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),
     })
 

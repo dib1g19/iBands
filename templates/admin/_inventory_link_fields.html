@@ -1,6 +1,7 @@
 <div data-link-row>
     <input type="hidden" name="row" value="{{ row.key }}">
     <input type="hidden" name="original-{{ row.key }}" value="{{ row.sku }}">
+    <input type="hidden" name="warning-{{ row.key }}" value="{{ row.signed_warning }}">
     {% if not row.sku %}
         <label>Listing SKU <input name="sku-{{ row.key }}" value="{{ row.draft.listing_sku }}" maxlength="64" class="form-control form-control-sm"></label>
     {% endif %}

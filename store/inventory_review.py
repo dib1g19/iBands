@@ -1,6 +1,6 @@
 """Resolve inventory suggestions for each sellable catalog choice."""
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from django.db import transaction
 from django.db.models import Prefetch, Q
@@ -175,7 +175,7 @@ def inventory_fit(item, devices, size_label, phone):
     return size == excel and (bool(size) or not phone)
 
 
-def listing_review(*, prefix="", product_id=None, lock=False):
+def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
     choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models").order_by("pk")
     products = Product.objects.select_related("category", "physical_item").order_by("pk" if lock else "product_no")
     if prefix:
@@ -188,7 +188,7 @@ def listing_review(*, prefix="", product_id=None, lock=False):
         choices = choices.select_for_update(of=("self",), no_key=True)
     products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices)))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
-                     if v.sku and not v.physical_item_id}
+                     if v.sku and (not v.physical_item_id or ("productitem", str(v.pk)) in review_links)}
     inventory = PhysicalItem.objects.order_by("item_no")
     if product_id is not None:
         # A product save only needs inventory rows whose codes it could actually link.
@@ -216,55 +216,70 @@ def listing_review(*, prefix="", product_id=None, lock=False):
         display_colors = {color_key(re.sub(r"\s+buckle$", "", label, flags=re.I)) for label in labels}
         variants = list(product.items.all())
         # Website group numbers can have a different meaning in Excel after renumbering.
-        linked_groups = {v.physical_item.group_no.casefold() for v in variants if v.physical_item_id}
+        linked_groups = Counter(v.physical_item.group_no.casefold() for v in variants if v.physical_item_id)
+        number = product.product_no.casefold()
+        numbered = re.fullmatch(r"(\d+[a-z]?) - .+", number)
+        group = re.sub(r"(?<=\d)[a-z]$", "", numbered[1] if numbered else number)
         for variant in variants or [None]:
             choice = variant or product
             sku = (variant.sku if variant else product.item_no) or ""
             size = variant.size.name if variant and variant.size_id else ""
             devices = [d.name for d in variant.device_models.all()] if variant else []
             reason = ""
-            if choice.physical_item_id:
-                candidates = [choice.physical_item]
+            linked = choice.physical_item
+            if linked and (choice._meta.model_name, str(choice.pk)) not in review_links:
+                candidates = [linked]
                 status = "Linked"
             else:
-                number = product.product_no.casefold()
-                numbered = re.fullmatch(r"(\d+[a-z]?) - .+", number)
-                group = re.sub(r"(?<=\d)[a-z]$", "", numbered[1] if numbered else number)
-                groups = linked_groups if phone and linked_groups else {group}
-                pool = [item for key in sorted(groups) for item in by_group.get(key, [])]
+                groups = {group}
+                if phone and linked_groups:
+                    # A link under review cannot establish its own inventory group.
+                    groups = {g for g, count in linked_groups.items()
+                              if not linked or not variant or g != linked.group_no.casefold() or count > 1} or groups
                 codes = by_code.get(sku.casefold(), [])
                 band_code = packing_codes.get(variant.pk, "") if variant and not codes else ""
                 if band_code:
                     codes = by_code.get(band_code, [])
                 exact = codes[0] if len(codes) == 1 else None
-                if not pool:
-                    pool = [i for color in colors for i in by_description.get((title, color), [])]
-
-                matches = [i for i in pool if color_matches(i, display_colors, tags, product.name, category)
-                           and inventory_fit(i, devices, size, phone)]
-                candidates = list(dict.fromkeys(codes + (matches or pool)))
-                if exact:
+                item = linked or exact
+                if item:
                     reasons = []
-                    if groups != {exact.group_no.casefold()}:
-                        reasons.append(f"Product No. differs from inventory group {exact.group_no}")
-                    if not color_matches(exact, display_colors, tags, product.name, category):
-                        reasons.append(f'Color differs from inventory “{exact.color}”' if exact.color else "Color is blank in inventory")
-                    fits = not band_code and inventory_fit(exact, devices, size, phone)
-                    if not fits and not (variant and band_fit(exact, product.product_no, devices, size, connectors)):
+                    if linked and linked != exact:
+                        if len(codes) > 1:
+                            reasons.append("Several inventory codes differ only by letter case")
+                        elif exact:
+                            reasons.append(f"The listing SKU points to {exact.item_no}, while the linked item is {linked.item_no}")
+                        elif sku:
+                            reasons.append(f"Listing SKU {sku} differs from linked Item No. {linked.item_no}")
+                        else:
+                            reasons.append("The listing has no SKU")
+                    if groups != {item.group_no.casefold()}:
+                        reasons.append(f"Product No. differs from inventory group {item.group_no}")
+                    if not color_matches(item, display_colors, tags, product.name, category):
+                        reasons.append(f'Color differs from inventory “{item.color}”' if item.color else "Color is blank in inventory")
+                    fits = not band_code and inventory_fit(item, devices, size, phone)
+                    if not fits and not (variant and band_fit(item, product.product_no, devices, size, connectors)):
                         reasons.append("Size or compatible models differ or are missing")
                     if variants and (product.physical_item_id or product.item_no):
                         reasons.append("The parent listing also has a SKU or packing item")
                     if reasons:
-                        status, reason = "Review", ". ".join(reasons) + "."
-                    else:
-                        candidates, status = [exact], "SKU match"
-                elif len(matches) == 1 and not codes and (not phone or linked_groups):
-                    status = "Suggested"
-                elif candidates:
-                    status = "Review"
+                        reason = ". ".join(reasons) + "."
+                if linked:
+                    status, candidates = "Linked", [linked]
+                elif exact and not reason:
+                    status, candidates = "SKU match", [exact]
                 else:
-                    status = "Unmatched"
-                if not exact:
+                    pool = [item for key in sorted(groups) for item in by_group.get(key, [])]
+                    if not pool:
+                        pool = [i for color in colors for i in by_description.get((title, color), [])]
+                    matches = [i for i in pool if color_matches(i, display_colors, tags, product.name, category)
+                               and inventory_fit(i, devices, size, phone)]
+                    candidates = list(dict.fromkeys(codes + (matches or pool)))
+                    if len(matches) == 1 and not codes and (not phone or linked_groups):
+                        status = "Suggested"
+                    else:
+                        status = "Review" if candidates else "Unmatched"
+                if not item:
                     if not sku:
                         reason = "The listing has no SKU."
                     elif codes:

@@ -136,10 +136,10 @@ class InventoryWorkflowTests(TestCase):
         variant = ProductItem.objects.create(product=product, sku="IP17P")
         device = DeviceModel.objects.create(name="iPhone 17 pro")
         variant.device_models.add(device)
-        self.assertEqual(next(listing_review(series_400=True))["status"], "SKU match")
+        self.assertEqual(next(listing_review(prefix="4"))["status"], "SKU match")
         wrong = DeviceModel.objects.create(name="iPhone 17 pro max")
         variant.device_models.add(wrong)
-        self.assertEqual(next(listing_review(series_400=True))["status"], "Review")
+        self.assertEqual(next(listing_review(prefix="4"))["status"], "Review")
         variant.device_models.remove(wrong)
         page = self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "series": "400"})
         self.assertEqual(page.context["page"].paginator.count, 1)
@@ -161,8 +161,50 @@ class InventoryWorkflowTests(TestCase):
         ProductItem.objects.create(product=product, sku="ISAB11", physical_item=sibling)
         variant = ProductItem.objects.create(product=product, sku="ISAB12P")
         variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
-        row = next(r for r in listing_review(series_400=True) if r["variant"] == variant)
+        row = next(r for r in listing_review(prefix="4") if r["variant"] == variant)
         self.assertEqual((row["status"], row["candidates"]), ("Suggested", [target]))
+
+    def test_staff_link_a_suggestion_in_review_and_keep_working_in_the_same_list(self):
+        target = PhysicalItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro")
+        product = Product.objects.create(product_no="42101", name="Silicone Black")
+        variant = ProductItem.objects.create(product=product, sku="ISAB12", quantity=10)
+        variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
+        url = reverse("admin:store_inventory_list", query={"view": "review", "prefix": "42", "status": "SKU match"})
+        self.assertContains(self.client.get(url), "Link ISAB12")
+        payload = {"product": product.pk, "variant": variant.pk, "original_sku": "ISAB12", "item_no": "ISAB12"}
+        response = self.client.post(url, payload, follow=True)
+        self.assertEqual(response.redirect_chain, [(url, 302)])
+        self.assertContains(response, "Linked ISAB12 to ISAB12")
+        self.assertContains(response, "View linked choice")
+        self.assertContains(response, "No matching listings.")
+        self.client.post(url, payload)
+        variant.refresh_from_db()
+        self.assertEqual((variant.physical_item_id, variant.quantity), (target.pk, 10))
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertContains(self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "q": "iPhone 12 pro"}),
+                            "Linked · listing stock")
+        self.assertContains(self.client.post(url, {**payload, "item_no": self.item.item_no}, follow=True),
+                            "already has a different inventory link")
+        variant.refresh_from_db()
+        self.assertEqual(variant.physical_item_id, target.pk)
+
+    def test_review_can_link_standalone_with_missing_sku_and_reject_invalid_submissions(self):
+        from django.contrib.auth.models import Permission
+        target = PhysicalItem.objects.create(item_no="CABLE")
+        product = Product.objects.create(product_no="700", name="Cable")
+        url = reverse("admin:store_inventory_list", query={"view": "review", "prefix": "7"})
+        payload = {"product": product.pk, "item_no": "CABLE", "original_sku": ""}
+        self.assertContains(self.client.post(url, payload, follow=True), "Enter a unique Listing SKU")
+        self.assertContains(self.client.post(url, {**payload, "item_no": "unknown"}, follow=True), "Could not identify")
+        self.assertEqual(self.client.post(url, {**payload, "listing_sku": "WEB-7"}).status_code, 302)
+        product.refresh_from_db()
+        self.assertEqual((product.item_no, product.physical_item_id), ("WEB-7", target.pk))
+        self.staff.is_superuser = False
+        self.staff.save()
+        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store",
+                                                                 codename__in=["view_product", "view_productitem"]))
+        self.assertEqual(self.client.post(url, payload).status_code, 403)
+        self.assertNotContains(self.client.get(url), "<button class=\"btn btn-outline-primary btn-sm\">")
 
 
 class InventoryConcurrencyTests(TransactionTestCase):

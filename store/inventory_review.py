@@ -1,4 +1,4 @@
-"""Read-only listing suggestions. Links are always approved separately in Products."""
+"""Resolve inventory suggestions for each sellable catalog choice."""
 import re
 from collections import defaultdict
 
@@ -24,7 +24,7 @@ def phone_fit(item, devices, size):
     return bool(size and model(size) in fits)
 
 
-def listing_review(*, series_400=False):
+def listing_review(*, prefix=""):
     by_group = defaultdict(list)
     by_code = {}
     by_description = defaultdict(list)
@@ -37,8 +37,8 @@ def listing_review(*, series_400=False):
     products = Product.objects.select_related("category", "physical_item").prefetch_related(
         "colors", Prefetch("items", queryset=choices)
     ).order_by("product_no")
-    if series_400:
-        products = products.filter(product_no__regex=r"^4[0-9]{2}")
+    if prefix:
+        products = products.filter(product_no__istartswith=prefix)
     for product in products:
         phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
         title = normalized(product.category.title if product.category_id else product.name)

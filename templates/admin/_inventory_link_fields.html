@@ -1,0 +1,5 @@
+{% csrf_token %}
+<input type="hidden" name="product" value="{{ row.product.pk }}">
+{% if row.variant %}<input type="hidden" name="variant" value="{{ row.variant.pk }}">{% endif %}
+<input type="hidden" name="original_sku" value="{{ row.sku }}">
+{% if not row.sku %}<label>Listing SKU <input name="listing_sku" required maxlength="64" class="form-control form-control-sm"></label>{% endif %}

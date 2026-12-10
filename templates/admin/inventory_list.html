@@ -1,26 +1,60 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <div class="col-12">
-    <nav class="mb-3"><a href="?">Inventory items</a> · <a href="?view=review">Listing match review</a>
+    <nav class="mb-3"><a href="?">Inventory items</a> · <a href="?view=review&amp;status=pending">Listing match review</a>
         {% if perms.store.add_stockmovement %} · <a href="{% url 'admin:store_stockmovement_add' %}">Record stock movement</a>{% endif %}
         {% if perms.store.view_stockmovement %} · <a href="{% url 'admin:store_stockmovement_changelist' %}">Movement history</a>{% endif %}
     </nav>
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
         {% if review %}<input type="hidden" name="view" value="review">
-        <label class="mr-2"><input type="checkbox" class="mr-1" name="series" value="400" {% if series_400 %}checked{% endif %}>400-series only</label>
+        <label for="inventory-prefix" class="mr-2">Product No. starts with</label>
+        <input id="inventory-prefix" name="prefix" value="{{ prefix }}" size="8" class="form-control mr-2">
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
-            {% for option in statuses %}<option {% if status == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
+            <option value="pending" {% if status == "pending" %}selected{% endif %}>Needs a link</option>
+            {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>{% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
+    {% if review %}<p>Choose the item staff pack for each listing. Linked choices keep their listing stock until the inventory item goes live. Linking to an item already live uses its available balance immediately.</p>{% endif %}
     <div class="table-responsive"><table class="table table-striped">
     {% if review %}
-        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Inventory Item Nos</th></tr></thead>
+        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Item to pack</th></tr></thead>
         <tbody>{% for row in page %}<tr>
-            <td><a href="{% if row.variant %}{% url 'admin:store_productitem_change' row.variant.pk %}{% else %}{% url 'admin:store_product_change' row.product.pk %}{% endif %}">{{ row.product.product_no }}</a></td>
-            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status }}</td>
-            <td>{% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+            <td>{{ row.product.product_no }}</td>
+            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status_label }}</td>
+            <td>
+                {% if row.can_link %}
+                    {% if row.suggestion %}
+                        <div>{{ row.suggestion.description }}{% if row.suggestion.active %} · live stock{% endif %}</div>
+                        <form method="post">
+                            {% include "admin/_inventory_link_fields.html" %}
+                            <button class="btn btn-primary btn-sm" name="item_no" value="{{ row.suggestion.item_no }}">Link {{ row.suggestion.item_no }}</button>
+                        </form>
+                    {% endif %}
+                    {% if row.candidates and not row.suggestion %}
+                        <form method="post">
+                            {% include "admin/_inventory_link_fields.html" %}
+                            <label>Item to pack
+                                <select name="item_no" required class="form-control form-control-sm">
+                                    <option value="">Choose an item</option>
+                                    {% for item in row.candidates %}<option value="{{ item.item_no }}">{{ item.item_no }} · {{ item.description }}{% if item.active %} · live stock{% endif %}</option>{% endfor %}
+                                </select>
+                            </label>
+                            <button class="btn btn-primary btn-sm">Link selected item</button>
+                        </form>
+                    {% endif %}
+                    {% if row.candidates %}<details><summary>Use another Item No.</summary>{% endif %}
+                    <form method="post">
+                        {% include "admin/_inventory_link_fields.html" %}
+                        <label>Inventory Item No. <input name="item_no" required maxlength="64" class="form-control form-control-sm"></label>
+                        <button class="btn btn-outline-primary btn-sm">Link item</button>
+                    </form>
+                    {% if row.candidates %}</details>{% endif %}
+                {% else %}
+                    {% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
+                {% endif %}
+            </td>
         </tr>{% empty %}<tr><td colspan="6">No matching listings.</td></tr>{% endfor %}</tbody>
     {% else %}
         <thead><tr><th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th>Excel balance</th><th>Snapshot date</th><th>Live available</th><th>Linked choices</th></tr></thead>

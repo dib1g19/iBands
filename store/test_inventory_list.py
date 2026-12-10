@@ -24,7 +24,7 @@ class InventoryListTests(TestCase):
         url = reverse("admin:store_inventory_list")
         page = self.client.get(url, {"view": "review", "status": "Unmatched"})
         self.assertEqual(len(page.context["page"]), 3)
-        self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
+        self.assertContains(page, "Link item")
         self.staff.is_superuser = False
         self.staff.save()
         self.assertEqual(self.client.get(url).status_code, 403)

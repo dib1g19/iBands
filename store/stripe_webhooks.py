@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from store.inventory import release_order_stock
 from store.models import Order, StripeCheckoutAttempt
 from store.prizes import claim_paid_shipping_reward, finish_shipping_reservation, sync_order_milestones
 
@@ -74,7 +75,11 @@ def expire_checkout_attempt(attempt):
     order = Order.objects.select_for_update().get(pk=attempt.order_id)
     if not StripeCheckoutAttempt.objects.filter(pk=attempt.pk, expired=False).update(expired=True):
         return
-    if order.order_status != "awaiting_card_payment" or order.stripe_checkout_attempts.filter(pk__gt=attempt.pk).exists():
+    if order.stripe_checkout_attempts.filter(pk__gt=attempt.pk).exists():
+        return
+    if order.order_status in ("initiated", "awaiting_card_payment") and order.payment_status not in ("paid", "cash_on_delivery", "cash_at_pickup"):
+        release_order_stock(order)
+    if order.order_status != "awaiting_card_payment":
         return
     if finish_shipping_reservation(order):
         sync_order_milestones(order.customer)

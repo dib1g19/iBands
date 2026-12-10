@@ -39,6 +39,9 @@ def order_rewards_on_status_change(sender, instance, update_fields=None, **kwarg
     if update_fields is not None and "order_status" not in update_fields:
         return
     previous = getattr(instance, "_previous_status", None)
+    if instance.order_status == "canceled" and previous != "canceled":
+        from .inventory import release_order_stock
+        release_order_stock(instance)
     if not instance.customer_id or previous == instance.order_status:
         return
     if instance.order_status in ("completed", "canceled") or previous == "completed":

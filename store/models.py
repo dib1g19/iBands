@@ -259,7 +259,27 @@ class ProductQuerySet(models.QuerySet):
         )
 
 
-class Product(models.Model):
+class PhysicalItem(models.Model):
+    item_no = models.CharField("Item No.", max_length=64, unique=True)
+    description = models.CharField(max_length=180)
+    quantity = models.PositiveIntegerField("Available stock", default=0)
+
+    def __str__(self):
+        return f"{self.item_no} — {self.description}"
+
+
+class InventoryMapping(models.Model):
+    physical_item = models.ForeignKey(
+        PhysicalItem, verbose_name="Physical Item No.", blank=True, null=True,
+        on_delete=models.PROTECT, related_name="+",
+        help_text="Select the same physical item for every listing using this stock.",
+    )
+
+    class Meta:
+        abstract = True
+
+
+class Product(InventoryMapping):
     objects = ProductQuerySet.as_manager()
     name = models.CharField(max_length=255)
     # Optional override for the H1 title on the product detail page
@@ -924,6 +944,15 @@ class StripeCheckoutAttempt(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class OrderStockAllocation(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="stock_allocations")
+    item = models.ForeignKey(PhysicalItem, on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("order", "item"), name="unique_order_stock_item")]
+
+
 class OrderItem(models.Model):
     order = models.ForeignKey(Order, related_name="order_items", on_delete=models.CASCADE)
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
@@ -932,6 +961,8 @@ class OrderItem(models.Model):
     size = models.CharField(max_length=100, null=True, blank=True)
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     sub_total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    listing_no = models.CharField(max_length=50, blank=True, db_default="", editable=False)
+    packed_item_no = models.CharField(max_length=64, blank=True, db_default="", editable=False)
     # Snapshot of mystery box customizations
     note = models.TextField(null=True, blank=True)
     mystery_device_models = models.JSONField(null=True, blank=True)
@@ -1091,7 +1122,7 @@ class ModelGroup(models.Model):
         return self.name
 
 
-class ProductItem(models.Model):
+class ProductItem(InventoryMapping):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)

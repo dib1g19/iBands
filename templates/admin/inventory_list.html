@@ -16,7 +16,7 @@
                     <td><a href="{% if row.variant_id %}{% url 'admin:store_productitem_change' row.variant_id %}{% else %}{% url 'admin:store_product_change' row.pk %}{% endif %}">{{ row.inventory_number|default:"Missing" }}</a></td>
                     <td>{{ row.name }}</td><td>{{ row.category.title|default:"—" }}</td><td>{{ row.colour_label|default:"—" }}</td>
                     <td>{{ row.inventory_variant.size.name }} {% for device in row.inventory_variant.device_models.all %}{{ device.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% if not row.inventory_variant.size %}—{% endif %}{% endfor %}</td>
-                    <td>{{ row.inventory_stock|default_if_none:"—" }}</td>
+                    <td>{% if row.shared_id %}<a href="{% url 'admin:store_physicalitem_change' row.shared_id %}">{{ row.inventory_stock }} shared</a>{% else %}{{ row.inventory_stock|default_if_none:"—" }}{% endif %}</td>
                 </tr>
             {% empty %}<tr><td colspan="7">No matching inventory items.</td></tr>{% endfor %}</tbody>
         </table>

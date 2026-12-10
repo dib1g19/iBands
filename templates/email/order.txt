@@ -11,7 +11,7 @@
 
 Продукти:
 {% for item in order_items %}
-- {{ item.product.selected_product_name }}{% if item.product.category and not item.product.category.is_color_family %} {{ item.product.category.title }}{% endif %}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %} — {{ item.qty }} бр. × {{ item.price|dual_price }} = {{ item.sub_total|dual_price }}
+- {{ item.product.selected_product_name }}{% if item.product.category and not item.product.category.is_color_family %} {{ item.product.category.title }}{% endif %}{% if item.size %} (Дължина: {{ item.size }}){% endif %}{% if item.model %} (Модел: {{ item.model }}){% endif %}{% if show_packing_codes and item.packed_item_no %} (Product No. {{ item.listing_no }}, Item No. {{ item.packed_item_no }}){% endif %} — {{ item.qty }} бр. × {{ item.price|dual_price }} = {{ item.sub_total|dual_price }}
 {% endfor %}
 
 Плащане: {% if payment_url %}С карта{% elif order.payment_status == "cash_at_pickup" %}В брой на място{% elif order.payment_status == "paid" %}Платено{% if order.payment_method == "card" %} с карта{% endif %}{% else %}{{ order.get_payment_method_display|default:order.get_payment_status_display }}{% endif %}

@@ -8,6 +8,7 @@
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
         {% if review %}<input type="hidden" name="view" value="review">
+        <label class="mr-2"><input type="checkbox" class="mr-1" name="series" value="400" {% if series_400 %}checked{% endif %}>400-series only</label>
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
             {% for option in statuses %}<option {% if status == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
         </select>{% endif %}
@@ -18,7 +19,7 @@
         <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Inventory Item Nos</th></tr></thead>
         <tbody>{% for row in page %}<tr>
             <td><a href="{% if row.variant %}{% url 'admin:store_productitem_change' row.variant.pk %}{% else %}{% url 'admin:store_product_change' row.product.pk %}{% endif %}">{{ row.product.product_no }}</a></td>
-            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{{ row.size|default:"—" }}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status }}</td>
+            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status }}</td>
             <td>{% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
         </tr>{% empty %}<tr><td colspan="6">No matching listings.</td></tr>{% endfor %}</tbody>
     {% else %}

@@ -11,43 +11,43 @@ def normalized(value):
     return re.sub(r"[^\w]+", "", str(value or "").casefold())
 
 
-def excluded(number, *names):
-    return bool(re.match(r"^4\d{2}", str(number))) or any("iphone" in normalized(name) for name in names)
+def phone_fit(item, devices, size):
+    # Excel lists compatible models together, e.g. "17 pro | 18 pro".
+    make = normalized(item.make)
+
+    def model(value):
+        return normalized(value).removeprefix(make)
+
+    fits = {model(part) for part in item.size.split("|") if part.strip()}
+    if devices:
+        return all(model(device) in fits for device in devices)
+    return bool(size and model(size) in fits)
 
 
-def listing_excluded(product):
-    category = product.category
-    names = [product.name]
-    while category is not None:
-        names.append(category.title)
-        category = category.parent
-    return excluded(product.product_no, *names)
-
-
-def listing_review():
+def listing_review(*, series_400=False):
     by_group = defaultdict(list)
     by_code = {}
     by_description = defaultdict(list)
     for item in PhysicalItem.objects.order_by("item_no"):
-        if excluded(item.group_no, item.make, item.item_type):
-            continue
         by_group[item.group_no.casefold()].append(item)
         by_code[item.item_no.casefold()] = item
         by_description[normalized(item.item_type), normalized(item.color)].append(item)
 
-    choices = ProductItem.objects.select_related("size", "physical_item").order_by("pk")
-    products = Product.objects.select_related("category__parent__parent__parent", "physical_item").prefetch_related(
+    choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models").order_by("pk")
+    products = Product.objects.select_related("category", "physical_item").prefetch_related(
         "colors", Prefetch("items", queryset=choices)
     ).order_by("product_no")
+    if series_400:
+        products = products.filter(product_no__regex=r"^4[0-9]{2}")
     for product in products:
-        if listing_excluded(product):
-            continue
+        phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
         title = normalized(product.category.title if product.category_id else product.name)
         colors = {normalized(product.name), *(normalized(c.name_en) for c in product.colors.all())} - {""}
         for variant in list(product.items.all()) or [None]:
             choice = variant or product
             sku = (variant.sku if variant else product.item_no) or ""
             size = normalized(variant.size.name if variant and variant.size_id else "")
+            devices = [d.name for d in variant.device_models.all()] if variant else []
             if choice.physical_item_id:
                 candidates = [choice.physical_item]
                 status = "Active" if choice.physical_item.active else "Approved for staging"
@@ -57,12 +57,19 @@ def listing_review():
                 exact = by_code.get(sku.casefold())
                 if not pool:
                     pool = [i for color in colors for i in by_description.get((title, color), [])]
-                matches = [i for i in pool if (not size or size == normalized(i.size))
+
+                def fits(item):
+                    if phone:
+                        return phone_fit(item, devices, size)
+                    return not size or size == normalized(item.size)
+
+                matches = [i for i in pool if fits(i)
                            and (not i.color or normalized(i.color) in colors)]
                 candidates = list(dict.fromkeys(([exact] if exact else []) + (matches or pool)))
-                if (exact and (not pool or exact in matches)
+                if (exact and (not phone or group == exact.group_no.casefold())
+                        and (not pool or exact in matches)
                         and (not exact.color or normalized(exact.color) in colors)
-                        and (not size or size == normalized(exact.size))):
+                        and fits(exact)):
                     candidates, status = [exact], "SKU match"
                 elif len(matches) == 1 and not exact:
                     status = "Suggested"
@@ -70,5 +77,5 @@ def listing_review():
                     status = "Review"
                 else:
                     status = "Unmatched"
-            yield {"product": product, "variant": variant, "sku": sku, "size": variant.size if variant else None,
+            yield {"product": product, "variant": variant, "sku": sku, "size": variant.size if variant else None, "devices": devices,
                    "candidates": candidates, "status": status}

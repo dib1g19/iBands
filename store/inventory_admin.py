@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.template.response import TemplateResponse
 
 from ibands_site.admin import iBandsModelAdmin
-from store.inventory_review import excluded, listing_excluded, listing_review
+from store.inventory_review import listing_review
 from store.models import PhysicalItem, Product, ProductItem, StockMovement, StripeCheckoutAttempt
 
 
@@ -21,8 +21,9 @@ def inventory_list(site, request):
     query = request.GET.get("q", "").strip()
     review = request.GET.get("view") == "review"
     status = request.GET.get("status", "")
+    series_400 = request.GET.get("series") == "400"
     if review:
-        rows = [r for r in listing_review() if (not status or r["status"] == status) and
+        rows = [r for r in listing_review(series_400=series_400) if (not status or r["status"] == status) and
                 (not query or query.casefold() in " ".join((r["product"].name, r["product"].product_no,
                  r["sku"], *(i.item_no for i in r["candidates"]))).casefold())]
     else:
@@ -45,7 +46,7 @@ def inventory_list(site, request):
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
         **site.each_context(request), "title": "Inventory List", "page": page, "q": query,
-        "review": review, "status": status, "statuses": ("Active", "Approved for staging", "SKU match",
+        "review": review, "series_400": series_400, "status": status, "statuses": ("Active", "Approved for staging", "SKU match",
                                                          "Suggested", "Review", "Unmatched"),
     })
 
@@ -93,8 +94,7 @@ class MovementForm(forms.ModelForm):
             if item.active or not data.get("reconciled") or delta < 0:
                 raise forms.ValidationError("An opening balance requires a staged item and a reconciled available count.")
             products = Product.objects.filter(Q(physical_item=item) | Q(items__physical_item=item)).distinct()
-            if (excluded(item.group_no, item.make, item.item_type) or not products or
-                    any(listing_excluded(p) for p in products)):
+            if not products.exists():
                 raise forms.ValidationError("An eligible approved listing is required before activation.")
             if StripeCheckoutAttempt.objects.filter(
                 order__order_items__product__in=products, order__order_status__in=["initiated", "awaiting_card_payment"],

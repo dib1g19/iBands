@@ -17,7 +17,6 @@ from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import CategoryAdminForm, DuplicateProductForm
 from store.inventory_admin import inventory_list
-from store.inventory_review import excluded, listing_excluded
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
@@ -68,17 +67,8 @@ class StockMappingForm(forms.ModelForm):
         data = super().clean()
         if "physical_item" not in self.changed_data:
             return data
-        item = data.get("physical_item")
-        if isinstance(self.instance, store_models.Product):
-            product = self.instance
-        else:
-            product = data.get("product") or getattr(self.instance, "product", None)
         if self.instance.physical_item_id and self.instance.physical_item.active:
             self.add_error("physical_item", "Reconcile the current active inventory link before changing it.")
-        elif item and (excluded(item.group_no, item.make, item.item_type)
-                       or (product and listing_excluded(product))
-                       or excluded(data.get("product_no", ""), data.get("name", ""))):
-            self.add_error("physical_item", "iPhone and 400-series choices are excluded from inventory mapping.")
         return data
 
 

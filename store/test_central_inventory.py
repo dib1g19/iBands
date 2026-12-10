@@ -16,7 +16,7 @@ from openpyxl.worksheet.table import Table
 from store.inventory import UnavailableSelection, allocate_order_stock
 from store.inventory_review import listing_review
 from store.management.commands.import_inventory import HEADERS
-from store.models import Category, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
+from store.models import Category, DeviceModel, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
 
 
@@ -120,15 +120,38 @@ class InventoryWorkflowTests(TestCase):
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, order.stock_allocations.get().quantity), (0, 3))
 
-    def test_matches_exclude_phones_and_keep_conflicting_sizes_for_review(self):
+    def test_matches_include_phones_and_keep_conflicting_sizes_for_review(self):
         self.item.group_no, self.item.color, self.item.size = "20402", "Blue", "20 mm"
         self.item.save()
         p = Product.objects.create(name="Blue", category=self.category, slug="alias", product_no="20402S")
         ProductItem.objects.create(product=p, sku="BLUE20", size=Size.objects.create(name="22 mm"))
         Product.objects.create(product_no="40101", name="Case")
         rows = list(listing_review())
-        self.assertEqual([r["status"] for r in rows], ["Active", "Review"])
+        self.assertEqual([r["status"] for r in rows], ["Active", "Review", "Unmatched"])
         self.assertEqual(rows[1]["candidates"], [self.item])
+
+    def test_phone_match_requires_every_device_and_allows_staging_and_activation(self):
+        item = PhysicalItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")
+        product = Product.objects.create(product_no="40101", name="Protector")
+        variant = ProductItem.objects.create(product=product, sku="IP17P")
+        device = DeviceModel.objects.create(name="iPhone 17 pro")
+        variant.device_models.add(device)
+        self.assertEqual(next(listing_review(series_400=True))["status"], "SKU match")
+        wrong = DeviceModel.objects.create(name="iPhone 17 pro max")
+        variant.device_models.add(wrong)
+        self.assertEqual(next(listing_review(series_400=True))["status"], "Review")
+        variant.device_models.remove(wrong)
+        page = self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "series": "400"})
+        self.assertEqual(page.context["page"].paginator.count, 1)
+        self.assertContains(page, device.name)
+        url = reverse("admin:store_productitem_change", args=[variant.pk])
+        response = self.client.post(url, {"product": product.pk, "sku": variant.sku, "physical_item": item.pk,
+                                         "quantity": 0, "device_models": [device.pk]})
+        self.assertEqual(response.status_code, 302)
+        variant.refresh_from_db()
+        self.assertEqual(variant.physical_item_id, item.pk)
+        self.item = item
+        self.assertEqual(self.movement("opening", 3, reconciled="on").status_code, 302)
 
 
 class InventoryConcurrencyTests(TransactionTestCase):

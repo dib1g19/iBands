@@ -1,0 +1,16 @@
+{% extends "admin/change_form.html" %}
+{% load i18n %}
+
+{% block content_title %}{{ original.item_no }}{% endblock %}
+
+{% block breadcrumbs %}
+    {% if perms.store.view_product and perms.store.view_productitem %}
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">{% translate "Home" %}</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'admin:store_inventory_list' %}">Inventory List</a></li>
+            <li class="breadcrumb-item active">{{ original.item_no }}</li>
+        </ol>
+    {% else %}
+        {{ block.super }}
+    {% endif %}
+{% endblock %}

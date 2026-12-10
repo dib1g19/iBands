@@ -1,13 +1,12 @@
 {% extends "admin/base_site.html" %}
+{% block content_title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="col-12">
-    <nav class="mb-3"><a href="?">Inventory items</a> · <a href="?view=review&amp;status=pending">Listing match review</a>
-    </nav>
     {% if review %}<p>Exact matches link automatically on inventory imports and catalog edits. Review the remaining choices and select the Item No. staff pack.</p>
     {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
-        {% if review %}<input type="hidden" name="view" value="review">
+        {% if review %}
         <label for="inventory-prefix" class="mr-2">Product No. starts with</label>
         <input id="inventory-prefix" name="prefix" value="{{ prefix }}" size="8" class="form-control mr-2">
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>

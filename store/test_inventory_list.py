@@ -1,9 +1,10 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from store.models import Product, ProductItem
+from store.models import PhysicalItem, Product, ProductItem
 
 
 class InventoryListTests(TestCase):
@@ -21,13 +22,56 @@ class InventoryListTests(TestCase):
         self.client.force_login(self.staff)
 
     def test_review_includes_unmatched_listing_choices_and_requires_permission(self):
-        url = reverse("admin:store_inventory_list")
-        page = self.client.get(url, {"view": "review", "status": "Unmatched"})
+        url = reverse("admin:store_listing_match_review")
+        page = self.client.get(url, {"status": "Unmatched"})
         self.assertEqual(len(page.context["page"]), 3)
         self.assertContains(page, "Link item")
         self.staff.is_superuser = False
         self.staff.save()
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_catalog_menu_and_item_details_use_one_inventory_list(self):
+        master = reverse("admin:store_inventory_list")
+        review = reverse("admin:store_listing_match_review")
+        native = reverse("admin:store_physicalitem_changelist")
+        for url, title in [(master, "Inventory List"), (review, "Listing Match Review")]:
+            page = self.client.get(url)
+            self.assertContains(page, f'<h3 class="mb-0">{title}</h3>', html=True)
+            self.assertContains(page, f'href="{master}"', count=1)
+            self.assertContains(page, f'href="{review}"', count=1)
+            self.assertNotContains(page, f'href="{native}"')
+        self.assertRedirects(self.client.get(native, {"q": "BAND"}), master + "?q=BAND")
+
+        item = PhysicalItem.objects.create(item_no="BAND", description="Band")
+        edit = reverse("admin:store_physicalitem_change", args=[item.pk])
+        page = self.client.get(edit)
+        self.assertContains(page, f'<a href="{master}">Inventory List</a>', html=True)
+        self.assertRedirects(self.client.post(edit, {"description": "Revised"}, follow=True), master)
+        lookup = reverse("admin:autocomplete")
+        params = {"app_label": "store", "model_name": "productitem", "field_name": "physical_item", "term": "BAND"}
+        self.assertEqual(self.client.get(lookup, params).json()["results"][0]["id"], str(item.pk))
+
+        self.staff.is_superuser = False
+        self.staff.save()
+        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename="view_physicalitem"))
+        self.assertContains(self.client.get(native), "BAND")
+        self.assertEqual(self.client.get(review).status_code, 403)
+
+    def test_old_review_bookmarks_and_open_forms_keep_their_filters(self):
+        master = reverse("admin:store_inventory_list")
+        review = reverse("admin:store_listing_match_review")
+        item = PhysicalItem.objects.create(item_no="CABLE")
+        self.assertRedirects(self.client.get(master, {"view": "review", "prefix": "001", "page": "1"}),
+                             review + "?prefix=001&page=1&status=")
+        old = master + "?view=review&q=Cable&status=pending"
+        response = self.client.post(old, {"product": self.single.pk, "original_sku": self.single.item_no,
+                                          "item_no": item.item_no}, follow=True)
+        self.assertEqual(response.redirect_chain, [(review + "?q=Cable&status=pending", 302)])
+        self.assertContains(response, "View linked choice")
+        self.single.refresh_from_db()
+        self.assertEqual(self.single.physical_item_id, item.pk)
+        self.assertEqual(self.client.get(review).context["page"].paginator.count, 2)
+        self.assertEqual(self.client.get(review, {"status": ""}).context["page"].paginator.count, 3)
 
     def test_database_guards_ownership_and_duplicate_item_numbers(self):
         for parent, number in [(self.single, "third"), (self.group, self.single.item_no)]:
@@ -66,7 +110,6 @@ class InventoryListTests(TestCase):
         self.assertFalse(single.items.exists())
 
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
-        from store.models import PhysicalItem
         band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=band)
         Product.objects.filter(pk=self.single.pk).update(physical_item=band)

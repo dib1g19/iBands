@@ -21,6 +21,8 @@ MENU_SECTIONS = [
         "open": True,
         "items": [
             "inventory list",
+            "listing match review",
+            "store.physicalitem",
             "store.product",
             "store.productitem",
             "store.category",

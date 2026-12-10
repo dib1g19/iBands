@@ -198,7 +198,7 @@ class InventoryWorkflowTests(TestCase):
         variant.device_models.add(wrong)
         self.assertEqual(next(listing_review(prefix="4"))["status"], "Review")
         variant.device_models.remove(wrong)
-        page = self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "series": "400"})
+        page = self.client.get(reverse("admin:store_listing_match_review"), {"series": "400"})
         self.assertEqual(page.context["page"].paginator.count, 1)
         self.assertContains(page, device.name)
         url = reverse("admin:store_productitem_change", args=[variant.pk])
@@ -225,7 +225,7 @@ class InventoryWorkflowTests(TestCase):
         product = Product.objects.create(product_no="42101", name="Silicone Black")
         variant = ProductItem.objects.create(product=product, sku="ISAB12", quantity=10)
         variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
-        url = reverse("admin:store_inventory_list", query={"view": "review", "prefix": "42", "status": "SKU match"})
+        url = reverse("admin:store_listing_match_review", query={"prefix": "42", "status": "SKU match"})
         self.assertContains(self.client.get(url), "Link ISAB12")
         payload = {"product": product.pk, "variant": variant.pk, "original_sku": "ISAB12", "item_no": "ISAB12"}
         response = self.client.post(url, payload, follow=True)
@@ -237,7 +237,7 @@ class InventoryWorkflowTests(TestCase):
         variant.refresh_from_db()
         self.assertEqual((variant.physical_item_id, variant.quantity), (target.pk, 10))
         self.assertFalse(StockMovement.objects.exists())
-        self.assertContains(self.client.get(reverse("admin:store_inventory_list"), {"view": "review", "q": "iPhone 12 pro"}),
+        self.assertContains(self.client.get(reverse("admin:store_listing_match_review"), {"status": "Linked", "q": "iPhone 12 pro"}),
                             "Linked")
         self.assertContains(self.client.post(url, {**payload, "item_no": self.item.item_no}, follow=True),
                             "already has a different inventory link")
@@ -248,7 +248,7 @@ class InventoryWorkflowTests(TestCase):
         from django.contrib.auth.models import Permission
         target = PhysicalItem.objects.create(item_no="CABLE")
         product = Product.objects.create(product_no="700", name="Cable")
-        url = reverse("admin:store_inventory_list", query={"view": "review", "prefix": "7"})
+        url = reverse("admin:store_listing_match_review", query={"prefix": "7"})
         payload = {"product": product.pk, "item_no": "CABLE", "original_sku": ""}
         self.assertContains(self.client.post(url, payload, follow=True), "Enter a unique Listing SKU")
         self.assertContains(self.client.post(url, {**payload, "item_no": "unknown"}, follow=True), "Could not identify")

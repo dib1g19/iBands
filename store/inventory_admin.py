@@ -16,6 +16,8 @@ from store.inventory_review import listing_review
 from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
 
 
+CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
+
 REVIEW_STATUSES = {
     "Linked": "Linked",
     "SKU match": "SKU match",
@@ -71,16 +73,25 @@ def link_review_item(site, request):
             changes[sku_field] = sku
         model.objects.filter(pk=choice.pk).update(**changes)
         editor.log_change(request, choice, f"Linked listing SKU {sku} to inventory Item No. {item.item_no}.")
-    url = reverse("admin:store_inventory_list", query={"view": "review", "q": sku})
+    url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": sku})
     return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
 
 
-def inventory_list(site, request):
-    if not request.user.has_perms(["store.view_product", "store.view_productitem"]):
+def inventory_list(site, request, *, review=False):
+    if not request.user.has_perms(CATALOG_VIEW_PERMISSIONS):
         raise PermissionDenied
+    return_url = request.get_full_path()
+    if not review and request.GET.get("view") == "review":
+        # Preserve old bookmarks and already-open forms, including the former All statuses default.
+        filters = request.GET.copy()
+        del filters["view"]
+        filters.setdefault("status", "")
+        return_url = reverse("admin:store_listing_match_review", query=filters)
+        if request.method != "POST":
+            return HttpResponseRedirect(return_url)
+        review = True
     query = request.GET.get("q", "").strip()
-    review = request.GET.get("view") == "review"
-    status = request.GET.get("status", "")
+    status = request.GET.get("status", "pending" if review else "")
     if status in ("Approved for staging", "Active"):
         status = "Linked"
     # Existing bookmarks used series=400 for all product numbers starting with 4.
@@ -96,7 +107,7 @@ def inventory_list(site, request):
             messages.error(request, "The listing SKU or mapping conflicts with another record. Check the choice and try again.")
         else:
             messages.success(request, result)
-        return HttpResponseRedirect(request.get_full_path())
+        return HttpResponseRedirect(return_url)
     if review:
         rows = []
         for row in listing_review(prefix=prefix):
@@ -139,7 +150,8 @@ def inventory_list(site, request):
             item.listings = links[item.pk]
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
-        **site.each_context(request), "title": "Inventory List", "page": page, "q": query,
+        **site.each_context(request), "title": "Listing Match Review" if review else "Inventory List",
+        "page": page, "q": query,
         "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),
     })
 
@@ -151,6 +163,16 @@ class PhysicalItemAdmin(iBandsModelAdmin):
     readonly_fields = ["item_no", "group_no", "make", "item_type", "color", "size", "excel_balance",
                        "snapshot_date", "temporary_stock"]
     exclude = ["quantity", "active"]
+
+    def has_module_permission(self, request):
+        # Catalog staff use Inventory List. Item-only staff retain their model list.
+        return not request.user.has_perms(CATALOG_VIEW_PERMISSIONS) and super().has_module_permission(request)
+
+    def changelist_view(self, request, extra_context=None):
+        if (request.method == "GET" and request.GET.keys() <= {"q"}
+                and request.user.has_perms(CATALOG_VIEW_PERMISSIONS)):
+            return HttpResponseRedirect(reverse("admin:store_inventory_list", query=request.GET))
+        return super().changelist_view(request, extra_context)
 
     def save_model(self, request, obj, form, change):
         obj.save(update_fields=["description"])

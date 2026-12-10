@@ -153,11 +153,13 @@ class ProductAdmin(iBandsModelAdmin):
     def get_urls(self):
         return [
             path("inventory/", self.admin_site.admin_view(self.inventory_list), name="store_inventory_list"),
+            path("listing-match-review/", self.admin_site.admin_view(self.inventory_list),
+                 {"review": True}, name="store_listing_match_review"),
             *super().get_urls(),
         ]
 
-    def inventory_list(self, request):
-        return inventory_list(self.admin_site, request)
+    def inventory_list(self, request, *, review=False):
+        return inventory_list(self.admin_site, request, review=review)
 
     @admin.display(description="Base listing")
     def base_listing(self, obj):

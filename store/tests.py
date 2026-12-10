@@ -2195,6 +2195,39 @@ class SpinPrizeFulfillmentTests(TestCase):
         self.assertEqual(prize.price, Decimal("0.00"))
 
 
+class CategoryPhotoSwapTests(TestCase):
+    def test_staff_can_swap_existing_photos_once_per_submission(self):
+        category = store_models.Category.objects.create(
+            title="Bands", sku="BANDS", marketing_image="images/first.jpg", hover_image="images/hover.avif",
+        )
+        self.client.force_login(get_user_model().objects.create_superuser(
+            username="editor", email="editor@example.com", password="secret",
+        ))
+        url = reverse("admin:store_category_change", args=[category.pk])
+        page = self.client.get(url)
+        button = 'name="_swap_photos" value="images/first.jpg"'
+        self.assertContains(page, button, count=1)
+        html = page.content.decode()
+        self.assertLess(html.index('id="id_hover_image"'), html.index(button))
+        self.assertLess(html.index(button), html.index('id="id_show_banner"'))
+        data = {
+            "title": "New title", "sku": category.sku, "slug": category.slug, "status": "published",
+            "family_option_display": "photos", "_swap_photos": "images/first.jpg",
+        }
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertContains(self.client.post(url, data), "Първата снимка е променена.")
+        category.refresh_from_db()
+        self.assertEqual(category.title, "New title")
+        self.assertEqual((category.marketing_image.name, category.hover_image.name),
+                         ("images/hover.avif", "images/first.jpg"))
+
+        category.hover_image = ""
+        category.save(update_fields=["hover_image"])
+        self.assertNotContains(self.client.get(url), 'name="_swap_photos"')
+        self.assertContains(self.client.post(url, {**data, "_swap_photos": "images/hover.avif"}),
+                            "За размяна са нужни две снимки.")
+
+
 class CategoryAllSubTests(TestCase):
     def test_all_page_includes_child_products_when_tree_cache_is_empty(self):
         from store.context_processors import invalidate_category_tree_cache

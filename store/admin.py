@@ -17,7 +17,7 @@ from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
-from store.admin_forms import DuplicateProductForm
+from store.admin_forms import CategoryAdminForm, DuplicateProductForm
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
@@ -373,6 +373,7 @@ class ProductAdmin(iBandsModelAdmin):
 
 @admin.register(store_models.Category)
 class CategoryAdmin(iBandsModelAdmin):
+    form = CategoryAdminForm
     list_display = ["title", "view_on_site_link", "sku", "marketing_image", "hover_image", "is_popular", "parent"]
     list_editable = ["sku", "marketing_image", "hover_image", "is_popular"]
     list_filter = ["status", "parent", "is_popular"]
@@ -401,6 +402,20 @@ class CategoryAdmin(iBandsModelAdmin):
     )
 
     prepopulated_fields = {"slug": ("title",)}
+
+    def get_form(self, request, obj=None, **kwargs):
+        if (
+            obj and obj.marketing_image and obj.hover_image
+            and self.has_change_permission(request, obj) and "_popup" not in request.GET
+        ):
+            # Keep Enter in a text field bound to an ordinary save.
+            kwargs["help_texts"] = {"hover_image": format_html(
+                '<button type="submit" name="_save" hidden></button>'
+                '<button type="submit" class="btn btn-sm btn-outline-primary mt-2" '
+                'name="_swap_photos" value="{}">Запази и размени снимките</button>',
+                obj.marketing_image.name,
+            )}
+        return super().get_form(request, obj, **kwargs)
 
     class Media:
         js = ('assets/js/admin_char_count.js',)

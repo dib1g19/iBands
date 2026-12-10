@@ -20,14 +20,11 @@ class InventoryListTests(TestCase):
     def setUp(self):
         self.client.force_login(self.staff)
 
-    def test_inventory_lists_each_sellable_item_and_uses_its_own_stock(self):
+    def test_review_includes_unmatched_listing_choices_and_requires_permission(self):
         url = reverse("admin:store_inventory_list")
-        page = self.client.get(url)
-        self.assertEqual([(r.product_no, r.inventory_number, r.inventory_stock) for r in page.context["page"]],
-                         [("0010", "0010-A", 4), ("0020", "0020-S", 2), ("0020", None, 3)])
+        page = self.client.get(url, {"view": "review", "status": "Unmatched"})
+        self.assertEqual(len(page.context["page"]), 3)
         self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
-        for query, count in [({"q": "0020"}, 2), ({"q": "0020-S"}, 1), ({"missing": "1"}, 1)]:
-            self.assertEqual(self.client.get(url, query).context["page"].paginator.count, count)
         self.staff.is_superuser = False
         self.staff.save()
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -48,7 +45,7 @@ class InventoryListTests(TestCase):
             "items-TOTAL_FORMS": 0, "items-INITIAL_FORMS": 0,
         }
         missing = self.client.post(url, data)
-        self.assertContains(missing, "Enter an Item No. on the product")
+        self.assertContains(missing, "Enter a Listing SKU on the product")
         saved = self.client.post(url, {**data, "item_no": "0030-A"})
         self.assertEqual(saved.status_code, 302)
         single = Product.objects.get(product_no="0030")
@@ -62,8 +59,19 @@ class InventoryListTests(TestCase):
         self.assertEqual(single.items.get().sku, "0030-A")
         only_variant = single.items.get()
         remove = {**inline, "items-INITIAL_FORMS": 1, "items-0-id": only_variant.pk, "items-0-DELETE": "on"}
-        self.assertContains(self.client.post(edit, remove), "Enter an Item No. on the product")
+        self.assertContains(self.client.post(edit, remove), "Enter a Listing SKU on the product")
         self.assertEqual(self.client.post(edit, {**remove, "item_no": "0030-A"}).status_code, 302)
         single.refresh_from_db()
         self.assertEqual(single.item_no, "0030-A")
         self.assertFalse(single.items.exists())
+
+    def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
+        from store.models import PhysicalItem
+        band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
+        ProductItem.objects.filter(pk=self.small.pk).update(physical_item=band)
+        Product.objects.filter(pk=self.single.pk).update(physical_item=band)
+        page = self.client.get(reverse("admin:store_inventory_list"), {"q": "SHBL20"})
+        self.assertEqual([(r.item_no, r.quantity) for r in page.context["page"]], [("SHBL20", 3)])
+        self.assertContains(page, reverse("admin:store_physicalitem_change", args=[band.pk]), count=1)
+        self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
+        self.assertEqual(self.client.get(reverse("admin:store_productitem_changelist")).status_code, 200)

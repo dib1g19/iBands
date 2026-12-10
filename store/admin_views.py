@@ -4,6 +4,8 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
+from store.inventory import UnavailableSelection
+from store.models import PhysicalItem, Product, ProductItem
 from ibands_site.admin_undo import (
     apply_snapshot,
     expire_old_snapshots,
@@ -28,6 +30,10 @@ def undo_admin_change(request, entry_id):
         return redirect("admin:index")
     if not snapshot:
         messages.error(request, "A later edit was saved, so this one can no longer be undone.")
+        return redirect("admin:index")
+    if model is PhysicalItem or (model in (Product, ProductItem) and
+                                 "physical_item_id" in (snapshot.get("fields") or {})):
+        messages.error(request, "Use inventory reconciliation for changes to physical stock or its listings.")
         return redirect("admin:index")
     latest = (
         LogEntry.objects.filter(
@@ -55,7 +61,7 @@ def undo_admin_change(request, entry_id):
                 change_message=[{"changed": {"fields": field_labels(model, snapshot)}}],
                 single_object=True,
             )
-    except (IntegrityError, ValueError):
+    except (IntegrityError, ValueError, UnavailableSelection):
         messages.error(request, "Those previous values could not be restored.")
         return redirect("admin:index")
     messages.success(request, "Restored the previous values.")

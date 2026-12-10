@@ -41,3 +41,6 @@ python-slugify==8.0.4
 gunicorn==21.2.0
 setuptools==75.8.0
 packaging==23.2
+
+# Read the named inventory table from existing Excel workbooks
+openpyxl==3.1.5

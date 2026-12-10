@@ -5,7 +5,7 @@ from django.shortcuts import redirect, render
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib import messages
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.conf import settings
 from django.urls import reverse
 from django.template.loader import render_to_string
@@ -47,7 +47,8 @@ from customer.utils import get_user_wishlist_products, get_order_for_customer
 from store.emails import delivery_payment_url, send_contact_notification_email, send_order_notification_email
 from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
-from store.inventory import PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_items, validate_order_stock, validate_purchase
+from store.inventory import (PurchaseOptions, UnavailableSelection, allocate_order_stock, cart_quantity_limits,
+                             cart_usage, product_cart_context, product_items, validate_order_stock, validate_purchase)
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -1626,8 +1627,8 @@ def band_of_the_week(request):
     ]
 
     future = deal.week_start > BandOfTheWeek._to_week_start(today)
-    cart_lines = session_cart(request).filter(product=product).values_list("size", "model", "qty")
-    variant_context = PurchaseOptions(product, list(product_items().filter(product=product))).detail_context(cart_lines)
+    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
+    variant_context = product_cart_context(inventory, session_cart(request))
     pricing = _product_prices(product, variant_context["sku_data"])
 
     # Weekly history: show last N weeks (e.g., 4) as cards, independent of selected week
@@ -1823,8 +1824,7 @@ def product_detail(request, category_path, product_slug):
         return redirect_old_product(request, category_path, product_slug)
 
     inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
-    cart_lines = session_cart(request).filter(product=product).values_list("size", "model", "qty")
-    variant_context = inventory.detail_context(cart_lines)
+    variant_context = product_cart_context(inventory, session_cart(request))
     choices = variant_context["sku_data"]
     data = request.POST if request.method == "POST" else request.GET
     size, model = data.get("size") or None, data.get("model") or None
@@ -1949,10 +1949,17 @@ def add_to_cart(request):
             return JsonResponse({"error": "Невалидна заявка."}, status=400)
         line = None
 
-    product = Product.objects.select_for_update(no_key=True).filter(pk=product_id).first()
+    # Serialize changes to one existing basket, including its first line for a new listing.
+    cart_id = request.session.get("cart_id")
+    if cart_id:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ["store cart:" + cart_id])
+    product = Product.objects.select_related("physical_item").filter(pk=product_id).first()
     if product is None:
         return JsonResponse({"error": "Продуктът не е намерен."}, status=404)
-    # Serialize updates to the same inventory pool within a cart.
+    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
+    shared = any(option.physical_id for option in inventory.choices.values())
+    other_usage = cart_usage(list(lines.exclude(product=product)))[0] if shared else {}
     siblings = list(lines.filter(product=product).select_for_update().order_by("pk"))
     if item_id:
         line = next((item for item in siblings if item.pk == line.pk), None)
@@ -1976,7 +1983,7 @@ def add_to_cart(request):
         try:
             # A stale sibling must be removable. Validate only the selected product's lines on addition.
             matching = [item for item in siblings if item.pk != line.pk]
-            price = validate_purchase([line, *matching])[0]
+            price = validate_purchase([line, *matching], other_usage=other_usage)[0]
         except UnavailableSelection as exc:
             if change < 0 and line.price is not None:
                 # A cart that became overstocked can be reduced one unit at a time.
@@ -2437,6 +2444,11 @@ def cod_payment(request, order_id):
             return JsonResponse({"message": str(exc)}, status=409)
         if _checkout_reward_key(request, order, "cash_on_delivery", reserve=True) is None:
             return _shipping_quote_changed()
+        try:
+            allocate_order_stock(order)
+        except UnavailableSelection as exc:
+            transaction.set_rollback(True)
+            return JsonResponse({"message": str(exc)}, status=409)
         order.payment_method = "cash_at_pickup" if order.is_pickup else "cash_on_delivery"
         order.payment_status = order.payment_method
         order.order_status = "received"
@@ -2732,6 +2744,11 @@ def _start_card_payment(request, order):
                             or store_models.StripeCheckoutAttempt.objects.filter(pk=latest_attempt.pk, expired=True).exists()
                             or _checkout_reward_key(request, current, "card") != reward_key):
                         return _shipping_quote_changed()
+                    if not current.stock_allocations.exists():
+                        try:
+                            allocate_order_stock(current)
+                        except UnavailableSelection as exc:
+                            return JsonResponse({"message": str(exc)}, status=409)
             return JsonResponse(action)
 
     if stock_error:
@@ -2787,6 +2804,10 @@ def _start_card_payment(request, order):
         if not _order_ready_for_payment(order) or _checkout_reward_key(request, order, "card") != reward_key:
             return _shipping_quote_changed()
 
+        try:
+            allocate_order_stock(order)
+        except UnavailableSelection as exc:
+            return JsonResponse({"message": str(exc)}, status=409)
         order.stripe_checkout_attempts.create(
             session_id=checkout_session.id,
             quoted_shipping_reward=reward_key,
@@ -2864,6 +2885,14 @@ def stripe_payment_verify(request, order_id):
             )
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
                 return _stripe_payment_needs_review(order)
+            if (not order.stock_allocations.exists() and order.order_items.filter(
+                Q(product__physical_item__isnull=False) | Q(product__items__physical_item__isnull=False)
+            ).exists()):
+                try:
+                    allocate_order_stock(order)
+                except UnavailableSelection:
+                    transaction.set_rollback(True)
+                    return _stripe_payment_needs_review(order)
             clear_basket = order.order_status != "awaiting_card_payment"
             if clear_basket:
                 claim_paid_shipping_reward(order, attempt)

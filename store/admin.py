@@ -6,8 +6,6 @@ from django.db import connection, models, transaction
 from django.db.models import Prefetch
 from django import forms
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
-from django.template.response import TemplateResponse
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.template.defaultfilters import linebreaksbr
 from django.urls import path, reverse
@@ -18,10 +16,12 @@ from django.utils.safestring import mark_safe
 from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import CategoryAdminForm, DuplicateProductForm
+from store.inventory_admin import inventory_list
+from store.inventory_review import excluded, listing_excluded
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
-from store.inventory import UnavailableSelection, validate_order_stock
+from store.inventory import UnavailableSelection, allocate_order_stock, validate_order_stock
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
@@ -55,7 +55,34 @@ class MultiFileField(forms.FileField):
         return [super().clean(item, initial) for item in data if item]
 
 
-class ProductAdminForm(forms.ModelForm):
+class StockMappingForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        stock = self.fields.get("quantity") or self.fields.get("stock")
+        if stock and self.instance.physical_item_id and self.instance.physical_item.active:
+            stock.disabled = True
+            stock.label = "Previous listing stock"
+            stock.help_text = f"Available from the physical item: {self.instance.physical_item.quantity}."
+
+    def clean(self):
+        data = super().clean()
+        if "physical_item" not in self.changed_data:
+            return data
+        item = data.get("physical_item")
+        if isinstance(self.instance, store_models.Product):
+            product = self.instance
+        else:
+            product = data.get("product") or getattr(self.instance, "product", None)
+        if self.instance.physical_item_id and self.instance.physical_item.active:
+            self.add_error("physical_item", "Reconcile the current active inventory link before changing it.")
+        elif item and (excluded(item.group_no, item.make, item.item_type)
+                       or (product and listing_excluded(product))
+                       or excluded(data.get("product_no", ""), data.get("name", ""))):
+            self.add_error("physical_item", "iPhone and 400-series choices are excluded from inventory mapping.")
+        return data
+
+
+class ProductAdminForm(StockMappingForm):
     extra_images = MultiFileField(
         required=False,
         label="Extra photos",
@@ -73,11 +100,11 @@ class ProductAdminForm(forms.ModelForm):
         if "items-TOTAL_FORMS" not in self.data:
             has_items = self.instance.pk and self.instance.items.exists()
             if number and has_items:
-                raise forms.ValidationError("Enter the Item No. on each variant.")
-            if not number and not has_items and (self.instance._state.adding or self.instance.item_no):
-                raise forms.ValidationError("Enter an Item No. for this product.")
+                raise forms.ValidationError("Enter the Listing SKU on each variant.")
+            if not number and not has_items and (self.instance._state.adding or self.instance.item_no or self.data.get(self.add_prefix("physical_item"))):
+                raise forms.ValidationError("Enter a Listing SKU for this product.")
         if number and store_models.ProductItem.objects.filter(sku=number).exclude(product_id=self.instance.pk).exists():
-            raise forms.ValidationError("This Item No. belongs to another variant.")
+            raise forms.ValidationError("This Listing SKU belongs to another variant.")
         return number
 
     class Meta:
@@ -110,10 +137,11 @@ class ProductAdmin(iBandsModelAdmin):
     list_display = ["category", "product_no", "name", "view_on_site_link", "image", "price", "sale_price", "on_sale", "featured"]
     list_editable = ["name", "image", "price", "sale_price", "on_sale", "featured"]
     list_filter = ["status", "featured", "on_sale", "promo_type", "category"]
-    search_fields = ["name", "sku", "product_no", "item_no", "items__sku", "category__title"]
+    search_fields = ["name", "sku", "product_no", "item_no", "items__sku", "physical_item__item_no", "items__physical_item__item_no", "category__title"]
     list_select_related = ["category", "category__parent", "category__parent__parent"]
-    readonly_fields = ["view_on_site_link"]
+    readonly_fields = ["view_on_site_link", "base_listing"]
 
+    autocomplete_fields = ["physical_item"]
     form = ProductAdminForm
     inlines = [GalleryInline]
     prepopulated_fields = {"slug": ("name",)}
@@ -121,7 +149,7 @@ class ProductAdmin(iBandsModelAdmin):
 
     fieldsets = (
         (None, {
-            "fields": ("view_on_site_link", "category", "product_no", "item_no", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
+            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "item_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
         }),
         ("Promotion", {
             "fields": ("promo_type", "promo_buy_qty", "promo_get_qty", "promo_label_override"),
@@ -144,36 +172,16 @@ class ProductAdmin(iBandsModelAdmin):
         ]
 
     def inventory_list(self, request):
-        if not (self.has_view_permission(request) and
-                self.admin_site.get_model_admin(store_models.ProductItem).has_view_permission(request)):
-            raise PermissionDenied
-        rows = store_models.Product.objects.select_related("category").prefetch_related("colors").annotate(
-            variant_id=models.F("items__pk"),
-            inventory_number=models.Case(
-                models.When(items__isnull=True, then="item_no"), default="items__sku",
-                output_field=models.CharField(),
-            ),
-            inventory_stock=models.Case(
-                models.When(items__isnull=True, then="stock"), default="items__quantity",
-            ),
-        ).order_by("product_no", "inventory_number", "variant_id")
-        query = request.GET.get("q", "").strip()
-        if query:
-            rows = rows.filter(models.Q(name__icontains=query) | models.Q(product_no__icontains=query)
-                               | models.Q(inventory_number__icontains=query))
-        missing = request.GET.get("missing") == "1"
-        if missing:
-            rows = rows.filter(models.Q(inventory_number__isnull=True) | models.Q(inventory_number=""))
-        page = Paginator(rows, 50).get_page(request.GET.get("page"))
-        variants = store_models.ProductItem.objects.select_related("size").prefetch_related("device_models").in_bulk(
-            [row.variant_id for row in page if row.variant_id]
-        )
-        for row in page:
-            row.inventory_variant = variants.get(row.variant_id)
-        return TemplateResponse(request, "admin/inventory_list.html", {
-            **self.admin_site.each_context(request), "title": "Inventory List",
-            "page": page, "q": query, "missing": missing,
-        })
+        return inventory_list(self.admin_site, request)
+
+    @admin.display(description="Base listing")
+    def base_listing(self, obj):
+        number = obj.product_no if obj else ""
+        if number and number[-1].isalpha() and number[:-1].isdigit():
+            base = store_models.Product.objects.filter(product_no=number[:-1]).first()
+            if base:
+                return format_html('<a href="{}">{} — {}</a>', reverse("admin:store_product_change", args=[base.pk]), base.product_no, base.name)
+        return "—"
 
     def _storefront_path(self, obj):
         if not obj or not obj.pk or not obj.category_id or not obj.slug:
@@ -266,8 +274,8 @@ class ProductAdmin(iBandsModelAdmin):
     def generate_product_items_from_groups(self, request, queryset):
         created_total = 0
         for product in queryset.prefetch_related("model_groups__device_models", "size_group__sizes"):
-            if product.item_no:
-                self.message_user(request, f"{product.product_no}: move its Item No. to a variant before generating more.", messages.WARNING)
+            if product.item_no or product.physical_item_id:
+                self.message_user(request, f"{product.product_no}: move its Listing SKU to a variant before generating more.", messages.WARNING)
                 continue
             sizes_qs = getattr(product.size_group, "sizes", None)
             sizes = list(sizes_qs.all()) if sizes_qs else []
@@ -379,7 +387,7 @@ class CategoryAdmin(iBandsModelAdmin):
     list_filter = ["status", "parent", "is_popular"]
     search_fields = ["title", "sku"]
     list_select_related = ["parent", "parent__parent"]
-    readonly_fields = ["view_on_site_link"]
+    readonly_fields = ["view_on_site_link", "base_listing"]
     fields = (
         "view_on_site_link",
         "title",
@@ -419,6 +427,15 @@ class CategoryAdmin(iBandsModelAdmin):
 
     class Media:
         js = ('assets/js/admin_char_count.js',)
+
+    @admin.display(description="Base listing")
+    def base_listing(self, obj):
+        number = obj.product_no if obj else ""
+        if number and number[-1].isalpha() and number[:-1].isdigit():
+            base = store_models.Product.objects.filter(product_no=number[:-1]).first()
+            if base:
+                return format_html('<a href="{}">{} — {}</a>', reverse("admin:store_product_change", args=[base.pk]), base.product_no, base.name)
+        return "—"
 
     def _storefront_path(self, obj):
         if not obj or not obj.pk or not obj.slug:
@@ -522,9 +539,21 @@ class OrderItemInlineForm(forms.ModelForm):
 class OrderItemInline(admin.TabularInline):
     model = store_models.OrderItem
     form = OrderItemInlineForm
-    fields = OrderItemInlineForm.Meta.fields
+    readonly_fields = ("listing_no", "packed_item_no")
+    fields = (*OrderItemInlineForm.Meta.fields, *readonly_fields)
     autocomplete_fields = ["product"]
     extra = 0
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()):
+            return (*self.readonly_fields, "product", "model", "size", "qty")
+        return self.readonly_fields
+
+    def has_add_permission(self, request, obj):
+        return super().has_add_permission(request, obj) and not (obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()))
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and not (obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()))
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product__category").prefetch_related("product__colors")
@@ -571,6 +600,20 @@ class OrderAdmin(iBandsModelAdmin):
         "stripe_attempts",
         "date",
     ]
+
+    def changeform_view(self, request, *args, **kwargs):
+        try:
+            return super().changeform_view(request, *args, **kwargs)
+        except UnavailableSelection as exc:
+            self.message_user(request, str(exc), messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
+    def changelist_view(self, request, *args, **kwargs):
+        try:
+            return super().changelist_view(request, *args, **kwargs)
+        except UnavailableSelection as exc:
+            self.message_user(request, str(exc), messages.ERROR)
+            return HttpResponseRedirect(request.path)
 
     def get_fields(self, request, obj=None):
         if obj and obj.order_status in store_models.DELIVERY_REVIEW_STATES:
@@ -621,6 +664,11 @@ class OrderAdmin(iBandsModelAdmin):
             else:
                 self.message_user(request, "Имейлът не е изпратен. Цената е запазена. Опитайте отново.", messages.ERROR)
         elif order.payment_method == "cash_on_delivery":
+            try:
+                allocate_order_stock(order)
+            except UnavailableSelection as exc:
+                self.message_user(request, str(exc), messages.ERROR)
+                return
             order.order_status = "received"
             order.payment_status = order.payment_method
             transaction.on_commit(lambda: checkout_views._finish_checkout(None, order, clear_basket=False))
@@ -788,7 +836,7 @@ class OrderAdmin(iBandsModelAdmin):
         for item in obj.order_items.all():
             variant = " ".join(part for part in (item.model or "", item.size or "") if part)
             qty = f"×{item.qty}" if item.qty else ""
-            extra = " ".join(part for part in (variant, qty) if part)
+            extra = " ".join(part for part in (variant, qty, item.packed_item_no) if part)
             lines.append((order_product_label(item.product, link=True), extra))
         if not lines:
             return "-"
@@ -801,10 +849,24 @@ class OrderAdmin(iBandsModelAdmin):
 
 @admin.register(store_models.OrderItem)
 class OrderItemAdmin(iBandsModelAdmin):
-    list_display = ["order", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
+    readonly_fields = ["listing_no", "packed_item_no"]
+    list_display = ["order", "listing_no", "packed_item_no", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
     list_filter = ["order__date"]
-    search_fields = ["order__order_id", "product__name", "product__sku"]
+    search_fields = ["order__order_id", "product__name", "product__sku", "listing_no", "packed_item_no"]
     list_select_related = ["order", "product__category"]
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.order.stock_allocations.exists():
+            return [*self.readonly_fields, "order", "product", "model", "size", "qty"]
+        return self.readonly_fields
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "order":
+            kwargs["queryset"] = store_models.Order.objects.filter(stock_allocations__isnull=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and not (obj and obj.order.stock_allocations.exists())
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("product__colors")
@@ -1003,13 +1065,13 @@ class BandOfTheWeekAdmin(iBandsModelAdmin):
 # -----------------------------
 
 
-class InventoryItemForm(forms.ModelForm):
+class InventoryItemForm(StockMappingForm):
     def clean_sku(self):
         number = self.cleaned_data["sku"]
-        if not number and (self.instance._state.adding or self.instance.sku):
-            raise forms.ValidationError("Enter an Item No. for this variant.")
+        if not number and (self.instance._state.adding or self.instance.sku or self.data.get(self.add_prefix("physical_item"))):
+            raise forms.ValidationError("Enter a Listing SKU for this variant.")
         if number and store_models.Product.objects.filter(item_no=number).exclude(pk=self.instance.product_id).exists():
-            raise forms.ValidationError("This Item No. belongs to another product.")
+            raise forms.ValidationError("This Listing SKU belongs to another product.")
         return number
 
 
@@ -1022,19 +1084,19 @@ class InventoryInlineFormSet(forms.BaseInlineFormSet):
             form.cleaned_data and not form.cleaned_data.get("DELETE") and (form.instance.pk or form.has_changed())
             for form in self.forms
         )
-        if has_items and self.instance.item_no:
-            raise forms.ValidationError("Move the product’s Item No. to a variant and clear it on the product.")
+        if has_items and (self.instance.item_no or self.instance.physical_item_id):
+            raise forms.ValidationError("Move the product’s Listing SKU to a variant and clear it on the product.")
         if not has_items and not self.instance.item_no:
-            needs_number = self.instance._state.adding or self.initial_form_count() > 0
+            needs_number = self.instance._state.adding or self.initial_form_count() > 0 or self.instance.physical_item_id
             if needs_number or store_models.Product.objects.filter(pk=self.instance.pk, item_no__isnull=False).exists():
-                raise forms.ValidationError("Enter an Item No. on the product or add a variant with its own Item No.")
+                raise forms.ValidationError("Enter a Listing SKU on the product or add a variant with its own Listing SKU")
 
 
 class StandaloneVariantForm(InventoryItemForm):
     def clean_product(self):
         product = self.cleaned_data["product"]
-        if product.item_no:
-            raise forms.ValidationError("Edit the product to move its Item No. to its first variant.")
+        if product.item_no or product.physical_item_id:
+            raise forms.ValidationError("Edit the product to move its Listing SKU to its first variant.")
         return product
 
 
@@ -1043,8 +1105,8 @@ class ProductItemInline(admin.TabularInline):
     formset = InventoryInlineFormSet
     model = store_models.ProductItem
     extra = 0
-    fields = ["sku", "quantity", "price_delta", "device_models", "size", "wrist_fit"]
-    autocomplete_fields = ["size", "device_models"]
+    fields = ["sku", "physical_item", "quantity", "price_delta", "device_models", "size", "wrist_fit"]
+    autocomplete_fields = ["physical_item", "size", "device_models"]
 
 
 # Extend Product admin to include ProductItem inline
@@ -1083,13 +1145,20 @@ class ModelGroupAdmin(iBandsModelAdmin):
 @admin.register(store_models.ProductItem)
 class ProductItemAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
-    list_display = ["product", "product_number", "size", "device_models_display", "quantity", "sku", "price_delta"]
+    list_display = ["product", "product_number", "size", "device_models_display", "quantity", "physical_item", "available_stock", "sku", "price_delta"]
     list_editable = ["quantity", "price_delta"]
     list_filter = ["product", "size"]
-    search_fields = ["product__name", "product__sku", "product__product_no", "sku"]
+    search_fields = ["product__name", "product__sku", "product__product_no", "sku", "physical_item__item_no"]
     readonly_fields = ["product_number"]
-    list_select_related = ["product", "size"]
-    autocomplete_fields = ["product", "size", "device_models"]
+    list_select_related = ["product", "size", "physical_item"]
+    autocomplete_fields = ["product", "size", "device_models", "physical_item"]
+
+    def get_changelist_form(self, request, **kwargs):
+        return super().get_changelist_form(request, form=StockMappingForm, **kwargs)
+
+    @admin.display(description="Available stock")
+    def available_stock(self, obj):
+        return obj.physical_item.quantity if obj.physical_item_id and obj.physical_item.active else obj.quantity
 
     @admin.display(description="Product No.", ordering="product__product_no")
     def product_number(self, obj):

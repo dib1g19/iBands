@@ -1,0 +1,67 @@
+from datetime import date
+
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+from openpyxl import load_workbook
+from openpyxl.utils.cell import range_boundaries
+
+from store.models import PhysicalItem
+
+
+HEADERS = ("NO", "ITEM NO", "MAKE", "TYPE", "COLOR", "SIZE", "STOCK")
+SNAPSHOT_FIELDS = ("group_no", "make", "item_type", "color", "size", "excel_balance", "snapshot_date")
+
+
+def read_inventory(path, snapshot):
+    book = load_workbook(path, data_only=True, keep_links=False)
+    try:
+        sheet = book["Inventory List"]
+        left, top, right, bottom = range_boundaries(sheet.tables["InventoryList"].ref)
+        if right - left + 1 < len(HEADERS):
+            raise CommandError("Incomplete InventoryList table.")
+        rows = sheet.iter_rows(min_row=top, max_row=bottom, min_col=left, max_col=left + 6, values_only=True)
+        if tuple(next(rows)) != HEADERS:
+            raise CommandError("InventoryList headers do not match the inventory master.")
+        records = []
+        seen = set()
+        for row_no, values in enumerate(rows, top + 1):
+            if all(value is None for value in values):
+                continue
+            group, number, make, kind, color, size = (str(v).strip() if v is not None else "" for v in values[:6])
+            balance = values[-1]
+            if not group or not number or number.casefold() in seen:
+                raise CommandError(f"Missing identifier or duplicate Item No. on row {row_no}.")
+            if type(balance) not in (int, float) or int(balance) != balance:
+                raise CommandError(f"Invalid cached STOCK on row {row_no}. Recalculate and save in Excel.")
+            seen.add(number.casefold())
+            records.append(PhysicalItem(item_no=number, group_no=group, make=make, item_type=kind,
+                                        color=color, size=size, excel_balance=int(balance), snapshot_date=snapshot,
+                                        description=" ".join(filter(None, (make, kind, color, size)))[:180]))
+        if not records:
+            raise CommandError("InventoryList is empty.")
+        return records
+    finally:
+        book.close()
+
+
+class Command(BaseCommand):
+    help = "Stage inventory metadata and Excel balances from the InventoryList table. Live balances are preserved."
+
+    def add_arguments(self, parser):
+        parser.add_argument("workbook")
+        parser.add_argument("--snapshot-date", type=date.fromisoformat, required=True)
+        parser.add_argument("--dry-run", action="store_true")
+
+    @transaction.atomic
+    def handle(self, workbook, snapshot_date, dry_run, **kwargs):
+        rows = read_inventory(workbook, snapshot_date)
+        existing = {n.casefold(): n for n in PhysicalItem.objects.values_list("item_no", flat=True)}
+        for row in rows:
+            row.item_no = existing.get(row.item_no.casefold(), row.item_no)
+        if PhysicalItem.objects.filter(snapshot_date__gt=snapshot_date).exists():
+            raise CommandError("A newer snapshot has already been imported.")
+        PhysicalItem.objects.bulk_create(rows, update_conflicts=True, unique_fields=["item_no"],
+                                         update_fields=SNAPSHOT_FIELDS, batch_size=250)
+        if dry_run:
+            transaction.set_rollback(True)
+        self.stdout.write(f"{len(rows)} distinct inventory rows verified" + (" (dry run)." if dry_run else " and staged."))

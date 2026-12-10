@@ -1,6 +1,6 @@
 from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Floor, Upper
 from django.core.cache import cache
 from shortuuid.django_fields import ShortUUIDField
@@ -259,7 +259,54 @@ class ProductQuerySet(models.QuerySet):
         )
 
 
-class Product(models.Model):
+class PhysicalItem(models.Model):
+    item_no = models.CharField("Item No.", max_length=64, unique=True)
+    description = models.CharField(max_length=180)
+    quantity = models.PositiveIntegerField("Available stock", default=0)
+
+    group_no = models.CharField("Excel NO", max_length=50, blank=True, db_default="", db_index=True)
+    make = models.CharField(max_length=100, blank=True, db_default="")
+    item_type = models.CharField("Type", max_length=100, blank=True, db_default="")
+    color = models.CharField(max_length=100, blank=True, db_default="")
+    size = models.CharField(max_length=100, blank=True, db_default="")
+    excel_balance = models.IntegerField("Excel balance", null=True, editable=False)
+    snapshot_date = models.DateField(null=True, editable=False)
+    active = models.BooleanField(default=False, db_default=False, editable=False)
+
+    def __str__(self):
+        return f"{self.item_no} — {self.description}"
+
+
+class StockMovement(models.Model):
+    KINDS = [
+        ("receipt", "Receipt"), ("sale", "Off-site sale"), ("b2b", "B2B sale"),
+        ("sample", "Free sample"), ("correction", "Correction"), ("opening", "Reconciled opening balance"),
+    ]
+    item = models.ForeignKey(PhysicalItem, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=KINDS)
+    delta = models.IntegerField("Quantity change")
+    reason = models.CharField(max_length=240)
+    staff = models.ForeignKey(user_models.User, on_delete=models.PROTECT, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reference = models.UUIDField(unique=True)
+
+    def __str__(self):
+        return f"{self.item} ({self.delta:+d})"
+
+
+
+class InventoryMapping(models.Model):
+    physical_item = models.ForeignKey(
+        PhysicalItem, verbose_name="Inventory Item No.", blank=True, null=True,
+        on_delete=models.PROTECT, related_name="+",
+        help_text="Select the physical item staff pack. Staged items use listing stock until their opening balance is recorded.",
+    )
+
+    class Meta:
+        abstract = True
+
+
+class Product(InventoryMapping):
     objects = ProductQuerySet.as_manager()
     name = models.CharField(max_length=255)
     # Optional override for the H1 title on the product detail page
@@ -324,8 +371,8 @@ class Product(models.Model):
     sku = models.CharField(max_length=50, unique=True, verbose_name="SKU")
     product_no = models.CharField("Product No.", max_length=50, unique=True)
     item_no = models.CharField(
-        "Item No.", max_length=64, unique=True, null=True, blank=True,
-        help_text="For a product sold without variants. Otherwise enter an Item No. on each product item.",
+        "Listing SKU", max_length=64, unique=True, null=True, blank=True,
+        help_text="For a product sold without variants. Otherwise set the listing SKU on each variant.",
     )
     slug = models.SlugField(max_length=255, null=True, blank=True)
     # Special product type that allows custom note and multi-device selection
@@ -819,6 +866,14 @@ class Order(models.Model):
     def __str__(self):
         return self.order_id
 
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if self._state.adding or (fields is not None and "order_status" not in fields):
+            return super().save(*args, **kwargs)
+        # Keep the transition and its reservation (or release) in the same transaction.
+        with transaction.atomic():
+            return super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         previous = type(self).objects.filter(pk=self.pk).values("order_status", "payment_status", "shipping_service", "tracking_id").first() if self.pk else None
@@ -924,6 +979,15 @@ class StripeCheckoutAttempt(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class OrderStockAllocation(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="stock_allocations")
+    item = models.ForeignKey(PhysicalItem, on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("order", "item"), name="unique_order_stock_item")]
+
+
 class OrderItem(models.Model):
     order = models.ForeignKey(Order, related_name="order_items", on_delete=models.CASCADE)
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
@@ -932,6 +996,8 @@ class OrderItem(models.Model):
     size = models.CharField(max_length=100, null=True, blank=True)
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     sub_total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    listing_no = models.CharField(max_length=50, blank=True, db_default="", editable=False)
+    packed_item_no = models.CharField(max_length=64, blank=True, db_default="", editable=False)
     # Snapshot of mystery box customizations
     note = models.TextField(null=True, blank=True)
     mystery_device_models = models.JSONField(null=True, blank=True)
@@ -1091,11 +1157,11 @@ class ModelGroup(models.Model):
         return self.name
 
 
-class ProductItem(models.Model):
+class ProductItem(InventoryMapping):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
-    sku = models.CharField("Item No.", max_length=64, unique=True, null=True, blank=True)
+    sku = models.CharField("Listing SKU", max_length=64, unique=True, null=True, blank=True)
     quantity = models.PositiveIntegerField(default=0)
     wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this SKU, including units.")
     price_delta = models.DecimalField(

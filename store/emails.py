@@ -63,6 +63,7 @@ def send_order_notification_email(order, email_heading, email_title, to_email, *
     context = {
         "order": order,
         "order_items": order.order_items.select_related("product__category").prefetch_related("product__colors"),
+        "show_packing_codes": include_staff_label,
         "email_heading": email_heading,
         "email_title": email_title,
         "payment_url": payment_url,

@@ -1,29 +1,38 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <div class="col-12">
+    <nav class="mb-3"><a href="?">Inventory items</a> · <a href="?view=review">Listing match review</a>
+        {% if perms.store.add_stockmovement %} · <a href="{% url 'admin:store_stockmovement_add' %}">Record stock movement</a>{% endif %}
+        {% if perms.store.view_stockmovement %} · <a href="{% url 'admin:store_stockmovement_changelist' %}">Movement history</a>{% endif %}
+    </nav>
     <form method="get" class="form-inline mb-3">
-        <label for="inventory-q" class="mr-2">Product, Product No. or Item No.</label>
-        <input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-3">
-        <label class="mr-3"><input type="checkbox" name="missing" value="1" class="mr-1" {% if missing %}checked{% endif %}> Missing Item No.</label>
+        <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
+        {% if review %}<input type="hidden" name="view" value="review">
+        <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
+            {% for option in statuses %}<option {% if status == option %}selected{% endif %}>{{ option }}</option>{% endfor %}
+        </select>{% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
-    <div class="table-responsive">
-        <table class="table table-striped">
-            <thead><tr><th>Product No.</th><th>Item No.</th><th>Product</th><th>Category</th><th>Color</th><th>Size / device</th><th>Stock</th></tr></thead>
-            <tbody>{% for row in page %}
-                <tr>
-                    <td><a href="{% url 'admin:store_product_change' row.pk %}">{{ row.product_no }}</a></td>
-                    <td><a href="{% if row.variant_id %}{% url 'admin:store_productitem_change' row.variant_id %}{% else %}{% url 'admin:store_product_change' row.pk %}{% endif %}">{{ row.inventory_number|default:"Missing" }}</a></td>
-                    <td>{{ row.name }}</td><td>{{ row.category.title|default:"—" }}</td><td>{{ row.colour_label|default:"—" }}</td>
-                    <td>{{ row.inventory_variant.size.name }} {% for device in row.inventory_variant.device_models.all %}{{ device.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% if not row.inventory_variant.size %}—{% endif %}{% endfor %}</td>
-                    <td>{{ row.inventory_stock|default_if_none:"—" }}</td>
-                </tr>
-            {% empty %}<tr><td colspan="7">No matching inventory items.</td></tr>{% endfor %}</tbody>
-        </table>
-    </div>
-    <nav aria-label="Inventory pages">
-        {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a> · {% endif %}
-        Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} items
+    <div class="table-responsive"><table class="table table-striped">
+    {% if review %}
+        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Inventory Item Nos</th></tr></thead>
+        <tbody>{% for row in page %}<tr>
+            <td><a href="{% if row.variant %}{% url 'admin:store_productitem_change' row.variant.pk %}{% else %}{% url 'admin:store_product_change' row.product.pk %}{% endif %}">{{ row.product.product_no }}</a></td>
+            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{{ row.size|default:"—" }}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status }}</td>
+            <td>{% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+        </tr>{% empty %}<tr><td colspan="6">No matching listings.</td></tr>{% endfor %}</tbody>
+    {% else %}
+        <thead><tr><th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th>Excel balance</th><th>Snapshot date</th><th>Live available</th><th>Linked choices</th></tr></thead>
+        <tbody>{% for item in page %}<tr>
+            <td>{{ item.group_no }}</td><td><a href="{% url 'admin:store_physicalitem_change' item.pk %}">{{ item.item_no }}</a></td>
+            <td>{{ item.make }}</td><td>{{ item.item_type }}</td><td>{{ item.color }}</td><td>{{ item.size }}</td>
+            <td>{{ item.excel_balance|default_if_none:"—" }}</td><td>{{ item.snapshot_date|date:"Y-m-d" }}</td><td>{% if item.active %}{{ item.quantity }}{% else %}Staged{% endif %}</td>
+            <td>{% for product, variant in item.listings %}<a href="{% if variant %}{% url 'admin:store_productitem_change' variant.pk %}{% else %}{% url 'admin:store_product_change' product.pk %}{% endif %}">{{ product.product_no }} · {{ variant.sku|default:product.name }}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+        </tr>{% empty %}<tr><td colspan="10">No matching inventory items.</td></tr>{% endfor %}</tbody>
+    {% endif %}
+    </table></div>
+    <nav aria-label="Inventory pages">{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a> · {% endif %}
+        Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} results
         {% if page.has_next %} · <a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
     </nav>
 </div>

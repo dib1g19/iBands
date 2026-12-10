@@ -12,10 +12,18 @@ def order_status_signal(sender, instance, **kwargs):
     if not instance.pk:
         return
     try:
-        previous = Order.objects.get(pk=instance.pk)
+        rows = Order.objects
+        fields = kwargs.get("update_fields")
+        status_saved = fields is None or "order_status" in fields
+        if status_saved:
+            rows = rows.select_for_update()
+        previous = rows.get(pk=instance.pk)
     except Order.DoesNotExist:
         return
     instance._previous_status = previous.order_status
+    if status_saved and previous.order_status == "canceled" and instance.order_status != "canceled":
+        from .inventory import allocate_order_stock
+        allocate_order_stock(instance)
     if getattr(instance, "_skip_order_email", False):
         return
     if previous.order_status != "shipped" and instance.order_status == "shipped":
@@ -39,6 +47,9 @@ def order_rewards_on_status_change(sender, instance, update_fields=None, **kwarg
     if update_fields is not None and "order_status" not in update_fields:
         return
     previous = getattr(instance, "_previous_status", None)
+    if instance.order_status == "canceled" and previous != "canceled":
+        from .inventory import release_order_stock
+        release_order_stock(instance)
     if not instance.customer_id or previous == instance.order_status:
         return
     if instance.order_status in ("completed", "canceled") or previous == "completed":

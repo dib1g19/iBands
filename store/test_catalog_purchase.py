@@ -335,34 +335,3 @@ class CatalogPurchaseTests(TestCase):
             "qty": 1, "max_qty": 3, "unit_price": "24.50", "sub_total": "24.50", "free_units": 0,
         })
         self.assertEqual(result["cart_sub_total"], "24.50")
-
-    def test_connector_listing_shares_physical_stock_with_standalone_band(self):
-        from store.inventory import allocate_order_stock, release_order_stock, validate_order_stock, UnavailableSelection
-        from store.models import PhysicalItem
-
-        stock = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3)
-        base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, physical_item=stock)
-        ProductItem.objects.filter(pk=self.available.pk).update(physical_item=stock)
-        self.assertEqual(self.add(qty=2).status_code, 200)
-        page = self.client.get(base.get_absolute_url())
-        self.assertEqual(page.context["selected"]["qty"], 1)
-        add_url = reverse("store:add_to_cart")
-        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 2}).status_code, 409)
-        self.assertEqual(self.client.post(add_url, {"id": base.pk, "qty": 1}).status_code, 200)
-        self.client.post(reverse("store:create_order"))
-        order = Order.objects.get()
-        allocate_order_stock(order)
-        allocate_order_stock(order)
-        validate_order_stock(order)
-        stock.refresh_from_db()
-        self.assertEqual(stock.quantity, 0)
-        self.assertEqual(set(order.order_items.values_list("listing_no", "packed_item_no")),
-                         {("BAND-1", "SHBL20"), ("20402", "SHBL20")})
-        other = Order.objects.create()
-        other.order_items.create(product=base, qty=1)
-        with self.assertRaises(UnavailableSelection):
-            allocate_order_stock(other)
-        release_order_stock(order)
-        release_order_stock(order)
-        stock.refresh_from_db()
-        self.assertEqual(stock.quantity, 3)

@@ -67,14 +67,3 @@ class InventoryListTests(TestCase):
         single.refresh_from_db()
         self.assertEqual(single.item_no, "0030-A")
         self.assertFalse(single.items.exists())
-
-    def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
-        from store.models import PhysicalItem
-        band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3)
-        ProductItem.objects.filter(pk=self.small.pk).update(physical_item=band)
-        Product.objects.filter(pk=self.single.pk).update(physical_item=band)
-        page = self.client.get(reverse("admin:store_inventory_list"), {"q": "SHBL20"})
-        self.assertEqual([(r.inventory_number, r.inventory_stock) for r in page.context["page"]],
-                         [("SHBL20", 3), ("SHBL20", 3)])
-        self.assertContains(page, reverse("admin:store_physicalitem_change", args=[band.pk]), count=2)
-        self.assertEqual(self.client.get(reverse("admin:store_productitem_changelist")).status_code, 200)

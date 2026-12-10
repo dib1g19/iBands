@@ -2,6 +2,7 @@ from collections import defaultdict
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
@@ -19,9 +20,13 @@ from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
 REVIEW_PAGE_SIZE = 50
 LINK_CONFLICT = "The listing SKU or mapping conflicts with another record. Check the choice and try again."
+MANUAL_LINK_PREFIX = "Linked listing SKU "
+MANUAL_LINK_TARGET = " to inventory Item No. "
 
 REVIEW_STATUSES = {
     "Linked": "Linked",
+    "manual": "Manually linked",
+    "mine": "Manually linked by me",
     "SKU match": "SKU match",
     "Suggested": "Suggested",
     "Review": "Choose a match",
@@ -74,7 +79,7 @@ def link_review_item(site, request, data):
                 raise ValidationError("Enter a unique Listing SKU for this choice.")
             changes[sku_field] = sku
         model.objects.filter(pk=choice.pk).update(**changes)
-        editor.log_change(request, choice, f"Linked listing SKU {sku} to inventory Item No. {item.item_no}.")
+        editor.log_change(request, choice, f"{MANUAL_LINK_PREFIX}{sku}{MANUAL_LINK_TARGET}{item.item_no}.")
     url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": sku})
     return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
 
@@ -115,6 +120,17 @@ def link_selected_items(site, request):
     return errors
 
 
+def latest_review_links():
+    # The original row buttons and the page save record the same per-choice admin history.
+    entries = LogEntry.objects.filter(
+        action_flag=CHANGE, content_type__app_label="store", content_type__model__in=("product", "productitem"),
+        change_message__startswith=MANUAL_LINK_PREFIX,
+    ).order_by("content_type_id", "object_id", "-pk").distinct("content_type_id", "object_id")
+    return {(model, pk): (message, user_id, time) for model, pk, message, user_id, time in entries.values_list(
+        "content_type__model", "object_id", "change_message", "user_id", "action_time",
+    )}
+
+
 def inventory_list(site, request, *, review=False):
     if not request.user.has_perms(CATALOG_VIEW_PERMISSIONS):
         raise PermissionDenied
@@ -152,8 +168,20 @@ def inventory_list(site, request, *, review=False):
             return HttpResponseRedirect(return_url)
     if review:
         rows = []
+        manual_links = latest_review_links() if status in ("manual", "mine") else None
         for row in listing_review(prefix=prefix):
-            if status == "pending":
+            if manual_links is not None:
+                choice = row["variant"] or row["product"]
+                entry = manual_links.get((choice._meta.model_name, str(choice.pk)))
+                if not entry or not choice.physical_item_id:
+                    continue
+                message, user_id, time = entry
+                if not message.endswith(f"{MANUAL_LINK_TARGET}{choice.physical_item.item_no}."):
+                    continue
+                if status == "mine" and user_id != request.user.pk:
+                    continue
+                row["linked_at"] = time
+            elif status == "pending":
                 if row["status"] == "Linked":
                     continue
             elif status and row["status"] != status:

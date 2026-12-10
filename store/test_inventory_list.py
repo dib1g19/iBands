@@ -89,6 +89,30 @@ class InventoryListTests(TestCase):
         self.assertEqual(self.client.post(url, post).status_code, 403)
         self.assertNotContains(self.client.get(url), "Link selected items")
 
+    def test_manual_review_includes_old_and_new_saves_and_excludes_automatic_or_replaced_links(self):
+        url = reverse("admin:store_listing_match_review")
+        first = PhysicalItem.objects.create(item_no="PACK")
+        other = PhysicalItem.objects.create(item_no="OTHER")
+        self.client.post(url, {"product": self.single.pk, "original_sku": self.single.item_no, "item_no": first.item_no})
+        second_user = get_user_model().objects.create_superuser(username="second", email="second@example.com")
+        self.client.force_login(second_user)
+        key = f"{self.group.pk}:{self.small.pk}"
+        self.client.post(url, {"action": "link_selected", "row": [key], f"original-{key}": self.small.sku,
+                               f"selected-{key}": first.item_no})
+        ProductItem.objects.filter(pk=self.large.pk).update(physical_item=first)
+        ProductItem.objects.filter(pk=self.small.pk).update(sku="REVISED")
+        all_manual = self.client.get(url, {"status": "manual"})
+        self.assertEqual(all_manual.context["page"].paginator.count, 2)
+        self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.single.pk]))
+        self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.group.pk]))
+        self.assertContains(all_manual, reverse("admin:store_productitem_change", args=[self.small.pk]))
+        self.assertNotContains(all_manual, reverse("admin:store_productitem_change", args=[self.large.pk]))
+        mine = self.client.get(url, {"status": "mine"})
+        self.assertEqual([r["sku"] for r in mine.context["page"]], ["REVISED"])
+        self.assertEqual(self.client.get(url, {"status": "mine", "q": "missing"}).context["page"].paginator.count, 0)
+        ProductItem.objects.filter(pk=self.small.pk).update(physical_item=other)
+        self.assertEqual(self.client.get(url, {"status": "mine"}).context["page"].paginator.count, 0)
+
     def test_catalog_menu_and_item_details_use_one_inventory_list(self):
         master = reverse("admin:store_inventory_list")
         review = reverse("admin:store_listing_match_review")

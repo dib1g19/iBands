@@ -17,6 +17,7 @@ from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import CategoryAdminForm, DuplicateProductForm
 from store.inventory_admin import inventory_list
+from store.inventory_review import link_exact_matches
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
@@ -59,6 +60,11 @@ class StockMappingForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if "physical_item" in self.fields:
             self.fields["physical_item"].help_text = "Select the inventory item staff pack for this listing choice."
+
+
+def match_after_catalog_save(product_id):
+    # Inline variants, colors and compatible models must all be saved before matching.
+    transaction.on_commit(lambda: link_exact_matches(product_id=product_id, apply=True))
 
 
 class ProductAdminForm(StockMappingForm):
@@ -249,6 +255,10 @@ class ProductAdmin(iBandsModelAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         add_gallery_uploads(form.instance, form.cleaned_data.get("extra_images"))
+        if (not change or {"product_no", "item_no", "name", "colors"}.intersection(form.changed_data)
+                or any({"sku", "size", "device_models", "DELETE"}.intersection(inline.changed_data)
+                       for fs in formsets if fs.model is store_models.ProductItem for inline in fs.forms)):
+            match_after_catalog_save(form.instance.pk)
 
     def generate_product_items_from_groups(self, request, queryset):
         created_total = 0
@@ -1144,6 +1154,11 @@ class ProductItemAdmin(iBandsModelAdmin):
     readonly_fields = ["product_number", "temporary_stock"]
     list_select_related = ["product", "size", "physical_item"]
     autocomplete_fields = ["product", "size", "device_models", "physical_item"]
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        if not change or {"product", "sku", "size", "device_models"}.intersection(form.changed_data):
+            match_after_catalog_save(form.instance.product_id)
 
     @admin.display(description="Product No.", ordering="product__product_no")
     def product_number(self, obj):

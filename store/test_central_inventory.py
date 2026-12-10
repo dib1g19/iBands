@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.worksheet.table import Table
 
 from store.inventory import record_packing_codes
-from store.inventory_review import listing_review
+from store.inventory_review import inventory_fit, link_exact_matches, listing_review
 from store.management.commands.import_inventory import HEADERS
 from store.models import Category, DeviceModel, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
@@ -40,6 +40,8 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(self.item.quantity, 3)
 
     def test_repeat_import_refreshes_only_excel_fields(self):
+        listing = Product.objects.create(product_no="20402S", name="Blue")
+        variant = ProductItem.objects.create(product=listing, sku="BLUE22", size=Size.objects.create(name="22 mm"))
         with TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.xlsx"
             for balance in [100, 8]:
@@ -51,11 +53,18 @@ class InventoryWorkflowTests(TestCase):
                 sheet.append(["20402", "BLUE22", "Universal", "HexaBand", "Blue", "22 mm", 2])
                 sheet.add_table(Table(displayName="InventoryList", ref="A1:G3"))
                 book.save(path)
+                if balance == 100:
+                    call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10), dry_run=True)
+                    variant.refresh_from_db()
+                    self.assertIsNone(variant.physical_item_id)
+                    self.assertFalse(PhysicalItem.objects.filter(item_no="BLUE22").exists())
                 call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10))
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.excel_balance, self.item.active), (3, 8, True))
         self.assertEqual(PhysicalItem.objects.count(), 2)
         staged = PhysicalItem.objects.get(item_no="BLUE22")
+        variant.refresh_from_db()
+        self.assertEqual(variant.physical_item_id, staged.pk)
         self.assertFalse(staged.active)
         self.assertContains(self.client.get(reverse("admin:store_inventory_list")), "BLUE22")
 
@@ -104,6 +113,79 @@ class InventoryWorkflowTests(TestCase):
         rows = list(listing_review())
         self.assertEqual([r["status"] for r in rows], ["Linked", "Review", "Unmatched"])
         self.assertEqual(rows[1]["candidates"], [self.item])
+
+    def test_exact_watch_choices_link_once_and_keep_packing_and_stock_values(self):
+        product = Product.objects.create(product_no="10101", name="Black")
+        small = DeviceModel.objects.create(name="Series 10/11/12 42mm")
+        large = DeviceModel.objects.create(name="Series 1/2/3 42mm")
+        variants = []
+        for sku, length, family, watch in [
+            ("ASBS", "S/M", "Small", small), ("ASBL", "S/M", "Large", large),
+            ("ASBSM", "M/L", "Small", small), ("ASBLM", "M/L", "Large", large),
+        ]:
+            item = PhysicalItem.objects.create(group_no="10101", item_no=sku, make="Apple",
+                                              color="Black", size=f"{family} {length}", quantity=2)
+            size, _ = Size.objects.get_or_create(name=length)
+            v = ProductItem.objects.create(product=product, sku=sku.lower(), size=size, quantity=9)
+            v.device_models.add(watch)
+            variants.append((v, item))
+        self.assertEqual(link_exact_matches(), 4)
+        self.assertFalse(product.items.filter(physical_item__isnull=False).exists())
+        variants[0][0].device_models.add(large)
+        self.assertEqual(link_exact_matches(apply=True), 3)
+        variants[0][0].device_models.remove(large)
+        self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
+        self.assertEqual(link_exact_matches(apply=True), 0)
+        for v, item in variants:
+            v.refresh_from_db()
+            item.refresh_from_db()
+            self.assertEqual((v.physical_item_id, v.sku, v.quantity, item.quantity),
+                             (item.pk, item.item_no.lower(), 9, 2))
+
+    def test_exact_codes_with_conflicts_or_missing_evidence_stay_in_review(self):
+        product = Product.objects.create(product_no="10101", name="Black", item_no="ASBS")
+        item = PhysicalItem.objects.create(group_no="10102", item_no="ASBS", color="Blue", make="Apple", size="Small S/M")
+        row = next(listing_review(prefix="10101"))
+        self.assertEqual(row["status"], "Review")
+        for reason in ["Product No.", "Color", "Size"]:
+            self.assertIn(reason, row["reason"])
+        self.assertEqual(link_exact_matches(apply=True), 0)
+        item.group_no, item.color, item.size = product.product_no, "Black", ""
+        item.save()
+        PhysicalItem.objects.create(item_no="asbs", group_no=product.product_no, color="Black")
+        self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 0)
+        product.refresh_from_db()
+        self.assertIsNone(product.physical_item_id)
+
+    def test_plus_case_widths_and_different_connector_ends(self):
+        for make, inventory, devices, size, expected in [
+            ("Samsung", "S24", ["S24 +"], "", False), ("Samsung", "S24+", ["S24 plus"], "", True),
+            ("iPhone", "14 plus | 13pm", ["iPhone 13 Pro Max", "iPhone 14 plus"], "", True),
+            ("iPhone", "14 plus | 13pm", ["iPhone 13 Pro"], "", False),
+            ("Case", "40mm | 41mm", ["Series 4/5/6/SE/SE2/SE3 40mm", "Series 7/8/9 41mm"], "", True),
+            ("Apple", "Small M/L", ["Series 10/11/12 42mm"], "S/M", False),
+            ("Apple", "Small", ["Series 13 42mm"], "", False),
+            ("Connector", "20 -> 22", [], "20mm към 22mm", True),
+            ("Connector", "20 -> 22", [], "22mm към 20mm", False),
+            ("Samsung", "22mm", [], "2.2mm", False),
+        ]:
+            with self.subTest(make=make, inventory=inventory, devices=devices, size=size):
+                item = PhysicalItem(make=make, size=inventory)
+                self.assertEqual(inventory_fit(item, devices, size, make in ("Samsung", "iPhone") and bool(devices)), expected)
+
+    def test_admin_saving_device_models_auto_links_variant(self):
+        product = Product.objects.create(product_no="10101", name="Black")
+        item = PhysicalItem.objects.create(group_no="10101", item_no="ASBS", color="Black", make="Apple", size="Small S/M")
+        variant = ProductItem.objects.create(product=product, sku="ASBS")
+        size = Size.objects.create(name="S/M")
+        watch = DeviceModel.objects.create(name="Series 10/11/12 42mm")
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("admin:store_productitem_change", args=[variant.pk]), {
+                "product": product.pk, "sku": variant.sku, "size": size.pk, "device_models": [watch.pk],
+            })
+        self.assertEqual(response.status_code, 302)
+        variant.refresh_from_db()
+        self.assertEqual(variant.physical_item_id, item.pk)
 
     def test_phone_match_requires_every_device_and_allows_linking(self):
         item = PhysicalItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")

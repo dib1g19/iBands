@@ -5,6 +5,7 @@ from django.db import transaction
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
+from store.inventory_review import link_exact_matches
 from store.models import PhysicalItem
 
 
@@ -62,6 +63,8 @@ class Command(BaseCommand):
             raise CommandError("A newer snapshot has already been imported.")
         PhysicalItem.objects.bulk_create(rows, update_conflicts=True, unique_fields=["item_no"],
                                          update_fields=SNAPSHOT_FIELDS, batch_size=250)
+        links = link_exact_matches(apply=not dry_run)
         if dry_run:
             transaction.set_rollback(True)
         self.stdout.write(f"{len(rows)} distinct inventory rows verified" + (" (dry run)." if dry_run else " and imported."))
+        self.stdout.write(f"{links} exact listing links " + ("available." if dry_run else "saved."))

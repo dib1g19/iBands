@@ -3,7 +3,7 @@
 <div class="col-12">
     <nav class="mb-3"><a href="?">Inventory items</a> · <a href="?view=review&amp;status=pending">Listing match review</a>
     </nav>
-    {% if review %}<p>Link each website choice to the Item No. staff pack. You can link several choices to the same item.</p>
+    {% if review %}<p>Exact matches link automatically on inventory imports and catalog edits. Review the remaining choices and select the Item No. staff pack.</p>
     {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
@@ -21,7 +21,7 @@
         <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Item to pack</th></tr></thead>
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
-            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status_label }}</td>
+            <td>{{ row.product.category.title }} {{ row.product.name }}</td><td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td><td>{{ row.sku|default:"—" }}</td><td>{{ row.status_label }}{% if row.reason %}<br><small>{{ row.reason }}</small>{% endif %}</td>
             <td>
                 {% if row.can_link %}
                     {% if row.suggestion %}

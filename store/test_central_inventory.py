@@ -173,6 +173,64 @@ class InventoryWorkflowTests(TestCase):
                 item = PhysicalItem(make=make, size=inventory)
                 self.assertEqual(inventory_fit(item, devices, size, make in ("Samsung", "iPhone") and bool(devices)), expected)
 
+    def test_luminous_bands_match_the_type_and_color_together(self):
+        category = Category.objects.create(title="Silicone band", sku="SIL", slug="silicone")
+        product = Product.objects.create(product_no="10110", name="Luminous Green", category=category)
+        watch = DeviceModel.objects.create(name="Series 1/2/3 42mm")
+        choice = ProductItem.objects.create(product=product, sku="ASLGL")
+        choice.device_models.add(watch)
+        item = PhysicalItem.objects.create(group_no="10110", item_no="ASLGL", make="Apple",
+                                          item_type="Silicone", color="Green", size="Large")
+        self.assertEqual(link_exact_matches(product_id=product.pk), 0)
+        item.item_type = "Silicone Luminous"
+        item.size = "Small"
+        item.save()
+        self.assertEqual(link_exact_matches(product_id=product.pk), 0)
+        item.size = "Large"
+        item.save()
+        self.assertEqual(link_exact_matches(apply=True), 1)
+        choice.refresh_from_db()
+        self.assertEqual(choice.physical_item_id, item.pk)
+
+    def test_connector_sku_needs_a_documented_conversion_and_preserves_listing_sku(self):
+        product = Product.objects.create(product_no="24901G", name="Black")
+        choice = ProductItem.objects.create(product=product, sku="B20G", size=Size.objects.create(name="22 mm"))
+        item = PhysicalItem.objects.create(group_no="24901", item_no="B20", make="Samsung", color="Black", size="20mm")
+        adapter = PhysicalItem.objects.create(item_no="CONNECTOR", make="Connector", item_type="Quickfit", size="22 -> 20")
+        self.assertEqual(link_exact_matches(product_id=product.pk), 0)
+        adapter.size = "20 -> 22"
+        adapter.save()
+        conflict = PhysicalItem.objects.create(group_no="24902", item_no="B20G", color="Black", size="22mm")
+        self.assertEqual(link_exact_matches(apply=True), 0)
+        conflict.delete()
+        self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
+        choice.refresh_from_db()
+        self.assertEqual((choice.sku, choice.physical_item_id), ("B20G", item.pk))
+        self.assertEqual(link_exact_matches(apply=True), 0)
+
+    def test_apple_adapter_checks_every_watch_family_and_snapfit_keeps_conflicting_codes_for_review(self):
+        item = PhysicalItem.objects.create(group_no="20402", item_no="SHBL22", make="Samsung", size="22mm", color="Blue")
+        product = Product.objects.create(product_no="20402A", name="Blue")
+        choice = ProductItem.objects.create(product=product, sku="SHBL22A")
+        choice.device_models.add(DeviceModel.objects.create(name="Series 1/2/3 42mm"),
+                                 DeviceModel.objects.create(name="Series 10/11/12 42mm"))
+        PhysicalItem.objects.create(item_no="CL", make="Connector", item_type="Apple Watch", size="22 -> 42/44/45/49")
+        self.assertEqual(link_exact_matches(product_id=product.pk), 0)
+        PhysicalItem.objects.create(item_no="CS", make="Connector", item_type="Apple Watch", size="22 -> 38/40/41")
+        self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
+        choice.refresh_from_db()
+        self.assertEqual(choice.physical_item_id, item.pk)
+
+        product = Product.objects.create(product_no="20901", name="Black")
+        choice = ProductItem.objects.create(product=product, sku="SSFBS", size=Size.objects.create(name="20mm"))
+        item = PhysicalItem.objects.create(group_no="20902", item_no="SSFB20", size="20mm", make="Samsung", color="White")
+        self.assertEqual(link_exact_matches(product_id=product.pk), 0)
+        item.group_no, item.color = "20901", "Black"
+        item.save()
+        self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
+        choice.refresh_from_db()
+        self.assertEqual(choice.physical_item_id, item.pk)
+
     def test_admin_saving_device_models_auto_links_variant(self):
         product = Product.objects.create(product_no="10101", name="Black")
         item = PhysicalItem.objects.create(group_no="10101", item_no="ASBS", color="Black", make="Apple", size="Small S/M")

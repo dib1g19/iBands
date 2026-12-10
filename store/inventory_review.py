@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.db.models.functions import Lower
 
 from store.models import PhysicalItem, Product, ProductItem
@@ -15,7 +15,8 @@ def normalized(value):
 
 def color_key(value):
     # Alternate spellings present in the imported Inventory List.
-    spelling = {"levender": "lavender", "levander": "lavender", "pistacio": "pistachio", "orignal": "original"}
+    spelling = {"levender": "lavender", "levander": "lavender", "pistacio": "pistachio",
+                "orignal": "original", "platinium": "platinum", "gray": "grey"}
     return normalized(" ".join(spelling.get(word, word) for word in value.casefold().split()))
 
 
@@ -68,12 +69,76 @@ def model_key(label, make):
     return key
 
 
-def color_matches(item, display_colors, tags, name):
+def color_matches(item, display_colors, tags, name, category):
     color = re.sub(r"\s*\([^()]+\)\s*$", "", item.color)
     if not color:
         return not tags
     key = color_key(color)
-    return key in display_colors or (normalized(name) == normalized(item.item_type) and tags == {key})
+    if key in display_colors or (normalized(name) == normalized(item.item_type) and tags == {key}):
+        return True
+    family = re.sub(r"\s+(band|loop)$", "", category.strip(), flags=re.I)
+    if color_key(f"{family} {name}") == color_key(f"{item.item_type} {color}"):
+        # The website calls it "Silicone band / Luminous Green", Excel "Silicone Luminous / Green".
+        return True
+    if color_key(family) != color_key(item.item_type):
+        return False
+    if tags == {key} and (color_key(name), key) in {("midnightblue", "midnight"), ("whitesand", "white")}:
+        return True
+    shade = re.fullmatch(r"(.+) (light|dark)", color, re.I)
+    if shade and color_key(name) == color_key(f"{shade[2]} {shade[1]}"):
+        return True
+    # Elite records list the buckle color first, e.g. "Titanium Blue".
+    if item.make.casefold() == "apple" and family.casefold() == "elite":
+        buckle = re.fullmatch(r"(.+) (black|titanium) buckle", name, re.I)
+        return bool(buckle and key == color_key(f"{buckle[2]} {buckle[1]}"))
+    return False
+
+
+def band_packing_code(product_no, variant):
+    """Recognize the catalog's platform suffixes and its S/L labels for 20/22 mm bands."""
+    number = re.fullmatch(r"\d+([agsu]?)", product_no, re.I)
+    if not number or not variant.sku:
+        return ""
+    sku = variant.sku.lower()
+    platform = number[1].lower()
+    suffix = "s" if platform in ("", "u") else platform
+    if sku.endswith(suffix) and re.search(r"\d+.$", sku):
+        return sku[:-1]
+    if not platform and variant.size_id and not variant.device_models.all():
+        width = size_key(variant.size.name)
+        if (sku[-1], width) in {("s", "20mm"), ("l", "22mm")} and re.search(r"[^\d][sl]$", sku):
+            return sku[:-1] + width[:-2]
+    return ""
+
+
+def band_fit(item, product_no, devices, size, connectors):
+    # The code specifies the source band width. The listing specifies the destination.
+    millimeters = re.fullmatch(r"(\d+)mm", size_key(item.size))
+    number = re.fullmatch(r"\d+([agsu]?)", product_no, re.I)
+    if not number or not millimeters or item.make.casefold() not in {"samsung", "garmin"}:
+        return False
+    source = millimeters[1]
+    if not re.search(rf"(?<!\d){source}$", item.item_no):
+        return False
+    platform = number[1].lower()
+    if not devices:
+        target = re.fullmatch(r"(\d+)mm", size_key(size))
+        if platform == "g":
+            return bool(target and ("quickfit", source, target[1]) in connectors)
+        return platform in {"", "s"} and size_key(size) == size_key(item.size)
+    if size:
+        return False
+    if platform in {"s", "u"} and devices == ["Samsung Galaxy Watch Ultra"]:
+        return ("samsung ultra", source, "ultra") in connectors
+    if platform in {"", "a"}:
+        # Inventory Main names these two Apple adapter families using the older case widths.
+        sockets = {"small": "38/40/41", "large": "42/44/45/49"}
+        for device in devices:
+            case = watch_case(device)
+            if not case or ("apple watch", source, sockets[case[0]]) not in connectors:
+                return False
+        return True
+    return False
 
 
 def inventory_fit(item, devices, size_label, phone):
@@ -122,22 +187,29 @@ def listing_review(*, prefix="", product_id=None, lock=False):
         products = products.select_for_update(of=("self",), no_key=True)
         choices = choices.select_for_update(of=("self",), no_key=True)
     products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices)))
+    packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
+                     if v.sku and not v.physical_item_id}
     inventory = PhysicalItem.objects.order_by("item_no")
     if product_id is not None:
         # A product save only needs inventory rows whose codes it could actually link.
         codes = {(v.sku or "").lower() for p in products for v in p.items.all()}
         codes.update((p.item_no or "").lower() for p in products)
-        inventory = inventory.annotate(code=Lower("item_no")).filter(code__in=codes - {""})
+        codes.update(packing_codes.values())
+        inventory = inventory.annotate(code=Lower("item_no")).filter(Q(code__in=codes - {""}) | Q(make__iexact="Connector"))
     by_group = defaultdict(list)
     by_code = defaultdict(list)
     by_description = defaultdict(list)
+    connectors = set()
     for item in inventory:
+        if item.make.casefold() == "connector" and (ends := connector_size(item.size)):
+            connectors.add((item.item_type.strip().casefold(), *ends))
         by_group[item.group_no.casefold()].append(item)
         by_code[item.item_no.casefold()].append(item)
         by_description[normalized(item.item_type), normalized(item.color)].append(item)
     for product in products:
         phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
-        title = normalized(product.category.title if product.category_id else product.name)
+        category = product.category.title if product.category_id else product.name
+        title = normalized(category)
         tags = {color_key(c.name_en) for c in product.colors.all()}
         labels = [product.name, product.name.rsplit(" - ", 1)[-1], *re.findall(r'["“]([^"”]+)["”]', product.name)]
         colors = tags | {normalized(label) for label in labels}
@@ -161,19 +233,24 @@ def listing_review(*, prefix="", product_id=None, lock=False):
                 groups = linked_groups if phone and linked_groups else {group}
                 pool = [item for key in sorted(groups) for item in by_group.get(key, [])]
                 codes = by_code.get(sku.casefold(), [])
+                band_code = packing_codes.get(variant.pk, "") if variant and not codes else ""
+                if band_code:
+                    codes = by_code.get(band_code, [])
                 exact = codes[0] if len(codes) == 1 else None
                 if not pool:
                     pool = [i for color in colors for i in by_description.get((title, color), [])]
 
-                matches = [i for i in pool if color_matches(i, display_colors, tags, product.name) and inventory_fit(i, devices, size, phone)]
+                matches = [i for i in pool if color_matches(i, display_colors, tags, product.name, category)
+                           and inventory_fit(i, devices, size, phone)]
                 candidates = list(dict.fromkeys(codes + (matches or pool)))
                 if exact:
                     reasons = []
                     if groups != {exact.group_no.casefold()}:
-                        reasons.append("Product No. and inventory group differ")
-                    if not color_matches(exact, display_colors, tags, product.name):
-                        reasons.append("Color differs or is missing")
-                    if not inventory_fit(exact, devices, size, phone):
+                        reasons.append(f"Product No. differs from inventory group {exact.group_no}")
+                    if not color_matches(exact, display_colors, tags, product.name, category):
+                        reasons.append(f'Color differs from inventory “{exact.color}”' if exact.color else "Color is blank in inventory")
+                    fits = not band_code and inventory_fit(exact, devices, size, phone)
+                    if not fits and not (variant and band_fit(exact, product.product_no, devices, size, connectors)):
                         reasons.append("Size or compatible models differ or are missing")
                     if variants and (product.physical_item_id or product.item_no):
                         reasons.append("The parent listing also has a SKU or packing item")

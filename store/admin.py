@@ -59,7 +59,10 @@ class StockMappingForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if "physical_item" in self.fields:
-            self.fields["physical_item"].help_text = "Select the inventory item staff pack for this listing choice."
+            self.fields["physical_item"].help_text = (
+                "For products without variants. If the product has variants, select the Item No. on each variant."
+                if isinstance(self.instance, store_models.Product) else "Select the item staff pack for this variant."
+            )
 
 
 def match_after_catalog_save(product_id):
@@ -77,19 +80,7 @@ class ProductAdminForm(StockMappingForm):
     def clean_product_no(self):
         number = self.cleaned_data["product_no"]
         if self.instance._state.adding and store_models.Product.objects.filter(sku=number).exists():
-            raise forms.ValidationError("This number is already used by a catalog SKU.")
-        return number
-
-    def clean_item_no(self):
-        number = self.cleaned_data["item_no"]
-        if "items-TOTAL_FORMS" not in self.data:
-            has_items = self.instance.pk and self.instance.items.exists()
-            if number and has_items:
-                raise forms.ValidationError("Enter the Listing SKU on each variant.")
-            if not number and not has_items and (self.instance._state.adding or self.instance.item_no or self.data.get(self.add_prefix("physical_item"))):
-                raise forms.ValidationError("Enter a Listing SKU for this product.")
-        if number and store_models.ProductItem.objects.filter(sku=number).exclude(product_id=self.instance.pk).exists():
-            raise forms.ValidationError("This Listing SKU belongs to another variant.")
+            raise forms.ValidationError("This Product No. is already in use.")
         return number
 
     class Meta:
@@ -134,7 +125,7 @@ class ProductAdmin(iBandsModelAdmin):
 
     fieldsets = (
         (None, {
-            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "item_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "temporary_stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
+            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "temporary_stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
         }),
         ("Promotion", {
             "fields": ("promo_type", "promo_buy_qty", "promo_get_qty", "promo_label_override"),
@@ -218,7 +209,7 @@ class ProductAdmin(iBandsModelAdmin):
 
         for product in qs:
             for _ in range(number):
-                sku, n = copy_sku(product.sku)
+                sku, n = copy_sku(product.product_no)
                 new_product = store_models.Product(
                     sku=sku,
                     product_no=sku,
@@ -257,16 +248,16 @@ class ProductAdmin(iBandsModelAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         add_gallery_uploads(form.instance, form.cleaned_data.get("extra_images"))
-        if (not change or {"product_no", "item_no", "name", "colors"}.intersection(form.changed_data)
-                or any({"sku", "size", "device_models", "DELETE"}.intersection(inline.changed_data)
+        if (not change or {"product_no", "name", "category", "colors"}.intersection(form.changed_data)
+                or any({"size", "device_models", "DELETE"}.intersection(inline.changed_data)
                        for fs in formsets if fs.model is store_models.ProductItem for inline in fs.forms)):
             match_after_catalog_save(form.instance.pk)
 
     def generate_product_items_from_groups(self, request, queryset):
         created_total = 0
         for product in queryset.prefetch_related("model_groups__device_models", "size_group__sizes"):
-            if product.item_no or product.physical_item_id:
-                self.message_user(request, f"{product.product_no}: move its Listing SKU to a variant before generating more.", messages.WARNING)
+            if product.physical_item_id:
+                self.message_user(request, f"{product.product_no}: clear the product’s Item No. before generating variants.", messages.WARNING)
                 continue
             sizes_qs = getattr(product.size_group, "sizes", None)
             sizes = list(sizes_qs.all()) if sizes_qs else []
@@ -362,9 +353,9 @@ class ProductAdmin(iBandsModelAdmin):
                     sku_obj.device_models.add(*models_in_group)
                     created_total += 1
 
-        self.message_user(request, f"Generated {created_total} ProductItem rows.")
+        self.message_user(request, f"Generated {created_total} variants.")
 
-    generate_product_items_from_groups.short_description = "Generate SKUs from size/model groups"
+    generate_product_items_from_groups.short_description = "Generate variants from size and device groups"
 
     class Media:
         js = ('assets/js/admin_char_count.js',)
@@ -582,7 +573,7 @@ class OrderAdmin(iBandsModelAdmin):
     list_display = ["order_id", "view_on_site_link", "items_summary", "recipient_name", "total", "order_status", "payment_method", "shipping_service", "tracking_id", "date"]
     list_editable = [ "order_status", "shipping_service", "tracking_id"]
     list_filter = ["payment_status", "order_status"]
-    search_fields = ["order_id", "customer__username", "customer__email", "order_items__product__name", "order_items__product__sku"]
+    search_fields = ["order_id", "customer__username", "customer__email", "order_items__product__name", "order_items__product__sku", "order_items__listing_no", "order_items__packed_item_no"]
     list_select_related = ["address"]
 
     inlines = [OrderItemInline]
@@ -1062,21 +1053,6 @@ class BandOfTheWeekAdmin(iBandsModelAdmin):
         return product_path_label(obj.product, link=True)
 
 
-# -----------------------------
-# New admin registrations for SKU refactor
-# -----------------------------
-
-
-class InventoryItemForm(StockMappingForm):
-    def clean_sku(self):
-        number = self.cleaned_data["sku"]
-        if not number and (self.instance._state.adding or self.instance.sku or self.data.get(self.add_prefix("physical_item"))):
-            raise forms.ValidationError("Enter a Listing SKU for this variant.")
-        if number and store_models.Product.objects.filter(item_no=number).exclude(pk=self.instance.product_id).exists():
-            raise forms.ValidationError("This Listing SKU belongs to another product.")
-        return number
-
-
 class InventoryInlineFormSet(forms.BaseInlineFormSet):
     def clean(self):
         super().clean()
@@ -1086,29 +1062,25 @@ class InventoryInlineFormSet(forms.BaseInlineFormSet):
             form.cleaned_data and not form.cleaned_data.get("DELETE") and (form.instance.pk or form.has_changed())
             for form in self.forms
         )
-        if has_items and (self.instance.item_no or self.instance.physical_item_id):
-            raise forms.ValidationError("Move the product’s Listing SKU to a variant and clear it on the product.")
-        if not has_items and not self.instance.item_no:
-            needs_number = self.instance._state.adding or self.initial_form_count() > 0 or self.instance.physical_item_id
-            if needs_number or store_models.Product.objects.filter(pk=self.instance.pk, item_no__isnull=False).exists():
-                raise forms.ValidationError("Enter a Listing SKU on the product or add a variant with its own Listing SKU")
+        if has_items and self.instance.physical_item_id:
+            raise forms.ValidationError("Select the Item No. on each variant and clear it on the product.")
 
 
-class StandaloneVariantForm(InventoryItemForm):
+class StandaloneVariantForm(StockMappingForm):
     def clean_product(self):
         product = self.cleaned_data["product"]
-        if product.item_no or product.physical_item_id:
-            raise forms.ValidationError("Edit the product to move its Listing SKU to its first variant.")
+        if product.physical_item_id:
+            raise forms.ValidationError("Edit the product to move its Item No. to a variant.")
         return product
 
 
 class ProductItemInline(admin.TabularInline):
-    form = InventoryItemForm
+    form = StockMappingForm
     formset = InventoryInlineFormSet
     model = store_models.ProductItem
     extra = 0
     readonly_fields = ["temporary_stock"]
-    fields = ["sku", "physical_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
+    fields = ["physical_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
     autocomplete_fields = ["physical_item", "size", "device_models"]
 
 
@@ -1148,7 +1120,7 @@ class ModelGroupAdmin(iBandsModelAdmin):
 @admin.register(store_models.ProductItem)
 class ProductItemAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
-    list_display = ["product", "product_number", "size", "device_models_display", "physical_item", "temporary_stock", "sku", "price_delta"]
+    list_display = ["product", "product_number", "size", "device_models_display", "physical_item", "temporary_stock", "price_delta"]
     list_editable = ["price_delta"]
     exclude = ["quantity"]
     list_filter = ["product", "size"]
@@ -1159,7 +1131,7 @@ class ProductItemAdmin(iBandsModelAdmin):
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        if not change or {"product", "sku", "size", "device_models"}.intersection(form.changed_data):
+        if not change or {"product", "size", "device_models"}.intersection(form.changed_data):
             match_after_catalog_save(form.instance.product_id)
 
     @admin.display(description="Product No.", ordering="product__product_no")

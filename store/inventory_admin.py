@@ -20,15 +20,16 @@ from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
 REVIEW_PAGE_SIZE = 50
-LINK_CONFLICT = "The listing SKU or mapping conflicts with another record. Check the choice and try again."
+LINK_CONFLICT = "The inventory link conflicts with another record. Check the choice and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
 MANUAL_LINK_TARGET = " to inventory Item No. "
 REVIEW_NOTE = "\nBefore linking: "
 
 REVIEW_STATUSES = {
     "Linked": "Linked",
+    "number": "Product No. differs from Excel",
     "manual": "Manually linked",
-    "SKU match": "SKU match",
+    "SKU match": "Matching Item No.",
     "Suggested": "Suggested",
     "Review": "Choose a match",
     "Unmatched": "No suggestion",
@@ -55,7 +56,7 @@ def link_review_item(site, request, data):
         raise ValidationError("This listing no longer exists.")
     if variant_id:
         choice = ProductItem.objects.select_for_update().filter(pk=variant_id, product=parent).first()
-        if choice is None or parent.physical_item_id or parent.item_no:
+        if choice is None or parent.physical_item_id:
             raise ValidationError("This variant has changed. Refresh the review.")
         sku_field = "sku"
     else:
@@ -76,7 +77,7 @@ def link_review_item(site, request, data):
         raise ValidationError("This choice already has a different inventory link. Refresh the review.")
     if not choice.physical_item_id:
         if sku != data.get("original_sku", ""):
-            raise ValidationError("The listing SKU changed. Refresh the review.")
+            raise ValidationError("The website choice changed. Refresh the review.")
         note = ""
         if data.get("warning"):
             try:
@@ -85,16 +86,10 @@ def link_review_item(site, request, data):
                 raise ValidationError("Refresh the review before saving this choice.")
             if reason:
                 note = REVIEW_NOTE + reason
-        changes = {"physical_item": item}
-        if not sku:
-            sku = choice._meta.get_field(sku_field).clean(data.get("listing_sku", "").strip(), choice)
-            if not sku:
-                raise ValidationError("Enter a unique Listing SKU for this choice.")
-            changes[sku_field] = sku
-        model.objects.filter(pk=choice.pk).update(**changes)
-        editor.log_change(request, choice, f"{MANUAL_LINK_PREFIX}{sku}{MANUAL_LINK_TARGET}{item.item_no}.{note}")
-    url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": sku})
-    return format_html('Linked {} to {}. <a href="{}">View linked choice</a>', sku, item.item_no, url)
+        model.objects.filter(pk=choice.pk).update(physical_item=item)
+        editor.log_change(request, choice, f"Linked product {parent.product_no}{MANUAL_LINK_TARGET}{item.item_no}.{note}")
+    url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": item.item_no})
+    return format_html('Linked product {} to {}. <a href="{}">View linked choice</a>', parent.product_no, item.item_no, url)
 
 
 def link_selected_items(site, request):
@@ -110,11 +105,10 @@ def link_selected_items(site, request):
             continue
         product, _, variant = key.partition(":")
         original_sku = request.POST.get(f"original-{key}", "")
-        listing_sku = request.POST.get(f"sku-{key}", "")
         try:
             link_review_item(site, request, {
                 "product": product, "variant": variant, "original_sku": original_sku,
-                "listing_sku": listing_sku, "item_no": manual or selected, "warning": request.POST.get(f"warning-{key}"),
+                "item_no": manual or selected, "warning": request.POST.get(f"warning-{key}"),
             })
         except ValidationError as exc:
             error = " ".join(exc.messages)
@@ -123,8 +117,8 @@ def link_selected_items(site, request):
         else:
             saved += 1
             continue
-        errors[key] = {"selected": selected, "manual": manual, "listing_sku": listing_sku, "error": error}
-        messages.error(request, f"{original_sku or listing_sku or 'Listing'} → {manual or selected}: {error}")
+        errors[key] = {"selected": selected, "manual": manual, "error": error}
+        messages.error(request, f"{original_sku or 'Product ' + product} → {manual or selected}: {error}")
     if saved:
         noun = "choice" if saved == 1 else "choices"
         messages.success(request, f"Linked {saved} selected {noun}.")
@@ -136,8 +130,8 @@ def link_selected_items(site, request):
 def latest_review_links():
     # The original row buttons and the page save record the same per-choice admin history.
     entries = LogEntry.objects.filter(
+        Q(change_message__startswith=MANUAL_LINK_PREFIX) | Q(change_message__startswith="Linked product "),
         action_flag=CHANGE, content_type__app_label="store", content_type__model__in=("product", "productitem"),
-        change_message__startswith=MANUAL_LINK_PREFIX,
     ).order_by("content_type_id", "object_id", "-pk").distinct("content_type_id", "object_id")
     return {(entry["content_type__model"], entry["object_id"]): entry for entry in entries.values(
         "content_type__model", "object_id", "change_message", "user_id", "user__username", "action_time",
@@ -202,6 +196,9 @@ def inventory_list(site, request, *, review=False):
             if status == "manual":
                 if not row.get("linked_at") or (only_mine and not row["own_link"]):
                     continue
+            elif status == "number":
+                if not row["group_differs"]:
+                    continue
             elif status == "pending":
                 if row["status"] == "Linked":
                     continue
@@ -226,6 +223,7 @@ def inventory_list(site, request, *, review=False):
         for row in page:
             row["status_label"] = REVIEW_STATUSES[row["status"]]
             choice = row["variant"] or row["product"]
+            row["item"] = choice.physical_item
             row["can_link"] = (not choice.physical_item_id and
                                site.get_model_admin(type(choice)).has_change_permission(request, choice))
             if row["can_link"]:
@@ -235,7 +233,7 @@ def inventory_list(site, request, *, review=False):
                 row["signed_warning"] = review_signer(key, row["sku"]).sign(row["reason"])
                 exact = [i for i in row["candidates"] if i.item_no.casefold() == row["sku"].casefold()]
                 if len(exact) == 1:
-                    row["sku_item"] = exact[0]
+                    row["suggestion"] = exact[0]
                 elif row["status"] in ("SKU match", "Suggested") and len(row["candidates"]) == 1:
                     row["suggestion"] = row["candidates"][0]
     else:

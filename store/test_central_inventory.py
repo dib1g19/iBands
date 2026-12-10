@@ -288,7 +288,7 @@ class InventoryWorkflowTests(TestCase):
         payload = {"product": product.pk, "variant": variant.pk, "original_sku": "ISAB12", "item_no": "ISAB12"}
         response = self.client.post(url, payload, follow=True)
         self.assertEqual(response.redirect_chain, [(url, 302)])
-        self.assertContains(response, "Linked ISAB12 to ISAB12")
+        self.assertContains(response, "Linked product 42101 to ISAB12")
         self.assertContains(response, "View linked choice")
         self.assertContains(response, "No matching listings.")
         self.client.post(url, payload)
@@ -308,11 +308,10 @@ class InventoryWorkflowTests(TestCase):
         product = Product.objects.create(product_no="700", name="Cable")
         url = reverse("admin:store_listing_match_review", query={"prefix": "7"})
         payload = {"product": product.pk, "item_no": "CABLE", "original_sku": ""}
-        self.assertContains(self.client.post(url, payload, follow=True), "Enter a unique Listing SKU")
         self.assertContains(self.client.post(url, {**payload, "item_no": "unknown"}, follow=True), "Could not identify")
-        self.assertEqual(self.client.post(url, {**payload, "listing_sku": "WEB-7"}).status_code, 302)
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
         product.refresh_from_db()
-        self.assertEqual((product.item_no, product.physical_item_id), ("WEB-7", target.pk))
+        self.assertEqual((product.item_no, product.physical_item_id), (None, target.pk))
         self.staff.is_superuser = False
         self.staff.save()
         self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store",

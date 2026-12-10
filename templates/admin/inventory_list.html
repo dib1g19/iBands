@@ -3,7 +3,7 @@
 {% block content %}
 <div class="col-12">
     {% if review %}
-        {% if status == "manual" %}<p>Each row shows who approved the link and how the packing item compares with the listing today. Click the product name or variant SKU to edit it.</p>
+        {% if status == "manual" %}<p>Each row shows who approved the link and how the packing item compares with the listing today. Click the product name or choice to edit it.</p>
         {% else %}<p>Exact matches link automatically on imports and catalog edits. For the remaining choices, select the Item No. staff pack and save your selections before changing pages.</p>{% endif %}
     {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
     <form method="get" class="form-inline mb-3">
@@ -27,12 +27,12 @@
     {% endif %}
     <div class="table-responsive"><table class="table table-striped">
     {% if review %}
-        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Listing SKU</th><th>Status</th><th>Item to pack</th></tr></thead>
+        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Excel NO</th><th>Status</th><th>Item No.</th></tr></thead>
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
-            <td>{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"—" }}{% endif %}</td>
-            <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{{ row.sku|default:"Edit variant" }}</a>{% else %}{{ row.sku|default:"—" }}{% endif %}</td>
+            <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"Edit variant" }}{% endif %}</a>{% else %}Standard{% endif %}</td>
+            <td>{% if row.item %}{{ row.item.group_no|default:"—" }}{% elif row.suggestion %}{{ row.suggestion.group_no|default:"—" }}{% else %}—{% endif %}</td>
             <td>{% if row.linked_at %}
                 Manually linked<br><small>{{ row.linked_by }} · {{ row.linked_at|date:"SHORT_DATETIME_FORMAT" }}</small>
                 {% if row.approval_warning and row.approval_warning != row.reason %}<br><small><strong>Before linking</strong> · {{ row.approval_warning }}</small>{% endif %}
@@ -52,7 +52,7 @@
             <td>{{ item.group_no }}</td><td><a href="{% url 'admin:store_physicalitem_change' item.pk %}">{{ item.item_no }}</a></td>
             <td>{{ item.make }}</td><td>{{ item.item_type }}</td><td>{{ item.color }}</td><td>{{ item.size }}</td>
             <td>{{ item.temporary_stock }}</td>
-            <td>{% for product, variant in item.listings %}<a href="{% if variant %}{% url 'admin:store_productitem_change' variant.pk %}{% else %}{% url 'admin:store_product_change' product.pk %}{% endif %}">{{ product.product_no }} · {{ variant.sku|default:product.name }}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
+            <td>{% for product, variant in item.listings %}<a href="{% if variant %}{% url 'admin:store_productitem_change' variant.pk %}{% else %}{% url 'admin:store_product_change' product.pk %}{% endif %}">{{ product.product_no }} · {{ product.name }}{% if variant.size %} · {{ variant.size }}{% endif %}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>
         </tr>{% empty %}<tr><td colspan="8">No matching inventory items.</td></tr>{% endfor %}</tbody>
     {% endif %}
     </table></div>

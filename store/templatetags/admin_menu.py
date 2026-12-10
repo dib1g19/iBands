@@ -239,7 +239,7 @@ def _object_title(entry):
         short, _, sku = name.rpartition(" (")
         if short and sku.endswith(")"):
             name = short
-            extra.append(f"SKU {sku[:-1]}")
+            extra.append(sku[:-1])
     shown = name if len(name) <= 70 else name[:69].rstrip() + "…"
     if shown != name:
         extra.insert(0, name)

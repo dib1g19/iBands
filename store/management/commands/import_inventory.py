@@ -13,6 +13,10 @@ HEADERS = ("NO", "ITEM NO", "MAKE", "TYPE", "COLOR", "SIZE", "STOCK")
 SNAPSHOT_FIELDS = ("group_no", "make", "item_type", "color", "size", "excel_balance", "snapshot_date")
 
 
+def inventory_description(make, kind, color, size):
+    return " ".join(filter(None, (make, kind, color, size)))[:180]
+
+
 def read_inventory(path, snapshot):
     book = load_workbook(path, data_only=True, keep_links=False)
     try:
@@ -37,7 +41,7 @@ def read_inventory(path, snapshot):
             seen.add(number.casefold())
             records.append(PhysicalItem(item_no=number, group_no=group, make=make, item_type=kind,
                                         color=color, size=size, excel_balance=int(balance), snapshot_date=snapshot,
-                                        description=" ".join(filter(None, (make, kind, color, size)))[:180]))
+                                        description=inventory_description(make, kind, color, size)))
         if not records:
             raise CommandError("InventoryList is empty.")
         return records
@@ -56,13 +60,21 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, workbook, snapshot_date, dry_run, **kwargs):
         rows = read_inventory(workbook, snapshot_date)
-        existing = {n.casefold(): n for n in PhysicalItem.objects.values_list("item_no", flat=True)}
+        existing = {i.item_no.casefold(): i for i in PhysicalItem.objects.select_for_update(no_key=True).order_by("pk")}
+        changes = []
         for row in rows:
-            row.item_no = existing.get(row.item_no.casefold(), row.item_no)
+            previous = existing.get(row.item_no.casefold())
+            if previous:
+                row.item_no = previous.item_no
+                if previous.description != inventory_description(previous.make, previous.item_type, previous.color, previous.size):
+                    row.description = previous.description
+                if all(getattr(row, field) == getattr(previous, field) for field in (*SNAPSHOT_FIELDS, "description")):
+                    continue
+            changes.append(row)
         if PhysicalItem.objects.filter(snapshot_date__gt=snapshot_date).exists():
             raise CommandError("A newer snapshot has already been imported.")
-        PhysicalItem.objects.bulk_create(rows, update_conflicts=True, unique_fields=["item_no"],
-                                         update_fields=SNAPSHOT_FIELDS, batch_size=250)
+        PhysicalItem.objects.bulk_create(changes, update_conflicts=True, unique_fields=["item_no"],
+                                         update_fields=(*SNAPSHOT_FIELDS, "description"), batch_size=250)
         links = link_exact_matches(apply=not dry_run)
         if dry_run:
             transaction.set_rollback(True)

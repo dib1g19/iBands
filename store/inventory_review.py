@@ -244,15 +244,8 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                 item = linked or exact
                 if item:
                     reasons = []
-                    if linked and linked != exact:
-                        if len(codes) > 1:
-                            reasons.append("Several inventory codes differ only by letter case")
-                        elif exact:
-                            reasons.append(f"The listing SKU points to {exact.item_no}, while the linked item is {linked.item_no}")
-                        elif sku:
-                            reasons.append(f"Listing SKU {sku} differs from linked Item No. {linked.item_no}")
-                        else:
-                            reasons.append("The listing has no SKU")
+                    if linked and exact and linked != exact:
+                        reasons.append(f"The previous website code points to {exact.item_no}, while the linked item is {linked.item_no}")
                     if groups != {item.group_no.casefold()}:
                         reasons.append(f"Product No. differs from inventory group {item.group_no}")
                     if not color_matches(item, display_colors, tags, product.name, category):
@@ -260,8 +253,8 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                     fits = not band_code and inventory_fit(item, devices, size, phone)
                     if not fits and not (variant and band_fit(item, product.product_no, devices, size, connectors)):
                         reasons.append("Size or compatible models differ or are missing")
-                    if variants and (product.physical_item_id or product.item_no):
-                        reasons.append("The parent listing also has a SKU or packing item")
+                    if variants and product.physical_item_id:
+                        reasons.append("The parent product also has an Item No.")
                     if reasons:
                         reason = ". ".join(reasons) + "."
                 if linked:
@@ -281,12 +274,12 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                         status = "Review" if candidates else "Unmatched"
                 if not item:
                     if not sku:
-                        reason = "The listing has no SKU."
+                        reason = "Select the item that matches this choice."
                     elif codes:
                         reason = "Several inventory codes differ only by letter case."
                     else:
-                        reason = "No Inventory Item No. equals the Listing SKU."
-            yield {"reason": reason, "product": product, "variant": variant, "sku": sku, "size": variant.size if variant else None, "devices": devices,
+                        reason = "Confirm the Item No. using the product, color and fit."
+            yield {"group_differs": bool(linked and group != linked.group_no.casefold()), "reason": reason, "product": product, "variant": variant, "sku": sku, "size": variant.size if variant else None, "devices": devices,
                    "candidates": candidates, "status": status}
 
 

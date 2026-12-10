@@ -3,21 +3,21 @@ from django.utils.html import format_html
 
 
 def order_product_label(product, *, link=False):
-    """Shopper-facing item name and the product SKU used in the order admin."""
+    """Shopper-facing item name and the Product No. used in the order admin."""
     if not product:
         return "-"
     name = product.selected_product_name or "-"
-    sku = (product.sku or "").strip()
+    number = (product.product_no or "").strip()
     if link and product.pk:
         url = reverse("admin:store_product_change", args=[product.pk])
         name_html = format_html('<a href="{}">{}</a>', url, name)
     else:
         name_html = format_html("{}", name)
-    if sku:
+    if number:
         return format_html(
             '<span class="order-product-label">{} <span class="sku">({})</span></span>',
             name_html,
-            sku,
+            number,
         )
     return format_html('<span class="order-product-label">{}</span>', name_html)
 

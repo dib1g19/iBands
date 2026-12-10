@@ -309,9 +309,9 @@ class InventoryMapping(models.Model):
         return TEMPORARY_STOCK
 
     physical_item = models.ForeignKey(
-        PhysicalItem, verbose_name="Inventory Item No.", blank=True, null=True,
+        PhysicalItem, verbose_name="Item No.", blank=True, null=True,
         on_delete=models.PROTECT, related_name="+",
-        help_text="Select the physical item staff pack. Staged items use listing stock until their opening balance is recorded.",
+        help_text="Select the item from the Inventory List.",
     )
 
     class Meta:
@@ -383,8 +383,7 @@ class Product(InventoryMapping):
     sku = models.CharField(max_length=50, unique=True, verbose_name="SKU")
     product_no = models.CharField("Product No.", max_length=50, unique=True)
     item_no = models.CharField(
-        "Listing SKU", max_length=64, unique=True, null=True, blank=True,
-        help_text="For a product sold without variants. Otherwise set the listing SKU on each variant.",
+        "Previous website code", max_length=64, unique=True, null=True, blank=True, editable=False,
     )
     slug = models.SlugField(max_length=255, null=True, blank=True)
     # Special product type that allows custom note and multi-device selection
@@ -448,7 +447,7 @@ class Product(InventoryMapping):
         ]
 
     def __str__(self):
-        return f"{self.name} ({self.sku})" if self.sku else self.name
+        return f"{self.name} ({self.product_no})" if self.product_no else self.name
 
     def gallery(self):
         return Gallery.objects.filter(product=self)
@@ -1155,8 +1154,8 @@ class ModelGroup(models.Model):
     name = models.CharField(max_length=100, unique=True)
     device_models = models.ManyToManyField(DeviceModel, related_name="model_groups", blank=True)
     generate_as_single_sku = models.BooleanField(
-        default=False,
-        help_text="When true, SKU generation will create one SKU per size and attach all models in this group to it."
+        "Group device models on one variant", default=False,
+        help_text="Create one variant per size with all the device models in this group."
     )
     sort_order = models.PositiveIntegerField(default=0, db_index=True)
 
@@ -1173,9 +1172,9 @@ class ProductItem(InventoryMapping):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
-    sku = models.CharField("Listing SKU", max_length=64, unique=True, null=True, blank=True)
+    sku = models.CharField("Previous website code", max_length=64, unique=True, null=True, blank=True, editable=False)
     quantity = models.PositiveIntegerField(default=0)
-    wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this SKU, including units.")
+    wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this variant, including units.")
     price_delta = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -1185,8 +1184,8 @@ class ProductItem(InventoryMapping):
     )
 
     class Meta:
-        verbose_name = "Product item (SKU)"
-        verbose_name_plural = "Product items (SKUs)"
+        verbose_name = "Product variant"
+        verbose_name_plural = "Product variants"
         indexes = [
             models.Index(fields=["product"]),
             models.Index(fields=["product", "size"]),

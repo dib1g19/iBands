@@ -69,7 +69,7 @@ def tokens(text):
 
 
 def sku_lookup(query):
-    ids = Product.objects.filter(sku__iexact=query).order_by().values("pk").union(
+    ids = Product.objects.filter(Q(sku__iexact=query) | Q(product_no__iexact=query) | Q(item_no__iexact=query)).order_by().values("pk").union(
         ProductItem.objects.filter(sku__iexact=query).order_by().values("product_id"),
         ProductItem.objects.filter(physical_item__item_no__iexact=query).order_by().values("product_id"),
         Product.objects.filter(physical_item__item_no__iexact=query).order_by().values("pk"),

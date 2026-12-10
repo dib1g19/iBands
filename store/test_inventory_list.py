@@ -45,7 +45,7 @@ class InventoryListTests(TestCase):
         self.assertContains(response, "Linked 2 selected choices.")
         self.assertContains(response, "Could not identify one inventory item for TYPO")
         self.assertContains(response, 'value="TYPO"')
-        self.assertContains(response, 'value="NEW"')
+        self.assertNotContains(response, "Listing SKU")
         self.assertRedirects(self.client.post(url, selection), url)
         self.single.refresh_from_db()
         self.small.refresh_from_db()
@@ -55,12 +55,11 @@ class InventoryListTests(TestCase):
                          (item.pk, item.pk, None))
         self.assertEqual((self.single.stock, self.small.quantity, self.large.quantity, item.quantity), (4, 2, 3, 5))
 
-    def test_use_listing_sku_requires_one_matching_inventory_code(self):
+    def test_shortcut_requires_one_matching_item_number(self):
         url = reverse("admin:store_listing_match_review")
         item = PhysicalItem.objects.create(item_no=self.small.sku, group_no="OTHER")
         response = self.client.get(url)
-        self.assertContains(response, "Use listing SKU", count=1)
-        self.assertContains(response, f'data-pick="{item.item_no}"')
+        self.assertContains(response, f'data-pick="{item.item_no}"', count=1)
         self.assertContains(response, "differs from inventory group OTHER")
         self.assertNotContains(response, f'value="{item.item_no}" selected')
         key = f"{self.group.pk}:{self.small.pk}"
@@ -69,7 +68,7 @@ class InventoryListTests(TestCase):
         self.small.refresh_from_db()
         self.assertIsNone(self.small.physical_item_id)
         PhysicalItem.objects.create(item_no="0020-s", group_no="other")
-        self.assertNotContains(self.client.get(url), "Use listing SKU")
+        self.assertNotContains(self.client.get(url), f'data-pick="{item.item_no}"')
 
     def test_bulk_keeps_existing_link_and_checks_change_permission(self):
         first = PhysicalItem.objects.create(item_no="FIRST")
@@ -105,7 +104,7 @@ class InventoryListTests(TestCase):
         self.assertEqual(all_manual.context["page"].paginator.count, 2)
         self.assertNotContains(all_manual, "Manually linked by me")
         self.assertContains(all_manual, "Only my links")
-        self.assertContains(all_manual, "Listing SKU REVISED differs from linked Item No. PACK")
+        self.assertNotContains(all_manual, "Listing SKU")
         self.assertNotContains(all_manual, "Before linking")
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.single.pk]))
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.group.pk]))
@@ -115,6 +114,9 @@ class InventoryListTests(TestCase):
         self.assertEqual([r["sku"] for r in mine.context["page"]], ["REVISED"])
         personal = self.client.get(url, {"status": "manual", "only_mine": "1"})
         self.assertEqual([r["sku"] for r in personal.context["page"]], ["REVISED"])
+        differences = self.client.get(url, {"status": "number"})
+        self.assertEqual(differences.context["page"].paginator.count, 3)
+        self.assertContains(differences, "Excel NO")
         self.assertEqual(self.client.get(url, {"status": "mine", "q": "missing"}).context["page"].paginator.count, 0)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=other)
         self.assertEqual(self.client.get(url, {"status": "mine"}).context["page"].paginator.count, 0)
@@ -184,14 +186,17 @@ class InventoryListTests(TestCase):
         self.assertEqual(self.client.get(review).context["page"].paginator.count, 2)
         self.assertEqual(self.client.get(review, {"status": ""}).context["page"].paginator.count, 3)
 
-    def test_database_guards_ownership_and_duplicate_item_numbers(self):
-        for parent, number in [(self.single, "third"), (self.group, self.single.item_no)]:
-            with self.assertRaises(IntegrityError), transaction.atomic():
-                ProductItem.objects.create(product=parent, sku=number)
-                with connection.cursor() as cursor:
-                    cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    def test_database_guards_parent_mapping_but_allows_shared_items_and_legacy_codes(self):
+        item = PhysicalItem.objects.create(item_no="PACK")
+        Product.objects.filter(pk=self.single.pk).update(physical_item=item)
+        ProductItem.objects.filter(pk=self.small.pk).update(physical_item=item)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Product.objects.filter(pk=self.group.pk).update(physical_item=item)
+            with connection.cursor() as cursor:
+                cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
-    def test_product_admin_adds_a_standalone_or_variant_product(self):
+    def test_product_admin_uses_one_item_field_on_simple_products_and_variants(self):
+        item = PhysicalItem.objects.create(item_no="PACK")
         url = reverse("admin:store_product_add")
         data = {
             "product_no": "0030", "name": "New cable", "description": "Cable", "status": "published",
@@ -199,25 +204,23 @@ class InventoryListTests(TestCase):
             "date_1": "12:00", "gallery_images-TOTAL_FORMS": 0, "gallery_images-INITIAL_FORMS": 0,
             "items-TOTAL_FORMS": 0, "items-INITIAL_FORMS": 0,
         }
-        missing = self.client.post(url, data)
-        self.assertContains(missing, "Enter a Listing SKU on the product")
-        saved = self.client.post(url, {**data, "item_no": "0030-A"})
-        self.assertEqual(saved.status_code, 302)
+        self.assertNotContains(self.client.get(url), "Listing SKU")
+        self.assertEqual(self.client.post(url, {**data, "physical_item": item.pk}).status_code, 302)
         single = Product.objects.get(product_no="0030")
-        self.assertEqual((single.sku, single.item_no), ("0030", "0030-A"))
+        self.assertEqual((single.physical_item_id, single.item_no), (item.pk, None))
         edit = reverse("admin:store_product_change", args=[single.pk])
-        inline = {**data, "items-TOTAL_FORMS": 1, "items-0-sku": "0030-A", "items-0-quantity": 0}
-        self.assertContains(self.client.post(edit, {**inline, "item_no": "0030-A"}), "clear it on the product")
+        inline = {**data, "items-TOTAL_FORMS": 1, "items-0-physical_item": item.pk}
+        self.assertContains(self.client.post(edit, {**inline, "physical_item": item.pk}), "clear it on the product")
+        Product.objects.filter(pk=single.pk).update(item_no="ARCHIVED")
         self.assertEqual(self.client.post(edit, inline).status_code, 302)
         single.refresh_from_db()
-        self.assertIsNone(single.item_no)
-        self.assertEqual(single.items.get().sku, "0030-A")
-        only_variant = single.items.get()
-        remove = {**inline, "items-INITIAL_FORMS": 1, "items-0-id": only_variant.pk, "items-0-DELETE": "on"}
-        self.assertContains(self.client.post(edit, remove), "Enter a Listing SKU on the product")
-        self.assertEqual(self.client.post(edit, {**remove, "item_no": "0030-A"}).status_code, 302)
+        self.assertEqual((single.physical_item_id, single.item_no), (None, "ARCHIVED"))
+        variant = single.items.get()
+        self.assertEqual((variant.physical_item_id, variant.sku), (item.pk, None))
+        remove = {**inline, "items-INITIAL_FORMS": 1, "items-0-id": variant.pk, "items-0-DELETE": "on"}
+        self.assertEqual(self.client.post(edit, {**remove, "physical_item": item.pk}).status_code, 302)
         single.refresh_from_db()
-        self.assertEqual(single.item_no, "0030-A")
+        self.assertEqual(single.physical_item_id, item.pk)
         self.assertFalse(single.items.exists())
 
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):

@@ -256,6 +256,22 @@ class InventoryListTests(TestCase):
             with connection.cursor() as cursor:
                 cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
+    def test_product_bundle_tab_groups_saved_components_by_variant(self):
+        glass = PhysicalItem.objects.create(item_no="GLASS")
+        case = PhysicalItem.objects.create(item_no="CASE")
+        self.small.device_models.create(name="iPhone 17")
+        self.large.device_models.create(name="iPhone 17 Pro")
+        self.small.bundle_components.create(item=glass, quantity=2)
+        self.large.bundle_components.create(item=case, quantity=1)
+        url = reverse("admin:store_product_change", args=[self.group.pk])
+        page = self.client.get(url)
+        for variant, name, part in [(self.small, "iPhone 17", "2 × GLASS"), (self.large, "iPhone 17 Pro", "1 × CASE")]:
+            edit = reverse("admin:store_productitem_change", args=[variant.pk]) + "#items-in-this-bundle-tab"
+            self.assertContains(page, f'<tr><th scope="row"><a href="{edit}">{name}</a></th>'
+                                      f'<td><div><strong>{part}</strong></div></td></tr>', html=True)
+        self.assertNotContains(self.client.get(reverse("admin:store_product_change", args=[self.single.pk])),
+                               "Items to pack per bundle")
+
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
         band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=band)

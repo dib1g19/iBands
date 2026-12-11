@@ -61,7 +61,7 @@ class StockMappingForm(forms.ModelForm):
         if "physical_item" in self.fields:
             self.fields["physical_item"].help_text = (
                 "For one physical item, select its Item No. here. For variants, select it on each variant. "
-                "For a bundle, use Items in this bundle below."
+                "For bundles, see the Items in this bundle tab."
                 if isinstance(self.instance, store_models.Product) else
                 "For a bundle, open the variant and enter its component Item Nos under Items in this bundle."
             )
@@ -153,6 +153,16 @@ class ProductAdmin(iBandsModelAdmin):
 
     def inventory_list(self, request, *, review=False):
         return inventory_list(self.admin_site, request, review=review)
+
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj and obj.pk and self.admin_site.get_model_admin(store_models.ProductItem).has_view_or_change_permission(request):
+            context["variant_bundles"] = (
+                obj.items.filter(bundle_components__isnull=False).distinct().order_by("pk")
+                .select_related("size").prefetch_related("device_models", Prefetch(
+                    "bundle_components", queryset=store_models.BundleComponent.objects.select_related("item").order_by("pk"),
+                ))
+            )
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     def _create_formsets(self, request, obj, change):
         formsets, inlines = super()._create_formsets(request, obj, change)
@@ -1137,7 +1147,11 @@ class VariantBundleComponentInline(BundleComponentInline):
     fk_name = "variant"
 
 
-ProductAdmin.inlines = [GalleryInline, ProductItemInline, BundleComponentInline]
+class ProductBundleComponentInline(BundleComponentInline):
+    template = "admin/store/product/bundle_inline.html"
+
+
+ProductAdmin.inlines = [GalleryInline, ProductItemInline, ProductBundleComponentInline]
 
 
 @admin.register(store_models.DeviceModel)

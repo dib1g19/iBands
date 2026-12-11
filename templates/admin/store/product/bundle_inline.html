@@ -1,0 +1,31 @@
+{% if inline_admin_formset.has_view_permission and variant_bundles %}
+    <table class="table table-striped">
+        <thead><tr><th scope="col">Variant</th><th scope="col">Items to pack per bundle</th></tr></thead>
+        <tbody>
+            {% for variant in variant_bundles %}
+                <tr>
+                    <th scope="row">
+                        <a href="{% url 'admin:store_productitem_change' variant.pk %}#items-in-this-bundle-tab">
+                            {% with models=variant.device_models.all %}
+                                {% if models %}{{ models|join:", " }}{% endif %}
+                                {% if models and variant.size %} · {% endif %}
+                                {% if variant.size %}{{ variant.size }}{% elif not models %}Variant {{ variant.pk }}{% endif %}
+                            {% endwith %}
+                        </a>
+                    </th>
+                    <td>
+                        {% for part in variant.bundle_components.all %}
+                            <div><strong>{{ part.quantity }} × {{ part.item.item_no }}</strong>{% if part.item.description %} · {{ part.item.description }}{% endif %}</div>
+                        {% endfor %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <details{% if inline_admin_formset.formset.total_form_count %} open{% endif %}>
+        <summary>Whole-product packing list (requires removing all variants)</summary>
+        {% include "admin/edit_inline/tabular.html" %}
+    </details>
+{% else %}
+    {% include "admin/edit_inline/tabular.html" %}
+{% endif %}

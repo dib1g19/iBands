@@ -60,6 +60,8 @@ def link_review_item(site, request, data):
         choice = ProductItem.objects.select_for_update().filter(pk=variant_id, product=parent).first()
         if choice is None or parent.physical_item_id:
             raise ValidationError("This variant has changed. Refresh the review.")
+        if choice.bundle_components.exists():
+            raise ValidationError("Edit the items in this bundle on the variant.")
         sku_field = "sku"
     else:
         if parent.items.exists():
@@ -246,8 +248,9 @@ def inventory_list(site, request, *, review=False):
             links[p.physical_item_id].append((p, None))
         for v in ProductItem.objects.filter(physical_item_id__in=ids).select_related("product", "size"):
             links[v.physical_item_id].append((v.product, v))
-        for component in BundleComponent.objects.filter(item_id__in=ids).select_related("product"):
-            links[component.item_id].append((component.product, None))
+        for component in BundleComponent.objects.filter(item_id__in=ids).select_related("product", "variant__product", "variant__size"):
+            listing = component.product if component.product_id else component.variant.product
+            links[component.item_id].append((listing, component.variant))
         for item in items:
             item.listings = links[item.pk]
         page.object_list = items

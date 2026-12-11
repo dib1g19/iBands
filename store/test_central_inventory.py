@@ -142,6 +142,30 @@ class InventoryWorkflowTests(TestCase):
         self.assertContains(inventory, reverse("admin:store_product_change", args=[bundle.pk]))
         self.assertContains(inventory, reverse("admin:store_product_change", args=[self.product.pk]))
 
+    def test_variant_bundles_follow_selected_model_and_keep_the_original_order_packing(self):
+        pack = Product.objects.create(product_no="459", name="Five pack", price=15, category=self.category)
+        expected = {}
+        for model, suffix, qty in [("iPhone 17", "17", 1), ("iPhone 17 Pro", "17P", 2)]:
+            variant = pack.items.create(sku="OLD" + suffix)
+            variant.device_models.add(DeviceModel.objects.create(name=model))
+            recipe = {"SCREEN" + suffix: 2, "CAM" + suffix: 2, "CASE" + suffix: 1}
+            for code, units in recipe.items():
+                variant.bundle_components.create(item=PhysicalItem.objects.create(item_no=code, quantity=7), quantity=units)
+            expected[model] = (qty, recipe)
+            self.assertEqual(self.client.post(reverse("store:add_to_cart"), {"id": pack.pk, "model": model, "qty": qty}).status_code, 200)
+        self.client.post(reverse("store:create_order"))
+        order = Order.objects.get()
+        self.assertEqual(order.order_items.count(), 2)
+        variant.bundle_components.all().delete()
+        record_packing_codes(order)
+        for line in order.order_items.all():
+            qty, recipe = expected[line.model]
+            self.assertEqual((line.listing_no, line.packed_item_no, line.packed_components), ("459", "", recipe))
+            self.assertEqual((line.qty, line.sub_total), (qty, 15 * qty))
+            self.assertEqual(set(line.packing_list.split(", ")), {f"{qty * n} × {code}" for code, n in recipe.items()})
+        self.assertEqual(PhysicalItem.objects.filter(quantity=7).count(), 6)
+        self.assertFalse(order.stock_allocations.exists())
+
     def test_matches_include_phones_and_keep_conflicting_sizes_for_review(self):
         self.item.group_no, self.item.color, self.item.size = "20402", "Blue", "20 mm"
         self.item.save()
@@ -278,6 +302,7 @@ class InventoryWorkflowTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(reverse("admin:store_productitem_change", args=[variant.pk]), {
                 "product": product.pk, "sku": variant.sku, "size": size.pk, "device_models": [watch.pk],
+                "bundle_components-TOTAL_FORMS": 0, "bundle_components-INITIAL_FORMS": 0,
             })
         self.assertEqual(response.status_code, 302)
         variant.refresh_from_db()
@@ -299,7 +324,8 @@ class InventoryWorkflowTests(TestCase):
         self.assertContains(page, device.name)
         url = reverse("admin:store_productitem_change", args=[variant.pk])
         response = self.client.post(url, {"product": product.pk, "sku": variant.sku, "physical_item": item.pk,
-                                         "quantity": 0, "device_models": [device.pk]})
+                                         "quantity": 0, "device_models": [device.pk],
+                                         "bundle_components-TOTAL_FORMS": 0, "bundle_components-INITIAL_FORMS": 0})
         self.assertEqual(response.status_code, 302)
         variant.refresh_from_db()
         self.assertEqual((variant.physical_item_id, variant.quantity), (item.pk, 4))

@@ -62,7 +62,8 @@ class StockMappingForm(forms.ModelForm):
             self.fields["physical_item"].help_text = (
                 "For one physical item, select its Item No. here. For variants, select it on each variant. "
                 "For a bundle, use Items in this bundle below."
-                if isinstance(self.instance, store_models.Product) else "Select the item staff pack for this variant."
+                if isinstance(self.instance, store_models.Product) else
+                "For a bundle, open the variant and enter its component Item Nos under Items in this bundle."
             )
 
 
@@ -1072,6 +1073,10 @@ class InventoryInlineFormSet(forms.BaseInlineFormSet):
         )
         if has_items and self.instance.physical_item_id:
             raise forms.ValidationError("Select the Item No. on each variant and clear it on the product.")
+        changed_links = [f.instance.pk for f in self.forms if f.instance.pk and f.instance.physical_item_id
+                         and "physical_item" in f.changed_data and not f.cleaned_data.get("DELETE")]
+        if store_models.BundleComponent.objects.filter(variant_id__in=changed_links).exists():
+            raise forms.ValidationError("Edit the variant to replace its bundle with a single Item No.")
 
 
 class StandaloneVariantForm(StockMappingForm):
@@ -1085,6 +1090,7 @@ class StandaloneVariantForm(StockMappingForm):
 
 
 class ProductItemInline(admin.TabularInline):
+    show_change_link = True
     form = StockMappingForm
     formset = InventoryInlineFormSet
     model = store_models.ProductItem
@@ -1102,7 +1108,10 @@ class BundleFormSet(forms.BaseInlineFormSet):
         if not any(f.cleaned_data.get("item") and not f.cleaned_data.get("DELETE") for f in self.forms):
             return
         if self.instance.physical_item_id:
-            raise forms.ValidationError("Clear the product’s single Item No. to use bundle components.")
+            label = "variant" if isinstance(self.instance, store_models.ProductItem) else "product"
+            raise forms.ValidationError(f"Clear the {label}’s single Item No. to use bundle components.")
+        if isinstance(self.instance, store_models.ProductItem):
+            return
         variants = self.variant_forms
         if variants is None:
             has_variants = self.instance.pk and self.instance.items.exists()
@@ -1110,16 +1119,22 @@ class BundleFormSet(forms.BaseInlineFormSet):
             variants.is_valid()
             has_variants = any(f.cleaned_data and not f.cleaned_data.get("DELETE") for f in variants.forms)
         if has_variants:
-            raise forms.ValidationError("Use bundle components on a product without variants.")
+            raise forms.ValidationError("Use product-level bundle components only on a product without variants. Edit each variant to set its own components.")
 
 
 class BundleComponentInline(admin.TabularInline):
     model = store_models.BundleComponent
+    fk_name = "product"
+    fields = ["item", "quantity"]
     verbose_name = "item in this bundle"
     verbose_name_plural = "Items in this bundle"
     formset = BundleFormSet
     autocomplete_fields = ["item"]
     extra = 0
+
+
+class VariantBundleComponentInline(BundleComponentInline):
+    fk_name = "variant"
 
 
 ProductAdmin.inlines = [GalleryInline, ProductItemInline, BundleComponentInline]
@@ -1157,6 +1172,7 @@ class ModelGroupAdmin(iBandsModelAdmin):
 @admin.register(store_models.ProductItem)
 class ProductItemAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
+    inlines = [VariantBundleComponentInline]
     list_display = ["product", "product_number", "size", "device_models_display", "physical_item", "temporary_stock", "price_delta"]
     list_editable = ["price_delta"]
     exclude = ["quantity"]

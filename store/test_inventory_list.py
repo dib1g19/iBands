@@ -237,6 +237,25 @@ class InventoryListTests(TestCase):
         self.assertIsNone(single.physical_item_id)
         self.assertEqual(single.bundle_components.get().quantity, 2)
 
+    def test_variant_bundle_admin_and_review_protect_the_packing_list(self):
+        item = PhysicalItem.objects.create(item_no="GLASS")
+        variant = self.small
+        url = reverse("admin:store_productitem_change", args=[variant.pk])
+        data = {"product": variant.product_id, "bundle_components-TOTAL_FORMS": 1, "bundle_components-INITIAL_FORMS": 0,
+                "bundle_components-0-item": item.pk, "bundle_components-0-quantity": 2}
+        self.assertContains(self.client.post(url, {**data, "physical_item": item.pk}), "Clear the variant’s single Item No.")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(variant.bundle_components.get().quantity, 2)
+        review = reverse("admin:store_listing_match_review")
+        self.assertContains(self.client.get(review, {"status": "Linked", "q": "GLASS"}), "2 × GLASS")
+        response = self.client.post(review, {"product": variant.product_id, "variant": variant.pk, "item_no": item.item_no}, follow=True)
+        self.assertContains(response, "Edit the items in this bundle on the variant.")
+        self.assertContains(self.client.get(reverse("admin:store_inventory_list"), {"q": "GLASS"}), url)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ProductItem.objects.filter(pk=variant.pk).update(physical_item=item)
+            with connection.cursor() as cursor:
+                cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
         band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=band)

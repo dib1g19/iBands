@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F, Prefetch
+from django.db.models import F, Prefetch, Q
 
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
@@ -158,19 +158,21 @@ def validate_order_stock(order):
 def order_packing(selections):
     """Snapshot component units per bundle; the order line keeps its own quantity and price."""
     bundles = {}
-    product_ids = {product.pk for line, product, choice in selections}
-    for product_id, code, units in BundleComponent.objects.filter(product_id__in=product_ids).values_list(
-        "product_id", "item__item_no", "quantity",
-    ):
-        bundles.setdefault(product_id, {})[code] = units
-    return {
-        line.pk: {
+    variant_ids = {choice.item_id for _, _, choice in selections if choice and choice.item_id}
+    product_ids = {product.pk for _, product, choice in selections if not choice or not choice.item_id}
+    components = BundleComponent.objects.filter(Q(product_id__in=product_ids) | Q(variant_id__in=variant_ids))
+    for product_id, variant_id, code, units in components.values_list("product_id", "variant_id", "item__item_no", "quantity"):
+        bundles.setdefault((product_id, variant_id), {})[code] = units
+    snapshots = {}
+    for line, product, choice in selections:
+        owner = (None, choice.item_id) if choice and choice.item_id else (product.pk, None)
+        parts = bundles.get(owner, {})
+        snapshots[line.pk] = {
             "listing_no": product.product_no,
-            "packed_item_no": choice.item_no if choice and product.pk not in bundles else "",
-            "packed_components": bundles.get(product.pk, {}),
+            "packed_item_no": choice.item_no if choice and not parts else "",
+            "packed_components": parts,
         }
-        for line, product, choice in selections
-    }
+    return snapshots
 
 
 def record_packing_codes(order):

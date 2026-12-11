@@ -2882,6 +2882,7 @@ def stripe_payment_verify(request, order_id):
             if order.order_items.filter(listing_no="", packed_item_no="").filter(
                 Q(product__physical_item__isnull=False) | Q(product__items__physical_item__isnull=False)
                 | Q(product__bundle_components__isnull=False)
+                | Q(product__items__bundle_components__isnull=False)
             ).exists():
                 try:
                     record_packing_codes(order)

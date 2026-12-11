@@ -582,13 +582,20 @@ class Product(InventoryMapping):
 
 
 class BundleComponent(models.Model):
-    product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE)
+    product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
+    variant = models.ForeignKey("ProductItem", related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
     item = models.ForeignKey(PhysicalItem, verbose_name="Item No.", on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField("Units per bundle", default=1)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["product", "item"], name="unique_item_in_bundle"),
+            models.UniqueConstraint(fields=["variant", "item"], name="unique_item_in_variant_bundle"),
+            models.CheckConstraint(
+                condition=(models.Q(product__isnull=False, variant__isnull=True)
+                           | models.Q(product__isnull=True, variant__isnull=False)),
+                name="one_bundle_owner",
+            ),
             models.CheckConstraint(condition=models.Q(quantity__gte=1), name="positive_bundle_units"),
         ]
 

@@ -176,7 +176,8 @@ def inventory_fit(item, devices, size_label, phone):
 
 
 def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
-    choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models").order_by("pk")
+    parts = Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))
+    choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models", parts).order_by("pk")
     products = Product.objects.select_related("category", "physical_item").order_by("pk" if lock else "product_no")
     if prefix:
         products = products.filter(product_no__istartswith=prefix)
@@ -186,8 +187,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         # FOR NO KEY UPDATE permits checkout to reference listings during a catalog pass.
         products = products.select_for_update(of=("self",), no_key=True)
         choices = choices.select_for_update(of=("self",), no_key=True)
-    products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices),
-        Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))))
+    products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices), parts))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
                      if v.sku and (not v.physical_item_id or ("productitem", str(v.pk)) in review_links)}
     inventory = PhysicalItem.objects.order_by("item_no")
@@ -208,12 +208,6 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         by_code[item.item_no.casefold()].append(item)
         by_description[normalized(item.item_type), normalized(item.color)].append(item)
     for product in products:
-        parts = list(product.bundle_components.all())
-        if parts:
-            yield {"product": product, "variant": None, "sku": "", "size": None, "devices": [],
-                   "status": "Linked", "candidates": [p.item for p in parts], "components": parts,
-                   "group_differs": False, "reason": ""}
-            continue
         phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
         category = product.category.title if product.category_id else product.name
         title = normalized(category)
@@ -232,6 +226,12 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
             sku = (variant.sku if variant else product.item_no) or ""
             size = variant.size.name if variant and variant.size_id else ""
             devices = [d.name for d in variant.device_models.all()] if variant else []
+            components = list(choice.bundle_components.all())
+            if components:
+                yield {"product": product, "variant": variant, "sku": sku, "size": variant.size if variant else None,
+                       "devices": devices, "status": "Linked", "candidates": [part.item for part in components],
+                       "components": components, "group_differs": False, "reason": ""}
+                continue
             reason = ""
             linked = choice.physical_item
             if linked and (choice._meta.model_name, str(choice.pk)) not in review_links:

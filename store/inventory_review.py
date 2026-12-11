@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.db.models.functions import Lower
 
-from store.models import PhysicalItem, Product, ProductItem
+from store.models import BundleComponent, PhysicalItem, Product, ProductItem
 
 
 def normalized(value):
@@ -186,7 +186,8 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         # FOR NO KEY UPDATE permits checkout to reference listings during a catalog pass.
         products = products.select_for_update(of=("self",), no_key=True)
         choices = choices.select_for_update(of=("self",), no_key=True)
-    products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices)))
+    products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices),
+        Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
                      if v.sku and (not v.physical_item_id or ("productitem", str(v.pk)) in review_links)}
     inventory = PhysicalItem.objects.order_by("item_no")
@@ -207,6 +208,12 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         by_code[item.item_no.casefold()].append(item)
         by_description[normalized(item.item_type), normalized(item.color)].append(item)
     for product in products:
+        parts = list(product.bundle_components.all())
+        if parts:
+            yield {"product": product, "variant": None, "sku": "", "size": None, "devices": [],
+                   "status": "Linked", "candidates": [p.item for p in parts], "components": parts,
+                   "group_differs": False, "reason": ""}
+            continue
         phone = bool(re.match(r"^4[0-9]{2}", product.product_no))
         category = product.category.title if product.category_id else product.name
         title = normalized(category)

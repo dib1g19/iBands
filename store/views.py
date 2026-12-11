@@ -48,7 +48,7 @@ from store.emails import delivery_payment_url, send_contact_notification_email, 
 from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
 from store.inventory import (PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_cart_context,
-                             product_items, purchase_lines, record_packing_codes, validate_order_stock)
+                             order_packing, product_items, purchase_lines, record_packing_codes, validate_order_stock)
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -2089,9 +2089,8 @@ def create_order(request):
     except UnavailableSelection as exc:
         messages.error(request, str(exc))
         return redirect("store:cart")
-    packing_codes = {}
+    packing_codes = order_packing([(line, product, option) for line, product, option, _ in selections])
     for line, product, option, price in selections:
-        packing_codes[line.pk] = (product.product_no, option.item_no)
         line.price = price
     store_models.Cart.objects.bulk_update(items, ["price"])
     recalc_cart_group_promos(cart_lines)
@@ -2108,8 +2107,7 @@ def create_order(request):
         store_models.OrderItem.objects.create(
             order=order,
             product_id=i.product_id,
-            listing_no=packing_codes[i.pk][0],
-            packed_item_no=packing_codes[i.pk][1],
+            **packing_codes[i.pk],
             qty=i.qty,
             model=i.model,
             size=i.size,
@@ -2883,6 +2881,7 @@ def stripe_payment_verify(request, order_id):
                 return _stripe_payment_needs_review(order)
             if order.order_items.filter(listing_no="", packed_item_no="").filter(
                 Q(product__physical_item__isnull=False) | Q(product__items__physical_item__isnull=False)
+                | Q(product__bundle_components__isnull=False)
             ).exists():
                 try:
                     record_packing_codes(order)

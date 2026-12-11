@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
@@ -103,6 +104,43 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(order.order_items.get().packed_item_no, "BLUE20")
         self.assertEqual(self.item.quantity, 3)
         self.assertFalse(order.stock_allocations.exists())
+
+    def test_bundle_checkout_keeps_one_priced_line_and_snapshots_each_packing_item(self):
+        back = PhysicalItem.objects.create(item_no="APB", quantity=4)
+        bundle = Product.objects.create(product_no="50703", name="Both sides", category=self.category, price="1.49", stock=10)
+        front_part = bundle.bundle_components.create(item=self.item)
+        bundle.bundle_components.create(item=back)
+        add = reverse("store:add_to_cart")
+        for product, qty in [(bundle, 2), (self.product, 1)]:
+            self.assertEqual(self.client.post(add, {"id": product.pk, "qty": qty}).status_code, 200)
+        self.client.post(reverse("store:create_order"))
+        order = Order.objects.get()
+        line = order.order_items.get(product=bundle)
+        self.assertEqual(order.order_items.count(), 2)
+        self.assertEqual((line.listing_no, line.price, line.sub_total), ("50703", Decimal("1.49"), Decimal("2.98")))
+        self.assertEqual((line.packed_item_no, line.packed_components), ("", {"BLUE20": 1, "APB": 1}))
+        self.assertEqual(set(line.packing_list.split(", ")), {"2 × BLUE20", "2 × APB"})
+        self.assertEqual(order.order_items.get(product=self.product).packed_item_no, "BLUE20")
+        front_part.delete()
+        for _ in range(2):
+            record_packing_codes(order)
+        line.refresh_from_db()
+        self.assertEqual(line.packed_components, {"BLUE20": 1, "APB": 1})
+        self.assertFalse(order.stock_allocations.exists())
+        self.assertFalse(StockMovement.objects.exists())
+        self.assertEqual(dict(PhysicalItem.objects.values_list("item_no", "quantity")), {"BLUE20": 3, "APB": 4})
+
+    def test_bundle_appears_under_its_inventory_items_and_as_linked_in_review(self):
+        bundle = Product.objects.create(product_no="50703", name="Both sides")
+        bundle.bundle_components.create(item=self.item)
+        review = reverse("admin:store_listing_match_review")
+        response = self.client.get(review, {"prefix": "50703", "status": "Linked", "q": "BLUE20"})
+        self.assertContains(response, "1 × BLUE20")
+        self.assertFalse(response.context["page"][0]["can_link"])
+        self.assertEqual(self.client.get(review, {"prefix": "50703", "status": "pending"}).context["page"].paginator.count, 0)
+        inventory = self.client.get(reverse("admin:store_inventory_list"), {"q": "BLUE20"})
+        self.assertContains(inventory, reverse("admin:store_product_change", args=[bundle.pk]))
+        self.assertContains(inventory, reverse("admin:store_product_change", args=[self.product.pk]))
 
     def test_matches_include_phones_and_keep_conflicting_sizes_for_review(self):
         self.item.group_no, self.item.color, self.item.size = "20402", "Blue", "20 mm"

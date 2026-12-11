@@ -31,7 +31,7 @@
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
-            <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"Edit variant" }}{% endif %}</a>{% else %}Standard{% endif %}</td>
+            <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"Edit variant" }}{% endif %}</a>{% elif row.components %}Bundle{% else %}Standard{% endif %}</td>
             <td>{% if row.item %}{{ row.item.group_no|default:"—" }}{% elif row.suggestion %}{{ row.suggestion.group_no|default:"—" }}{% else %}—{% endif %}</td>
             <td>{% if row.linked_at %}
                 Manually linked<br><small>{{ row.linked_by }} · {{ row.linked_at|date:"SHORT_DATETIME_FORMAT" }}</small>
@@ -41,6 +41,8 @@
             <td>
                 {% if row.can_link %}
                     {% include "admin/_inventory_link_fields.html" %}
+                {% elif row.components %}
+                    {% for part in row.components %}{{ part.quantity }} × {{ part.item.item_no }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
                 {% else %}
                     {% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
                 {% endif %}

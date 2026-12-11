@@ -194,6 +194,11 @@ class InventoryListTests(TestCase):
             Product.objects.filter(pk=self.group.pk).update(physical_item=item)
             with connection.cursor() as cursor:
                 cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        for product in (self.single, self.group):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                product.bundle_components.create(item=item)
+                with connection.cursor() as cursor:
+                    cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
     def test_product_admin_uses_one_item_field_on_simple_products_and_variants(self):
         item = PhysicalItem.objects.create(item_no="PACK")
@@ -202,6 +207,7 @@ class InventoryListTests(TestCase):
             "product_no": "0030", "name": "New cable", "description": "Cable", "status": "published",
             "promo_type": "none", "promo_buy_qty": 0, "promo_get_qty": 0, "date_0": "2026-12-09",
             "date_1": "12:00", "gallery_images-TOTAL_FORMS": 0, "gallery_images-INITIAL_FORMS": 0,
+            "bundle_components-TOTAL_FORMS": 0, "bundle_components-INITIAL_FORMS": 0,
             "items-TOTAL_FORMS": 0, "items-INITIAL_FORMS": 0,
         }
         self.assertNotContains(self.client.get(url), "Listing SKU")
@@ -222,6 +228,14 @@ class InventoryListTests(TestCase):
         single.refresh_from_db()
         self.assertEqual(single.physical_item_id, item.pk)
         self.assertFalse(single.items.exists())
+        bundle = {**data, "bundle_components-TOTAL_FORMS": 1, "bundle_components-0-item": item.pk,
+                  "bundle_components-0-quantity": 2}
+        self.assertContains(self.client.post(edit, {**bundle, "physical_item": item.pk}), "Clear the product’s single Item No.")
+        self.assertContains(self.client.post(edit, {**inline, **bundle, "items-TOTAL_FORMS": 1}), "without variants")
+        self.assertEqual(self.client.post(edit, bundle).status_code, 302)
+        single.refresh_from_db()
+        self.assertIsNone(single.physical_item_id)
+        self.assertEqual(single.bundle_components.get().quantity, 2)
 
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
         band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)

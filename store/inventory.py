@@ -7,7 +7,7 @@ from django.db.models import F, Prefetch
 
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
-from store.models import TEMPORARY_STOCK, Order, OrderItem, PhysicalItem, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, Order, OrderItem, PhysicalItem, ProductItem
 
 
 class UnavailableSelection(Exception):
@@ -155,16 +155,34 @@ def validate_order_stock(order):
     return purchase_lines([line for line in order.order_items.all() if not line.is_prize])
 
 
+def order_packing(selections):
+    """Snapshot component units per bundle; the order line keeps its own quantity and price."""
+    bundles = {}
+    product_ids = {product.pk for line, product, choice in selections}
+    for product_id, code, units in BundleComponent.objects.filter(product_id__in=product_ids).values_list(
+        "product_id", "item__item_no", "quantity",
+    ):
+        bundles.setdefault(product_id, {})[code] = units
+    return {
+        line.pk: {
+            "listing_no": product.product_no,
+            "packed_item_no": choice.item_no if choice and product.pk not in bundles else "",
+            "packed_components": bundles.get(product.pk, {}),
+        }
+        for line, product, choice in selections
+    }
+
+
 def record_packing_codes(order):
     """Keep the original packing instructions across payment retries and reopening."""
-    missing = []
-    for line, product, option, _ in validate_order_stock(order):
-        if not line.listing_no and not line.packed_item_no:
-            line.listing_no = product.product_no
-            line.packed_item_no = option.item_no
-            missing.append(line)
+    missing = [(line, product, option) for line, product, option, _ in validate_order_stock(order)
+               if not line.listing_no and not line.packed_item_no and not line.packed_components]
     if missing:
-        OrderItem.objects.bulk_update(missing, ["listing_no", "packed_item_no"])
+        snapshots = order_packing(missing)
+        for line, _, _ in missing:
+            for field, value in snapshots[line.pk].items():
+                setattr(line, field, value)
+        OrderItem.objects.bulk_update([line for line, _, _ in missing], ["listing_no", "packed_item_no", "packed_components"])
 
 
 @transaction.atomic

@@ -15,7 +15,7 @@ from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
 from store.inventory_review import listing_review
-from store.models import TEMPORARY_STOCK, PhysicalItem, Product, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, PhysicalItem, Product, ProductItem
 
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
@@ -54,6 +54,8 @@ def link_review_item(site, request, data):
     parent = Product.objects.select_for_update().filter(pk=parent_id).first()
     if parent is None:
         raise ValidationError("This listing no longer exists.")
+    if parent.bundle_components.exists():
+        raise ValidationError("Edit the items in this bundle on the product.")
     if variant_id:
         choice = ProductItem.objects.select_for_update().filter(pk=variant_id, product=parent).first()
         if choice is None or parent.physical_item_id:
@@ -183,7 +185,7 @@ def inventory_list(site, request, *, review=False):
         if status == "manual":
             show_reviewer_filter = only_mine or any(e["user_id"] != request.user.pk for e in manual_links.values())
         for row in listing_review(prefix=prefix, review_links=manual_links):
-            if manual_links and row["status"] == "Linked":
+            if manual_links and row["status"] == "Linked" and not row.get("components"):
                 choice = row["variant"] or row["product"]
                 entry = manual_links.get((choice._meta.model_name, str(choice.pk)))
                 if entry:
@@ -224,7 +226,7 @@ def inventory_list(site, request, *, review=False):
             row["status_label"] = REVIEW_STATUSES[row["status"]]
             choice = row["variant"] or row["product"]
             row["item"] = choice.physical_item
-            row["can_link"] = (not choice.physical_item_id and
+            row["can_link"] = (not choice.physical_item_id and not row.get("components") and
                                site.get_model_admin(type(choice)).has_change_permission(request, choice))
             if row["can_link"]:
                 can_link_page = True
@@ -244,6 +246,8 @@ def inventory_list(site, request, *, review=False):
             links[p.physical_item_id].append((p, None))
         for v in ProductItem.objects.filter(physical_item_id__in=ids).select_related("product", "size"):
             links[v.physical_item_id].append((v.product, v))
+        for component in BundleComponent.objects.filter(item_id__in=ids).select_related("product"):
+            links[component.item_id].append((component.product, None))
         for item in items:
             item.listings = links[item.pk]
         page.object_list = items

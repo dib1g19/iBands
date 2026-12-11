@@ -581,6 +581,21 @@ class Product(InventoryMapping):
         return max(0, q - free_units)
 
 
+class BundleComponent(models.Model):
+    product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE)
+    item = models.ForeignKey(PhysicalItem, verbose_name="Item No.", on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField("Units per bundle", default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["product", "item"], name="unique_item_in_bundle"),
+            models.CheckConstraint(condition=models.Q(quantity__gte=1), name="positive_bundle_units"),
+        ]
+
+    def __str__(self):
+        return f"{self.quantity} × {self.item.item_no}"
+
+
 class ProductURLAlias(models.Model):
     # Category path and old product slug, relative to the products route.
     path = models.TextField(unique=True)
@@ -1009,12 +1024,19 @@ class OrderItem(models.Model):
     sub_total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     listing_no = models.CharField(max_length=50, blank=True, db_default="", editable=False)
     packed_item_no = models.CharField(max_length=64, blank=True, db_default="", editable=False)
+    packed_components = models.JSONField(default=dict, db_default={}, blank=True, editable=False)
     # Snapshot of mystery box customizations
     note = models.TextField(null=True, blank=True)
     mystery_device_models = models.JSONField(null=True, blank=True)
 
     def order_id(self):
         return f"{self.order.order_id}"
+
+    @property
+    def packing_list(self):
+        if self.packed_components:
+            return ", ".join(f"{units * self.qty} × {code}" for code, units in self.packed_components.items())
+        return self.packed_item_no
 
     @property
     def is_prize(self):

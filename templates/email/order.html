@@ -54,7 +54,7 @@
                                     {% if item.product.category and not item.product.category.is_color_family %}{{ item.product.category.title }}<br>{% endif %}
                                     {% if item.size %}Дължина: {{ item.size }}<br>{% endif %}
                                     {% if item.model %}Модел: {{ item.model }}<br>{% endif %}
-                                    {% if show_packing_codes and item.packed_item_no %}Product No. {{ item.listing_no }} · Item No. {{ item.packed_item_no }}<br>{% endif %}
+                                    {% if show_packing_codes and item.packing_list %}Product No. {{ item.listing_no }} · {% if item.packed_components %}За опаковане{% else %}Item No.{% endif %} {{ item.packing_list }}<br>{% endif %}
                                     {% if item.is_prize %}Безплатна награда<br>{% elif item.note %}Бележка: {{ item.note }}<br>{% endif %}
                                     {% if item.mystery_device_models %}Устройства: {{ item.mystery_device_models|join:", " }}<br>{% endif %}
                                     {% regular_plus_delta item.product item.size item.model as regular %}

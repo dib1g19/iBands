@@ -21,7 +21,7 @@ from store.inventory_review import link_exact_matches
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
-from store.inventory import PurchaseOptions, UnavailableSelection, product_items, record_packing_codes
+from store.inventory import PurchaseOptions, UnavailableSelection, order_packing, product_items, record_packing_codes
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
@@ -60,7 +60,8 @@ class StockMappingForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if "physical_item" in self.fields:
             self.fields["physical_item"].help_text = (
-                "For products without variants. If the product has variants, select the Item No. on each variant."
+                "For one physical item, select its Item No. here. For variants, select it on each variant. "
+                "For a bundle, use Items in this bundle below."
                 if isinstance(self.instance, store_models.Product) else "Select the item staff pack for this variant."
             )
 
@@ -151,6 +152,13 @@ class ProductAdmin(iBandsModelAdmin):
 
     def inventory_list(self, request, *, review=False):
         return inventory_list(self.admin_site, request, review=review)
+
+    def _create_formsets(self, request, obj, change):
+        formsets, inlines = super()._create_formsets(request, obj, change)
+        by_model = {fs.model: fs for fs in formsets}
+        if store_models.BundleComponent in by_model:
+            by_model[store_models.BundleComponent].variant_forms = by_model.get(store_models.ProductItem)
+        return formsets, inlines
 
     @admin.display(description="Base listing")
     def base_listing(self, obj):
@@ -256,8 +264,8 @@ class ProductAdmin(iBandsModelAdmin):
     def generate_product_items_from_groups(self, request, queryset):
         created_total = 0
         for product in queryset.prefetch_related("model_groups__device_models", "size_group__sizes"):
-            if product.physical_item_id:
-                self.message_user(request, f"{product.product_no}: clear the product’s Item No. before generating variants.", messages.WARNING)
+            if product.physical_item_id or product.bundle_components.exists():
+                self.message_user(request, f"{product.product_no}: clear the product’s packing items before generating variants.", messages.WARNING)
                 continue
             sizes_qs = getattr(product.size_group, "sizes", None)
             sizes = list(sizes_qs.all()) if sizes_qs else []
@@ -492,10 +500,10 @@ class OrderItemPackingForm(forms.ModelForm):
         line = super().save(commit=False)
         if line.product_id and {"product", "model", "size"}.intersection(self.changed_data):
             options = PurchaseOptions(line.product, list(product_items().filter(product_id=line.product_id)))
-            line.listing_no = line.product.product_no
             key = (line.size or None, line.model or None) if options.has_skus else (None, None)
             choice = options.choices.get(key)
-            line.packed_item_no = choice.item_no if choice else ""
+            for field, value in order_packing([(line, line.product, choice)])[line.pk].items():
+                setattr(line, field, value)
         if commit:
             line.save()
             self.save_m2m()
@@ -536,7 +544,7 @@ class OrderItemInlineForm(OrderItemPackingForm):
 class OrderItemInline(admin.TabularInline):
     model = store_models.OrderItem
     form = OrderItemInlineForm
-    readonly_fields = ("listing_no", "packed_item_no")
+    readonly_fields = ("listing_no", "packing_list")
     fields = (*OrderItemInlineForm.Meta.fields, *readonly_fields)
     autocomplete_fields = ["product"]
     extra = 0
@@ -828,7 +836,7 @@ class OrderAdmin(iBandsModelAdmin):
         for item in obj.order_items.all():
             variant = " ".join(part for part in (item.model or "", item.size or "") if part)
             qty = f"×{item.qty}" if item.qty else ""
-            extra = " ".join(part for part in (variant, qty, item.packed_item_no) if part)
+            extra = " ".join(part for part in (variant, qty, item.packing_list) if part)
             lines.append((order_product_label(item.product, link=True), extra))
         if not lines:
             return "-"
@@ -842,8 +850,8 @@ class OrderAdmin(iBandsModelAdmin):
 @admin.register(store_models.OrderItem)
 class OrderItemAdmin(iBandsModelAdmin):
     form = OrderItemPackingForm
-    readonly_fields = ["listing_no", "packed_item_no"]
-    list_display = ["order", "listing_no", "packed_item_no", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
+    readonly_fields = ["listing_no", "packing_list"]
+    list_display = ["order", "listing_no", "packing_list", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
     list_filter = ["order__date"]
     search_fields = ["order__order_id", "product__name", "product__sku", "listing_no", "packed_item_no"]
     list_select_related = ["order", "product__category"]
@@ -1071,6 +1079,8 @@ class StandaloneVariantForm(StockMappingForm):
         product = self.cleaned_data["product"]
         if product.physical_item_id:
             raise forms.ValidationError("Edit the product to move its Item No. to a variant.")
+        if product.bundle_components.exists():
+            raise forms.ValidationError("This product is packed as a bundle.")
         return product
 
 
@@ -1084,8 +1094,35 @@ class ProductItemInline(admin.TabularInline):
     autocomplete_fields = ["physical_item", "size", "device_models"]
 
 
-# Extend Product admin to include ProductItem inline
-ProductAdmin.inlines = [GalleryInline, ProductItemInline]
+class BundleFormSet(forms.BaseInlineFormSet):
+    variant_forms = None
+
+    def clean(self):
+        super().clean()
+        if not any(f.cleaned_data.get("item") and not f.cleaned_data.get("DELETE") for f in self.forms):
+            return
+        if self.instance.physical_item_id:
+            raise forms.ValidationError("Clear the product’s single Item No. to use bundle components.")
+        variants = self.variant_forms
+        if variants is None:
+            has_variants = self.instance.pk and self.instance.items.exists()
+        else:
+            variants.is_valid()
+            has_variants = any(f.cleaned_data and not f.cleaned_data.get("DELETE") for f in variants.forms)
+        if has_variants:
+            raise forms.ValidationError("Use bundle components on a product without variants.")
+
+
+class BundleComponentInline(admin.TabularInline):
+    model = store_models.BundleComponent
+    verbose_name = "item in this bundle"
+    verbose_name_plural = "Items in this bundle"
+    formset = BundleFormSet
+    autocomplete_fields = ["item"]
+    extra = 0
+
+
+ProductAdmin.inlines = [GalleryInline, ProductItemInline, BundleComponentInline]
 
 
 @admin.register(store_models.DeviceModel)

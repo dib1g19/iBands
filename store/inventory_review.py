@@ -178,7 +178,7 @@ def inventory_fit(item, devices, size_label, phone):
 def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
     parts = Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))
     choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models", parts).order_by("pk")
-    products = Product.objects.select_related("category", "physical_item").order_by("pk" if lock else "product_no")
+    products = Product.objects.filter(is_mystery_box=False).select_related("category", "physical_item").order_by("pk" if lock else "product_no")
     if prefix:
         products = products.filter(product_no__istartswith=prefix)
     if product_id is not None:

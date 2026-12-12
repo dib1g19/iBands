@@ -88,7 +88,10 @@ class ProductAdminForm(StockMappingForm):
     class Meta:
         model = store_models.Product
         fields = "__all__"
-        help_texts = {"h1_override": "Colour families use the heading set on their category. For other products, this replaces the product heading."}
+        help_texts = {
+            "h1_override": "Colour families use the heading set on their category. For other products, this replaces the product heading.",
+            "is_mystery_box": "For mystery products and gift boxes whose contents staff choose when packing. Leave the Item No. and bundle contents empty.",
+        }
 
 
 def add_gallery_uploads(product, files):

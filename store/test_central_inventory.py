@@ -176,6 +176,22 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual([r["status"] for r in rows], ["Linked", "Review", "Unmatched"])
         self.assertEqual(rows[1]["candidates"], [self.item])
 
+    def test_staff_packed_listing_with_matching_code_keeps_its_order_line_without_an_item(self):
+        box = Product.objects.create(product_no="91001", name="Gift box", category=self.category, price=10,
+                                     is_mystery_box=True, item_no="SAMPLE")
+        PhysicalItem.objects.create(group_no="91001", item_no="SAMPLE")
+        self.assertEqual(list(listing_review(product_id=box.pk)), [])
+        self.assertEqual(link_exact_matches(apply=True), 0)
+        url = reverse("admin:store_listing_match_review")
+        self.client.post(url, {"product": box.pk, "original_sku": "SAMPLE", "item_no": "SAMPLE"})
+        box.refresh_from_db()
+        self.assertIsNone(box.physical_item_id)
+        self.client.post(reverse("store:add_to_cart"), {"id": box.pk, "qty": 1, "note": "Silver"})
+        self.client.post(reverse("store:create_order"))
+        line = Order.objects.get().order_items.get()
+        self.assertEqual((line.listing_no, line.packed_item_no, line.packed_components, line.note),
+                         ("91001", "", {}, "Silver"))
+
     def test_exact_watch_choices_link_once_and_keep_packing_and_stock_values(self):
         product = Product.objects.create(product_no="10101", name="Black")
         small = DeviceModel.objects.create(name="Series 10/11/12 42mm")

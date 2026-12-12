@@ -54,6 +54,8 @@ def link_review_item(site, request, data):
     parent = Product.objects.select_for_update().filter(pk=parent_id).first()
     if parent is None:
         raise ValidationError("This listing no longer exists.")
+    if parent.is_mystery_box:
+        raise ValidationError("Staff choose the contents when packing this listing.")
     if parent.bundle_components.exists():
         raise ValidationError("Edit the items in this bundle on the product.")
     if variant_id:

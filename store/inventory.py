@@ -166,10 +166,10 @@ def order_packing(selections):
     snapshots = {}
     for line, product, choice in selections:
         owner = (None, choice.item_id) if choice and choice.item_id else (product.pk, None)
-        parts = bundles.get(owner, {})
+        parts = {} if product.is_mystery_box else bundles.get(owner, {})
         snapshots[line.pk] = {
             "listing_no": product.product_no,
-            "packed_item_no": choice.item_no if choice and not parts else "",
+            "packed_item_no": choice.item_no if choice and not parts and not product.is_mystery_box else "",
             "packed_components": parts,
         }
     return snapshots

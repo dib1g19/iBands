@@ -19,6 +19,13 @@
         {% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
+    {% if inventory_actions %}
+    <form method="post" id="inventory-actions">
+        {% csrf_token %}
+        {% for key, label in inventory_actions %}
+            <button type="submit" class="btn btn-outline-primary mb-2" name="action" value="{{ key }}">{{ label }}</button>
+        {% endfor %}
+    {% endif %}
     {% if can_link_page %}
     <form method="post" id="link-selected">
         {% csrf_token %}
@@ -49,8 +56,9 @@
             </td>
         </tr>{% empty %}<tr><td colspan="6">No matching listings.</td></tr>{% endfor %}</tbody>
     {% else %}
-        <thead><tr><th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th>Temporary stock</th><th>Linked choices</th></tr></thead>
+        <thead><tr>{% if inventory_actions %}<th scope="col"><input type="checkbox" id="select-inventory-page" aria-label="Select all inventory rows on this page"></th>{% endif %}<th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th>Temporary stock</th><th>Linked choices</th></tr></thead>
         <tbody>{% for item in page %}<tr>
+            {% if inventory_actions %}<td><input type="checkbox" name="inventory" value="{{ item.pk }}" aria-label="Select {{ item.item_no }}"></td>{% endif %}
             <td>{{ item.group_no }}</td><td><a href="{% url 'admin:store_physicalitem_change' item.pk %}">{{ item.item_no }}</a></td>
             <td>{{ item.make }}</td><td>{{ item.item_type }}</td><td>{{ item.color }}</td><td>{{ item.size }}</td>
             <td>{{ item.temporary_stock }}</td>
@@ -58,6 +66,25 @@
         </tr>{% empty %}<tr><td colspan="8">No matching inventory items.</td></tr>{% endfor %}</tbody>
     {% endif %}
     </table></div>
+    {% if inventory_actions %}
+    </form>
+    <script>
+        (() => {
+            const form = document.getElementById("inventory-actions");
+            const all = document.getElementById("select-inventory-page");
+            const rows = [...form.querySelectorAll('input[name="inventory"]')];
+            function update() {
+                const count = rows.filter(row => row.checked).length;
+                all.checked = count > 0 && count === rows.length;
+                all.indeterminate = count > 0 && count < rows.length;
+                for (const button of form.querySelectorAll('button[name="action"]')) button.disabled = count === 0;
+            }
+            all.addEventListener("change", () => { for (const row of rows) row.checked = all.checked; });
+            form.addEventListener("change", update);
+            update();
+        })();
+    </script>
+    {% endif %}
     {% if can_link_page %}
         <button type="submit" class="btn btn-primary mb-2">Link selected items<span data-count></span></button>
     </form>

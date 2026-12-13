@@ -7,20 +7,23 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
+from store.inventory_import import MAX_FILE_MB, refresh_inventory
 from store.inventory_setup import product_setup
 from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
-from store.models import TEMPORARY_STOCK, BundleComponent, PhysicalItem, Product, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, PhysicalItem, Product, ProductItem
 
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
+SNAPSHOT_PERMISSIONS = ("store.change_physicalitem", "store.change_product", "store.change_productitem")
 REVIEW_PAGE_SIZE = 50
 LINK_CONFLICT = "The inventory link conflicts with another record. Check the selected product or variant and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
@@ -146,6 +149,52 @@ def latest_review_links():
     )}
 
 
+class SnapshotUploadForm(forms.Form):
+    workbook = forms.FileField(label="Inventory Main workbook", widget=forms.ClearableFileInput(attrs={"accept": ".xlsx"}))
+    snapshot_date = forms.DateField(label="Snapshot date", initial=timezone.localdate,
+                                    widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+
+    def clean_workbook(self):
+        workbook = self.cleaned_data["workbook"]
+        if not workbook.name.lower().endswith(".xlsx"):
+            raise forms.ValidationError("Choose an Excel workbook saved as .xlsx.")
+        if workbook.size > MAX_FILE_MB * 1024**2:
+            raise forms.ValidationError(f"The upload limit is {MAX_FILE_MB} MB.")
+        return workbook
+
+    def clean_snapshot_date(self):
+        date = self.cleaned_data["snapshot_date"]
+        if date > timezone.localdate():
+            raise forms.ValidationError("Choose today or an earlier date for the inventory figures.")
+        return date
+
+
+def inventory_snapshots(site, request):
+    if not request.user.has_perms(CATALOG_VIEW_PERMISSIONS):
+        raise PermissionDenied
+    can_upload = request.user.has_perms(SNAPSHOT_PERMISSIONS)
+    form = SnapshotUploadForm()
+    if request.method == "POST":
+        if not can_upload:
+            raise PermissionDenied
+        form = SnapshotUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            try:
+                result = refresh_inventory(form.cleaned_data["workbook"], form.cleaned_data["snapshot_date"],
+                                           imported_by=request.user.get_username())
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, f"Snapshot refreshed. {result.item_count} items read, {result.added} added, "
+                                          f"{result.updated} updated, {result.links} new product links.")
+                return HttpResponseRedirect(reverse("admin:store_inventory_snapshots"))
+    return TemplateResponse(request, "admin/inventory_snapshots.html", {
+        **site.each_context(request), "title": "Inventory snapshots", "can_upload": can_upload, "form": form,
+        "latest_date": PhysicalItem.objects.aggregate(latest=Max("snapshot_date"))["latest"],
+        "history": Paginator(InventorySnapshot.objects.all(), 20).get_page(request.GET.get("page")),
+    })
+
+
 def inventory_list(site, request, *, review=False):
     if not request.user.has_perms(CATALOG_VIEW_PERMISSIONS):
         raise PermissionDenied
@@ -257,6 +306,7 @@ def inventory_list(site, request, *, review=False):
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
         "navigation": navigation,
+        "can_upload": not review and request.user.has_perms(SNAPSHOT_PERMISSIONS),
         "can_setup": not review and (request.user.has_perm("store.add_product") or request.user.has_perm("store.change_product")),
         **site.each_context(request), "title": "Product Match Review" if review else "Inventory List",
         "page": page, "q": query, "can_link_page": can_link_page,

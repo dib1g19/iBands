@@ -15,8 +15,8 @@ from openpyxl.worksheet.table import Table
 
 from store.inventory import record_packing_codes
 from store.inventory_review import inventory_fit, link_exact_matches, listing_review
-from store.management.commands.import_inventory import HEADERS
-from store.models import Category, DeviceModel, InventoryShortcut, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
+from store.inventory_import import HEADERS
+from store.models import Category, DeviceModel, InventoryShortcut, InventorySnapshot, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
 
 
@@ -62,11 +62,13 @@ class InventoryWorkflowTests(TestCase):
                     self.assertIsNone(variant.physical_item_id)
                     self.assertFalse(PhysicalItem.objects.filter(item_no="BLUE22").exists())
                     self.assertFalse(InventoryShortcut.objects.exists())
+                    self.assertFalse(InventorySnapshot.objects.exists())
                 call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10))
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.excel_balance, self.item.active), (3, 8, True))
         self.assertEqual(PhysicalItem.objects.count(), 2)
         self.assertEqual(dict(InventoryShortcut.objects.values_list("prefix", "label")), {"2": "Samsung Quick Release", "204": "HexaBand"})
+        self.assertEqual(InventorySnapshot.objects.filter(imported_by="", filename="inventory.xlsx").count(), 2)
         staged = PhysicalItem.objects.get(item_no="BLUE22")
         variant.refresh_from_db()
         self.assertEqual(variant.physical_item_id, staged.pk)

@@ -16,7 +16,7 @@ from django.utils.safestring import mark_safe
 from ibands_site.admin import iBandsModelAdmin
 from store import models as store_models
 from store.admin_forms import CategoryAdminForm, DuplicateProductForm
-from store.inventory_admin import inventory_list
+from store.inventory_admin import inventory_list, inventory_snapshots
 from store.inventory_review import link_exact_matches
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
@@ -149,6 +149,7 @@ class ProductAdmin(iBandsModelAdmin):
     def get_urls(self):
         return [
             path("inventory/", self.admin_site.admin_view(self.inventory_list), name="store_inventory_list"),
+            path("inventory/snapshots/", self.admin_site.admin_view(self.inventory_snapshots), name="store_inventory_snapshots"),
             path("listing-match-review/", self.admin_site.admin_view(self.inventory_list),
                  {"review": True}, name="store_listing_match_review"),
             *super().get_urls(),
@@ -156,6 +157,9 @@ class ProductAdmin(iBandsModelAdmin):
 
     def inventory_list(self, request, *, review=False):
         return inventory_list(self.admin_site, request, review=review)
+
+    def inventory_snapshots(self, request):
+        return inventory_snapshots(self.admin_site, request)
 
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
         if obj and obj.pk and self.admin_site.get_model_admin(store_models.ProductItem).has_view_or_change_permission(request):

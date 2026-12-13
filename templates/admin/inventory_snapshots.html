@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="col-12">
+    <p><a href="{% url 'admin:store_inventory_list' %}">Back to Inventory List</a></p>
+    {% if latest_date %}<p>Latest snapshot date on inventory items <strong>{{ latest_date|date:"j F Y" }}</strong></p>{% endif %}
+    {% if can_upload %}
+        <form method="post" enctype="multipart/form-data" class="card card-body mb-4">
+            {% csrf_token %}
+            <h2 class="h5">Upload Inventory Main</h2>
+            <p>Save the workbook in Excel so STOCK contains the latest calculated figures. The refresh reads the inventory table and family index. Excel balances are saved for comparison. An exact match can fill an empty product link.</p>
+            {{ form.non_field_errors }}
+            <div class="mb-2">{{ form.workbook.label_tag }} {{ form.workbook }} {{ form.workbook.errors }}</div>
+            <div class="mb-2">{{ form.snapshot_date.label_tag }} {{ form.snapshot_date }} {{ form.snapshot_date.errors }}
+                <small class="d-block">Use the date the inventory figures represent.</small>
+            </div>
+            <div><button class="btn btn-primary" type="submit">Refresh snapshot</button></div>
+        </form>
+    {% endif %}
+    <h2 id="history" class="h5">Snapshot history</h2>
+    <p>Each successful refresh keeps a log entry. Updated counts items whose details or Excel balance changed. Items missing from the workbook keep their last values and snapshot date. Keep the Excel file to revisit an older version.</p>
+    {% if history.object_list %}
+        <div class="table-responsive"><table class="table table-sm">
+            <thead><tr><th>Refreshed (Sofia time)</th><th>Snapshot date</th><th>Imported by</th><th>Workbook</th><th>Items read</th><th>Added</th><th>Updated</th><th>New product links</th></tr></thead>
+            <tbody>{% for refresh in history %}<tr>
+                <td>{{ refresh.imported_at|date:"j M Y, H:i:s" }}</td><td>{{ refresh.snapshot_date|date:"j M Y" }}</td>
+                <td>{{ refresh.imported_by|default:"Management command" }}</td><td>{{ refresh.filename }}</td>
+                <td>{{ refresh.item_count }}</td><td>{{ refresh.added }}</td><td>{{ refresh.updated }}</td><td>{{ refresh.links }}</td>
+            </tr>{% endfor %}</tbody>
+        </table></div>
+        {% if history.has_other_pages %}<nav aria-label="Snapshot history pages">
+            {% if history.has_previous %}<a href="?page={{ history.previous_page_number }}#history">Previous</a>{% endif %}
+            Page {{ history.number }} of {{ history.paginator.num_pages }}
+            {% if history.has_next %}<a href="?page={{ history.next_page_number }}#history">Next</a>{% endif %}
+        </nav>{% endif %}
+    {% else %}
+        <p>Refresh history starts with the next successful import. Earlier imports recorded a snapshot date on each inventory item.</p>
+    {% endif %}
+</div>
+{% endblock %}

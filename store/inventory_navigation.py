@@ -27,6 +27,8 @@ def excel_shortcuts(grid):
             prefix = section[1]
             labels[prefix] = section[2].strip()
         for row in grid[1:]:
+            if column >= len(row):
+                continue
             family = re.fullmatch(r"([1-9][0-9]{2})\s*[-–]\s*(.+)", str(row[column] or "").strip())
             if family and family[1].startswith(prefix):
                 labels.setdefault(family[1], family[2].strip())

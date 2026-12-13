@@ -268,6 +268,21 @@ class InventoryShortcut(models.Model):
     label = models.CharField(max_length=255)
 
 
+class InventorySnapshot(models.Model):
+    snapshot_date = models.DateField()
+    imported_at = models.DateTimeField(auto_now_add=True)
+    # Keep the name as it was when the import ran, including after staff accounts change.
+    imported_by = models.CharField(max_length=255, blank=True)
+    filename = models.CharField(max_length=255)
+    item_count = models.PositiveIntegerField()
+    added = models.PositiveIntegerField()
+    updated = models.PositiveIntegerField()
+    links = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["-pk"]
+
+
 class PhysicalItem(models.Model):
     @property
     def temporary_stock(self):

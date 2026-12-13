@@ -254,7 +254,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                     if linked and exact and linked != exact:
                         reasons.append(f"The previous website code points to {exact.item_no}, while the linked item is {linked.item_no}")
                     if groups != {item.group_no.casefold()}:
-                        reasons.append(f"Product No. differs from inventory group {item.group_no}")
+                        reasons.append(f"Website Product No. differs from the inventory Product No. {item.group_no}")
                     if not color_matches(item, display_colors, tags, product.name, category):
                         reasons.append(f'Color differs from inventory “{item.color}”' if item.color else "Color is blank in inventory")
                     fits = not band_code and inventory_fit(item, devices, size, phone)

@@ -1,6 +1,6 @@
 <div class="mb-3">
     <a class="btn btn-sm {% if can_upload %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'admin:store_inventory_snapshots' %}">{% if can_upload %}Upload Inventory Main{% else %}Snapshot history{% endif %}</a>
-    {% if can_upload %}<a class="btn btn-sm btn-link" href="{% url 'admin:store_inventory_snapshots' %}#history">Snapshot history</a>{% endif %}
+    <a class="btn btn-sm btn-link" href="{% url 'admin:store_listing_match_review' %}?status=pending">Products missing an Item No.</a>
 </div>
 <nav aria-label="Inventory sections" class="d-flex align-items-center flex-wrap gap-1 mb-2">
     <a href="?" class="btn btn-sm {% if not navigation.section %}btn-primary{% else %}btn-outline-secondary{% endif %}">All sections</a>
@@ -21,7 +21,7 @@
     {% if navigation.family %}<input type="hidden" name="family" value="{{ navigation.family }}">{% endif %}
     <div>
         <label class="mb-0" for="inventory-q">Search</label>
-        <input id="inventory-q" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="No., Item No. or description">
+        <input id="inventory-q" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Product No., Item No. or description">
     </div>
     {% for field, label, selected, values in navigation.menus %}
         <div>
@@ -45,10 +45,10 @@
 </form>
 <details class="mb-3">
     <summary>How to add an inventory item</summary>
-    <p class="mb-1">In Excel, insert a row inside the Inventory List table. Enter the group NO, a unique Item No., Make, Type, and any applicable Color and Size. Save Inventory Main, then use Upload Inventory Main to refresh the snapshot. The import adds the row here.</p>
+    <p class="mb-1">In Excel, insert a row inside the Inventory List table. Enter the Product No. in the NO column, a unique Item No. in ITEM NO, Make, Type, and any applicable Color and Size. Save Inventory Main, then use Upload Inventory Main to refresh the snapshot. The import adds the row here.</p>
 </details>
 <details class="mb-3">
     <summary>How to add or rename a family</summary>
-    <p class="mb-1">In the index at the top of Excel’s Inventory List, edit the family name or enter an unused three-digit code and name in a free cell under its section, before the legend. For example, 453 - Leather belongs under 400 - iPhone. The first three digits of each inventory NO assign it to its family, so 45303 belongs to 453.</p>
-    <p class="mb-1">Keep the code when renaming a family. For a new family, give its first inventory row a NO starting with the new code. Save the workbook and use Upload Inventory Main to show the change here.</p>
+    <p class="mb-1">In the index at the top of Excel’s Inventory List, edit the family name or enter an unused three-digit code and name in a free cell under its section, before the legend. For example, 453 - Leather belongs under 400 - iPhone. The first three digits of each Product No. assign it to its family, so 45303 belongs to 453.</p>
+    <p class="mb-1">Keep the code when renaming a family. For a new family, give its first inventory row a Product No. starting with the new code. Save the workbook and use Upload Inventory Main to show the change here.</p>
 </details>

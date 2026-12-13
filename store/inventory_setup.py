@@ -1,4 +1,4 @@
-"""Set up a product from the Inventory List rows sharing its Excel NO."""
+"""Set up a product from the Inventory List rows sharing its Product No.."""
 from collections import defaultdict
 
 from django import forms
@@ -141,7 +141,7 @@ def _product_setup(site, request):
         products = products.select_for_update()
     items = list(items_qs.order_by("pk"))
     if not items:
-        raise ValidationError(f"No inventory items have Excel NO {group}.")
+        raise ValidationError(f"No inventory items have Product No. {group}.")
     product = products.first()
     product_admin = site.get_model_admin(Product)
     if not (product_admin.has_change_permission(request, product) if product else product_admin.has_add_permission(request)):
@@ -161,7 +161,7 @@ def _product_setup(site, request):
     else:
         conflict = Product.objects.filter(sku=group).first()
         if conflict:
-            ctx.update(product=conflict, notice="An existing product uses this Excel NO as its previous website code. Review its Product No. before creating a draft.")
+            ctx.update(product=conflict, notice="An existing product uses this inventory row’s Product No. as its previous website code. Review its Product No. before creating a draft.")
             return render()
 
     mapped = {v.physical_item_id for v in variants}

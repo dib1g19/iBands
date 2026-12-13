@@ -20,7 +20,7 @@
         <label for="inventory-prefix" class="mr-2">Product No. starts with</label>
         <input id="inventory-prefix" name="prefix" value="{{ prefix }}" size="8" class="form-control mr-2">
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
-            <option value="pending" {% if status == "pending" %}selected{% endif %}>Needs a link</option>
+            <option value="pending" {% if status == "pending" %}selected{% endif %}>Missing Item No.</option>
             {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         {% if show_reviewer_filter %}<label class="mx-2"><input type="checkbox" name="only_mine" value="1"{% if only_mine %} checked{% endif %}> Only my links</label>{% endif %}
@@ -38,7 +38,7 @@
     {% endif %}
     <div class="table-responsive"{% if not review %} id="inventory-grid" tabindex="0" role="region" aria-label="Inventory rows"{% endif %}><table class="table table-striped{% if not review %} table-sm table-bordered table-hover mb-0{% endif %}">
     {% if review %}
-        <thead><tr><th>Product No.</th><th>Product</th><th>Variant</th><th>Excel NO</th><th>Status</th><th>Item No.</th></tr></thead>
+        <thead><tr><th>Product No. (website)</th><th>Product</th><th>Variant</th><th>Product No. (inventory)</th><th>Status</th><th>Item No.</th></tr></thead>
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
@@ -58,9 +58,9 @@
                     {% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
                 {% endif %}
             </td>
-        </tr>{% empty %}<tr><td colspan="6">No matching products.</td></tr>{% endfor %}</tbody>
+        </tr>{% empty %}<tr><td colspan="6">{% if status == "pending" and not q and not prefix %}No products or variants need an Item No.{% else %}No matching products.{% endif %}</td></tr>{% endfor %}</tbody>
     {% else %}
-        <thead><tr><th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th title="Current limit per order">Temporary stock</th><th>Linked products and variants</th></tr></thead>
+        <thead><tr><th>Product No.</th><th>Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th title="Current limit per order">Temporary stock</th><th>Linked products and variants</th></tr></thead>
         <tbody>{% for item in page %}<tr>
             <td class="text-nowrap">{{ item.group_no }}
                 {% if can_setup and item.group_no %}

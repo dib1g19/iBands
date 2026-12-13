@@ -59,6 +59,22 @@ class InventoryNavigationTests(TestCase):
         self.assertContains(missing, "No matching inventory items")
         self.assertContains(missing, '<option value="Missing" selected>Missing</option>', html=True)
 
+    def test_inventory_links_to_all_product_choices_missing_an_item_number(self):
+        simple = Product.objects.create(product_no="S", name="Unlinked simple")
+        variant = ProductItem.objects.create(product=Product.objects.get(product_no="P"))
+        Product.objects.create(product_no="M", name="Mystery", is_mystery_box=True)
+        inventory = self.client.get(self.url)
+        upload = reverse("admin:store_inventory_snapshots")
+        review = reverse("admin:store_listing_match_review", query={"status": "pending"})
+        self.assertContains(inventory, f'href="{upload}"', count=1)
+        self.assertNotContains(inventory, f'href="{upload}#history"')
+        self.assertContains(inventory, f'href="{review}">Products missing an Item No.</a>')
+        self.assertContains(inventory, "<th>Product No.</th><th>Item No.</th>")
+        response = self.client.get(review)
+        self.assertCountEqual([(r["product"].pk, r["variant"]) for r in response.context["page"]],
+                              [(simple.pk, None), (variant.product_id, variant)])
+        self.assertContains(self.client.get(upload), 'id="history"')
+
     def test_pagination_keeps_filters_and_empty_setup_returns_to_filtered_table(self):
         PhysicalItem.objects.bulk_create([PhysicalItem(group_no="45303", item_no=f"TEST{i}", color="Black") for i in range(52)])
         url = self.url + "?family=453&color=Black&page=2"

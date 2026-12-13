@@ -78,7 +78,7 @@ def link_review_item(site, request, data):
         raise PermissionDenied
     number = data.get("item_no", "").strip()
     if not number:
-        raise ValidationError("Choose or enter the Inventory Item No. that staff pack.")
+        raise ValidationError("Choose or enter the Item No. that staff pack.")
     items = list(PhysicalItem.objects.select_for_update().filter(item_no__iexact=number).order_by("pk")[:2])
     if len(items) != 1:
         raise ValidationError(f"Could not identify one inventory item for {number}. Check the Item No. in Inventory List.")

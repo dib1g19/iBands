@@ -292,7 +292,7 @@ class PhysicalItem(models.Model):
     description = models.CharField(max_length=180)
     quantity = models.PositiveIntegerField("Available stock", default=0)
 
-    group_no = models.CharField("Excel NO", max_length=50, blank=True, db_default="", db_index=True)
+    group_no = models.CharField("Product No.", max_length=50, blank=True, db_default="", db_index=True)
     make = models.CharField(max_length=100, blank=True, db_default="")
     item_type = models.CharField("Type", max_length=100, blank=True, db_default="")
     color = models.CharField(max_length=100, blank=True, db_default="")

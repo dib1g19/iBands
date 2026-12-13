@@ -60,7 +60,7 @@ class InventoryListTests(TestCase):
         item = PhysicalItem.objects.create(item_no=self.small.sku, group_no="OTHER")
         response = self.client.get(url)
         self.assertContains(response, f'data-pick="{item.item_no}"', count=1)
-        self.assertContains(response, "differs from inventory group OTHER")
+        self.assertContains(response, "differs from the inventory Product No. OTHER")
         self.assertNotContains(response, f'value="{item.item_no}" selected')
         key = f"{self.group.pk}:{self.small.pk}"
         blank = {"action": "link_selected", "row": [key], f"original-{key}": self.small.sku}
@@ -116,7 +116,7 @@ class InventoryListTests(TestCase):
         self.assertEqual([r["sku"] for r in personal.context["page"]], ["REVISED"])
         differences = self.client.get(url, {"status": "number"})
         self.assertEqual(differences.context["page"].paginator.count, 3)
-        self.assertContains(differences, "Excel NO")
+        self.assertContains(differences, "Product No. (inventory)")
         self.assertEqual(self.client.get(url, {"status": "mine", "q": "missing"}).context["page"].paginator.count, 0)
         ProductItem.objects.filter(pk=self.small.pk).update(physical_item=other)
         self.assertEqual(self.client.get(url, {"status": "mine"}).context["page"].paginator.count, 0)

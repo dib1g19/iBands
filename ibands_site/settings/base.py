@@ -228,7 +228,7 @@ JAZZMIN_SETTINGS = {
         "name": "Inventory List", "url": "admin:store_inventory_list", "icon": "fas fa-boxes",
         "permissions": ["store.view_product", "store.view_productitem"],
     }, {
-        "name": "Listing Match Review", "url": "admin:store_listing_match_review", "icon": "fas fa-link",
+        "name": "Product Match Review", "url": "admin:store_listing_match_review", "icon": "fas fa-link",
         "permissions": ["store.view_product", "store.view_productitem"],
     }]},
     "icons": {

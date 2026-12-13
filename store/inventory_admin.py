@@ -15,13 +15,14 @@ from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
 from store.inventory_listing_actions import ACTIONS, allowed_actions, listing_action
+from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
 from store.models import TEMPORARY_STOCK, BundleComponent, PhysicalItem, Product, ProductItem
 
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
 REVIEW_PAGE_SIZE = 50
-LINK_CONFLICT = "The inventory link conflicts with another record. Check the choice and try again."
+LINK_CONFLICT = "The inventory link conflicts with another record. Check the selected product or variant and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
 MANUAL_LINK_TARGET = " to inventory Item No. "
 REVIEW_NOTE = "\nBefore linking: "
@@ -54,9 +55,9 @@ def link_review_item(site, request, data):
         variant_id = identifier.clean(variant_id)
     parent = Product.objects.select_for_update().filter(pk=parent_id).first()
     if parent is None:
-        raise ValidationError("This listing no longer exists.")
+        raise ValidationError("This product no longer exists.")
     if parent.is_mystery_box:
-        raise ValidationError("Staff choose the contents when packing this listing.")
+        raise ValidationError("Staff choose the contents when packing this product.")
     if parent.bundle_components.exists():
         raise ValidationError("Edit the items in this bundle on the product.")
     if variant_id:
@@ -68,7 +69,7 @@ def link_review_item(site, request, data):
         sku_field = "sku"
     else:
         if parent.items.exists():
-            raise ValidationError("Choose the specific variant for this listing.")
+            raise ValidationError("Choose the specific variant for this product.")
         choice, sku_field = parent, "item_no"
     if not editor.has_change_permission(request, choice):
         raise PermissionDenied
@@ -81,28 +82,28 @@ def link_review_item(site, request, data):
     item = items[0]
     sku = getattr(choice, sku_field) or ""
     if choice.physical_item_id and choice.physical_item_id != item.pk:
-        raise ValidationError("This choice already has a different inventory link. Refresh the review.")
+        raise ValidationError("This product or variant already has a different inventory link. Refresh the review.")
     if not choice.physical_item_id:
         if sku != data.get("original_sku", ""):
-            raise ValidationError("The website choice changed. Refresh the review.")
+            raise ValidationError("The selected product or variant changed. Refresh the review.")
         note = ""
         if data.get("warning"):
             try:
                 reason = review_signer(f"{parent_id}:{variant_id or ''}", sku).unsign(data["warning"])
             except signing.BadSignature:
-                raise ValidationError("Refresh the review before saving this choice.")
+                raise ValidationError("Refresh the review before saving this link.")
             if reason:
                 note = REVIEW_NOTE + reason
         model.objects.filter(pk=choice.pk).update(physical_item=item)
         editor.log_change(request, choice, f"Linked product {parent.product_no}{MANUAL_LINK_TARGET}{item.item_no}.{note}")
     url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": item.item_no})
-    return format_html('Linked product {} to {}. <a href="{}">View linked choice</a>', parent.product_no, item.item_no, url)
+    return format_html('Linked product {} to {}. <a href="{}">View inventory link</a>', parent.product_no, item.item_no, url)
 
 
 def link_selected_items(site, request):
     keys = request.POST.getlist("row")
     if len(keys) > REVIEW_PAGE_SIZE or len(set(keys)) != len(keys):
-        raise ValidationError("Refresh the review and submit one page of choices at a time.")
+        raise ValidationError("Refresh the review and submit one page of links at a time.")
     errors = {}
     saved = 0
     for key in keys:
@@ -127,8 +128,8 @@ def link_selected_items(site, request):
         errors[key] = {"selected": selected, "manual": manual, "error": error}
         messages.error(request, f"{original_sku or 'Product ' + product} → {manual or selected}: {error}")
     if saved:
-        noun = "choice" if saved == 1 else "choices"
-        messages.success(request, f"Linked {saved} selected {noun}.")
+        noun = "link" if saved == 1 else "links"
+        messages.success(request, f"Saved {saved} inventory {noun}.")
     elif not errors:
         messages.info(request, "Select an item before saving.")
     return errors
@@ -183,6 +184,7 @@ def inventory_list(site, request, *, review=False):
             messages.error(request, LINK_CONFLICT)
         if not errors:
             return HttpResponseRedirect(return_url)
+    navigation = {}
     show_reviewer_filter = False
     if review:
         rows = []
@@ -219,11 +221,7 @@ def inventory_list(site, request, *, review=False):
                     continue
             rows.append(row)
     else:
-        rows = PhysicalItem.objects.order_by("group_no", "item_no")
-        if query:
-            rows = rows.filter(Q(item_no__icontains=query) | Q(group_no__icontains=query) |
-                               Q(description__icontains=query) | Q(make__icontains=query) |
-                               Q(color__icontains=query) | Q(item_type__icontains=query) | Q(size__icontains=query))
+        rows, navigation = browse_inventory(request.GET)
     page = Paginator(rows, REVIEW_PAGE_SIZE).get_page(request.GET.get("page"))
     can_link_page = False
     if review:
@@ -259,8 +257,9 @@ def inventory_list(site, request, *, review=False):
         page.object_list = items
     permissions = allowed_actions(request.user) if not review else {}
     return TemplateResponse(request, "admin/inventory_list.html", {
+        "navigation": navigation,
         "inventory_actions": [(key, label) for key, label in ACTIONS.items() if permissions.get(key)],
-        **site.each_context(request), "title": "Listing Match Review" if review else "Inventory List",
+        **site.each_context(request), "title": "Product Match Review" if review else "Inventory List",
         "page": page, "q": query, "can_link_page": can_link_page,
         "show_reviewer_filter": show_reviewer_filter, "only_mine": only_mine,
         "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),

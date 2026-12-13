@@ -31,7 +31,7 @@ class InventoryListingActionsTests(TestCase):
         return preview, post
 
     def test_adapter_draft_service_and_conflicting_product_no(self):
-        self.assertContains(self.client.get(self.url), "Create draft listing")
+        self.assertContains(self.client.get(self.url), "Create draft product")
         page, save = self.preview("draft", [self.adapter], number="90919", title="Adapter")
         self.assertContains(page, "Standard")
         self.assertFalse(Product.objects.exists())
@@ -112,5 +112,5 @@ class InventoryListingActionsTests(TestCase):
         self.staff.is_superuser = False
         self.staff.save()
         self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename__in=["view_product", "view_productitem"]))
-        self.assertNotContains(self.client.get(self.url), "Create draft listing")
+        self.assertNotContains(self.client.get(self.url), "Create draft product")
         self.assertEqual(self.client.post(self.url, save).status_code, 403)

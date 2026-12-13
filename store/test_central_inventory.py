@@ -16,7 +16,7 @@ from openpyxl.worksheet.table import Table
 from store.inventory import record_packing_codes
 from store.inventory_review import inventory_fit, link_exact_matches, listing_review
 from store.management.commands.import_inventory import HEADERS
-from store.models import Category, DeviceModel, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
+from store.models import Category, DeviceModel, InventoryShortcut, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
 
 
@@ -49,20 +49,24 @@ class InventoryWorkflowTests(TestCase):
                 book = Workbook()
                 sheet = book.active
                 sheet.title = "Inventory List"
+                sheet.append(["200 - Samsung Quick Release"])
+                sheet.append(["204 - HexaBand"])
                 sheet.append(HEADERS)
                 sheet.append(["20402", "BLUE20", "Universal", "HexaBand", "Blue", "20 mm", balance])
                 sheet.append(["20402", "BLUE22", "Universal", "HexaBand", "Blue", "22 mm", 2])
-                sheet.add_table(Table(displayName="InventoryList", ref="A1:G3"))
+                sheet.add_table(Table(displayName="InventoryList", ref="A3:G5"))
                 book.save(path)
                 if balance == 100:
                     call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10), dry_run=True)
                     variant.refresh_from_db()
                     self.assertIsNone(variant.physical_item_id)
                     self.assertFalse(PhysicalItem.objects.filter(item_no="BLUE22").exists())
+                    self.assertFalse(InventoryShortcut.objects.exists())
                 call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10))
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.excel_balance, self.item.active), (3, 8, True))
         self.assertEqual(PhysicalItem.objects.count(), 2)
+        self.assertEqual(dict(InventoryShortcut.objects.values_list("prefix", "label")), {"2": "Samsung Quick Release", "204": "HexaBand"})
         staged = PhysicalItem.objects.get(item_no="BLUE22")
         variant.refresh_from_db()
         self.assertEqual(variant.physical_item_id, staged.pk)
@@ -369,8 +373,8 @@ class InventoryWorkflowTests(TestCase):
         response = self.client.post(url, payload, follow=True)
         self.assertEqual(response.redirect_chain, [(url, 302)])
         self.assertContains(response, "Linked product 42101 to ISAB12")
-        self.assertContains(response, "View linked choice")
-        self.assertContains(response, "No matching listings.")
+        self.assertContains(response, "View inventory link")
+        self.assertContains(response, "No matching products.")
         self.client.post(url, payload)
         variant.refresh_from_db()
         self.assertEqual((variant.physical_item_id, variant.quantity), (target.pk, 10))

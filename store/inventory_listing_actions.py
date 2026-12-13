@@ -15,7 +15,7 @@ from django.utils.html import format_html
 from store.models import DeviceModel, PhysicalItem, Product, ProductItem, Size
 
 
-ACTIONS = {"link": "Link to listing", "add": "Add choices", "draft": "Create draft listing"}
+ACTIONS = {"link": "Link to product", "add": "Add variants", "draft": "Create draft product"}
 ROW_LIMIT = 50
 
 
@@ -31,7 +31,7 @@ def choice_label(variant):
     names = [str(d) for d in variant.device_models.all()]
     if variant.size_id:
         names.append(str(variant.size))
-    return " · ".join(names) or f"Choice #{variant.pk}"
+    return " · ".join(names) or f"Variant #{variant.pk}"
 
 
 def product_link(product):
@@ -63,7 +63,7 @@ def form_for_choices(action, items, variants, data):
             if len({getattr(item, attr) for item in items}) == 1
         ).strip()
         form.fields["number"] = forms.CharField(label="Product No.", max_length=50)
-        form.fields["title"] = forms.CharField(label="Listing title", max_length=255)
+        form.fields["title"] = forms.CharField(label="Product name", max_length=255)
     sizes = list(Size.objects.values_list("pk", "name")) if action != "link" else []
     devices = list(DeviceModel.objects.values_list("pk", "name")) if action != "link" else []
     options = [(v.pk, choice_label(v)) for v in variants]
@@ -72,7 +72,7 @@ def form_for_choices(action, items, variants, data):
         fields = []
         if action == "link" and variants:
             name = f"variant_{item.pk}"
-            form.fields[name] = forms.ChoiceField(label="Website choice", choices=[("", "Choose a variant"), *options])
+            form.fields[name] = forms.ChoiceField(label="Product variant", choices=[("", "Choose a variant"), *options])
             fields.append(form[name])
         elif action != "link":
             size, models = f"size_{item.pk}", f"models_{item.pk}"
@@ -99,7 +99,7 @@ def review_choices(action, items, product, variants, data, request, site):
             if not site.get_model_admin(type(target)).has_change_permission(request, target):
                 raise PermissionDenied
             if target.pk in targets or target.physical_item_id not in (None, item.pk) or target.bundle_components.exists():
-                raise ValidationError(f"{item.item_no}: this choice is already assigned. Review its packing items.")
+                raise ValidationError(f"{item.item_no}: this product or variant is already assigned. Review its packing items.")
             targets.add(target.pk)
             rows.append((item, target, None, []))
             continue
@@ -113,7 +113,7 @@ def review_choices(action, items, product, variants, data, request, site):
             raise PermissionDenied
         shape = (bool(size), bool(models))
         if shapes and shapes != {shape}:
-            raise ValidationError(f"{item.item_no}: use the same choice fields (size, model, or both) across this listing.")
+            raise ValidationError(f"{item.item_no}: use the same variant fields (size, model, or both) across this product.")
         shapes.add(shape)
         for model in models or [None]:
             key = (size, model)
@@ -135,7 +135,7 @@ def save_choices(site, request, action, product, rows, data):
         if action != "link" and (size or models):
             variant = ProductItem.objects.create(product=product, physical_item=item, size_id=size)
             variant.device_models.set(models)
-            site.get_model_admin(ProductItem).log_addition(request, variant, f"Added choice for {item.item_no}.")
+            site.get_model_admin(ProductItem).log_addition(request, variant, f"Added variant for {item.item_no}.")
         else:
             target = target or product
             if target.physical_item_id != item.pk:
@@ -153,7 +153,7 @@ def listing_action(site, request):
         if isinstance(exc, ValidationError):
             message = " ".join(exc.messages)
         else:
-            message = "The selection or listing changed. Reopen the action and check the preview."
+            message = "The selection or product changed. Reopen the action and check the preview."
         messages.error(request, message)
         return HttpResponseRedirect(request.get_full_path())
 
@@ -187,21 +187,21 @@ def _listing_action(site, request):
             ctx["choose_listing"] = True
             ctx["listings"] = products.values_list("product_no", "name")
             if number:
-                messages.error(request, f"No listing has Product No. {number}.")
+                messages.error(request, f"No product has Product No. {number}.")
             return render()
         ctx["product"] = product
         if action == "add" and (not site.get_model_admin(Product).has_change_permission(request, product)
                                 or not site.get_model_admin(ProductItem).has_add_permission(request)):
             raise PermissionDenied
         if product.is_mystery_box or product.bundle_components.exists():
-            raise ValidationError(f"{product.product_no}: manage the packing instructions on the listing.")
+            raise ValidationError(f"{product.product_no}: manage the packing instructions on the product.")
         variants_qs = product.items.select_related("size").prefetch_related("device_models").order_by("pk")
         variants = list(variants_qs.select_for_update(of=("self",)) if saving else variants_qs)
     items = selected_items(ids, saving)
     ctx["items"] = list(items)
     if product:
         if action == "link" and not variants and len(items) > 1:
-            raise ValidationError("This listing takes one Item No. Select one inventory row.")
+            raise ValidationError("This product takes one Item No. Select one inventory row.")
         if action == "add" and product.physical_item_id:
             original = product.physical_item
             if original not in items:
@@ -215,7 +215,7 @@ def _listing_action(site, request):
     signer = signing.Signer(salt=f"store.inventory-action.{request.user.pk}.{action}")
     state = {f"Item {i.item_no}": [i.pk, i.group_no, i.make, i.item_type, i.color, i.size, i.description] for i in items}
     if product:
-        state["Listing " + number] = [product.pk, product.name, product.physical_item_id, product.status]
+        state["Product " + number] = [product.pk, product.name, product.physical_item_id, product.status]
         for v in variants:
             state[f"{number} · {choice_label(v)} (#{v.pk})"] = [v.physical_item_id, v.size_id, [m.pk for m in v.device_models.all()]]
     ctx["state"] = signer.sign_object(state, compress=True)
@@ -229,7 +229,7 @@ def _listing_action(site, request):
         conflict = Product.objects.filter(Q(product_no=proposed) | Q(sku=proposed)).first() if proposed else None
         ctx["conflict"] = conflict
         if conflict and form.is_bound:
-            form.add_error("number", "This number is in use. Open the existing listing or enter another Product No.")
+            form.add_error("number", "This number is in use. Open the existing product or enter another Product No.")
     if stage == "edit" or not form.is_valid():
         return render()
     try:
@@ -249,7 +249,7 @@ def _listing_action(site, request):
     approval = {"state": state, "values": form.cleaned_data, "choices": [label for _, label in preview]}
     if saving:
         if signer.unsign_object(post.get("approval", "")) != approval:
-            raise ValidationError("These choices differ from the preview. Preview them again before saving.")
+            raise ValidationError("These selections differ from the preview. Preview them again before saving.")
         product = save_choices(site, request, action, product, planned, form.cleaned_data)
         messages.success(request, format_html("{} saved. {}", ACTIONS[action], product_link(product)))
         return HttpResponseRedirect(request.get_full_path())

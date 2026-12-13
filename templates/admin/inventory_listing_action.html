@@ -8,7 +8,7 @@
         {% for item in items %}<input type="hidden" name="inventory" value="{{ item.pk }}">{% endfor %}
         {% if choose_listing %}
             <p>{% for item in items %}<strong>{{ item.item_no }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
-            <label for="listing-number">Find listing by Product No. or name</label>
+            <label for="listing-number">Find product by Product No. or name</label>
             <input id="listing-number" class="form-control mb-2" name="listing" list="product-numbers" value="{{ listing }}" required autocomplete="off">
             <datalist id="product-numbers">
                 {% for number, name in listings %}<option value="{{ number }}">{{ name }}</option>{% endfor %}
@@ -17,15 +17,15 @@
             <input type="hidden" name="listing" value="{{ listing }}">
             <input type="hidden" name="state" value="{{ state }}">
             {% if product %}<p><strong>{{ product.product_no }} · {{ product.name }}</strong></p>{% endif %}
-            {% if original %}<p>The current item <strong>{{ original.item_no }}</strong> will become a variant. Confirm its size or models alongside the new choices.</p>{% endif %}
+            {% if original %}<p>The current item <strong>{{ original.item_no }}</strong> will become a variant. Confirm its size or models alongside the new variants.</p>{% endif %}
             {% if conflict %}
                 <p>Product No. in use: <a href="{% url 'admin:store_product_change' conflict.pk %}">{{ conflict }}</a></p>
             {% endif %}
             {% if preview %}
                 {% for field in form %}{{ field.as_hidden }}{% endfor %}
                 <input type="hidden" name="approval" value="{{ approval }}">
-                {% if action == "draft" %}<p>Unpublished listing: <strong>{{ form.number.value }} · {{ form.title.value }}</strong></p>{% endif %}
-                <table class="table"><thead><tr><th>Item No.</th><th>Inventory description</th><th>Website choice</th></tr></thead>
+                {% if action == "draft" %}<p>Unpublished product: <strong>{{ form.number.value }} · {{ form.title.value }}</strong></p>{% endif %}
+                <table class="table"><thead><tr><th>Item No.</th><th>Inventory description</th><th>Product variant</th></tr></thead>
                     <tbody>{% for item, label in preview %}<tr><th scope="row">{{ item.item_no }}</th><td>{{ item.description }}</td><td>{{ label }}</td></tr>{% endfor %}</tbody>
                 </table>
             {% else %}
@@ -35,7 +35,7 @@
                     <p>{{ form.title.label_tag }} {{ form.title }} {{ form.title.errors }}</p>
                     {% if rows|length == 1 %}<p>Leave size and models blank for a product without variants.</p>{% endif %}
                 {% endif %}
-                <table class="table align-middle"><thead><tr><th>Inventory item</th><th>Website choice</th></tr></thead>
+                <table class="table align-middle"><thead><tr><th>Inventory item</th><th>Product variant</th></tr></thead>
                     <tbody>{% for item, fields in rows %}<tr>
                         <th scope="row">{{ item.item_no }}<br><small>{{ item.description }}</small></th>
                         <td>{% for field in fields %}<div>{{ field.label_tag }} {{ field }} {{ field.errors }}</div>{% empty %}Standard{% endfor %}</td>

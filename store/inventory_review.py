@@ -281,7 +281,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                         status = "Review" if candidates else "Unmatched"
                 if not item:
                     if not sku:
-                        reason = "Select the item that matches this choice."
+                        reason = "Select the Item No. packed for this product or variant."
                     elif codes:
                         reason = "Several inventory codes differ only by letter case."
                     else:

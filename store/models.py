@@ -263,6 +263,11 @@ class ProductQuerySet(models.QuerySet):
 TEMPORARY_STOCK = 10
 
 
+class InventoryShortcut(models.Model):
+    prefix = models.CharField(max_length=3, primary_key=True)
+    label = models.CharField(max_length=255)
+
+
 class PhysicalItem(models.Model):
     @property
     def temporary_stock(self):

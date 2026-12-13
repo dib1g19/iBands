@@ -5,6 +5,7 @@ from django.db import transaction
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
+from store.inventory_navigation import excel_shortcuts, save_shortcuts
 from store.inventory_review import link_exact_matches
 from store.models import PhysicalItem
 
@@ -17,7 +18,7 @@ def inventory_description(make, kind, color, size):
     return " ".join(filter(None, (make, kind, color, size)))[:180]
 
 
-def read_inventory(path, snapshot):
+def read_inventory(path, snapshot, *, shortcuts=None):
     book = load_workbook(path, data_only=True, keep_links=False)
     try:
         sheet = book["Inventory List"]
@@ -44,6 +45,9 @@ def read_inventory(path, snapshot):
                                         description=inventory_description(make, kind, color, size)))
         if not records:
             raise CommandError("InventoryList is empty.")
+        if shortcuts is not None and top > 1:
+            grid = list(sheet.iter_rows(min_row=1, max_row=top - 1, values_only=True))
+            shortcuts.update(excel_shortcuts(grid))
         return records
     finally:
         book.close()
@@ -59,7 +63,8 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, workbook, snapshot_date, dry_run, **kwargs):
-        rows = read_inventory(workbook, snapshot_date)
+        shortcuts = {}
+        rows = read_inventory(workbook, snapshot_date, shortcuts=shortcuts)
         existing = {i.item_no.casefold(): i for i in PhysicalItem.objects.select_for_update(no_key=True).order_by("pk")}
         changes = []
         for row in rows:
@@ -75,6 +80,7 @@ class Command(BaseCommand):
             raise CommandError("A newer snapshot has already been imported.")
         PhysicalItem.objects.bulk_create(changes, update_conflicts=True, unique_fields=["item_no"],
                                          update_fields=(*SNAPSHOT_FIELDS, "description"), batch_size=250)
+        save_shortcuts(shortcuts)
         links = link_exact_matches(apply=not dry_run)
         if dry_run:
             transaction.set_rollback(True)

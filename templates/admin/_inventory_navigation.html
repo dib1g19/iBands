@@ -1,0 +1,45 @@
+<nav aria-label="Inventory sections" class="d-flex align-items-center flex-wrap gap-1 mb-2">
+    <a href="?" class="btn btn-sm {% if not navigation.section %}btn-primary{% else %}btn-outline-secondary{% endif %}">All sections</a>
+    {% for code, label in navigation.sections %}
+        <a href="?section={{ code }}" class="btn btn-sm {% if navigation.section == code %}btn-primary{% else %}btn-outline-secondary{% endif %}">{{ code }}00{% if label %} · {{ label }}{% endif %}</a>
+    {% endfor %}
+</nav>
+{% if navigation.families %}
+<nav aria-label="Inventory families" class="d-flex flex-wrap gap-1 mb-3">
+    <a href="?section={{ navigation.section }}" class="btn btn-sm {% if not navigation.family %}btn-secondary{% else %}btn-light{% endif %}">All families</a>
+    {% for code, label in navigation.families %}
+        <a href="?section={{ navigation.section }}&amp;family={{ code }}" class="btn btn-sm {% if navigation.family == code %}btn-secondary{% else %}btn-light{% endif %}">{{ code }}{% if label %} · {{ label }}{% endif %}</a>
+    {% endfor %}
+</nav>
+{% endif %}
+<form method="get" class="d-flex align-items-end flex-wrap gap-2 mb-3">
+    {% if navigation.section %}<input type="hidden" name="section" value="{{ navigation.section }}">{% endif %}
+    {% if navigation.family %}<input type="hidden" name="family" value="{{ navigation.family }}">{% endif %}
+    <div>
+        <label class="mb-0" for="inventory-q">Search</label>
+        <input id="inventory-q" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="No., Item No. or description">
+    </div>
+    {% for field, label, selected, values in navigation.menus %}
+        <div>
+            <label class="mb-0" for="filter-{{ field }}">{{ label }}</label>
+            <select id="filter-{{ field }}" name="{{ field }}" class="form-select form-select-sm">
+                <option value="">All</option>
+                {% for value in values %}<option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ value }}</option>{% endfor %}
+            </select>
+        </div>
+    {% endfor %}
+    <div>
+        <label class="mb-0" for="inventory-linked">Product link</label>
+        <select id="inventory-linked" name="linked" class="form-select form-select-sm">
+            <option value="">All</option>
+            <option value="yes"{% if navigation.linked == 'yes' %} selected{% endif %}>Linked</option>
+            <option value="no"{% if navigation.linked == 'no' %} selected{% endif %}>Unlinked</option>
+        </select>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">Apply filters</button>
+    {% if navigation.has_filters %}<a class="btn btn-sm btn-link" href="?">Clear all</a>{% endif %}
+</form>
+<details class="mb-3">
+    <summary>How to add an inventory item</summary>
+    <p class="mb-1">In Excel, insert a row inside the Inventory List table. Enter the group NO, a unique Item No., Make, Type, and any applicable Color and Size. Save Inventory Main and request an inventory snapshot refresh. The import adds the row here.</p>
+</details>

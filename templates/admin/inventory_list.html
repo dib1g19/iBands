@@ -1,14 +1,22 @@
 {% extends "admin/base_site.html" %}
+{% block extrastyle %}
+    {{ block.super }}
+    {% if not review %}<style>
+        #inventory-grid { max-height: 65vh; overflow: auto; }
+        #inventory-grid table { font-size: .9rem; }
+        #inventory-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--bs-tertiary-bg, #f8f9fa); white-space: nowrap; }
+        #inventory-filters select { max-width: min(16rem, 85vw); }
+    </style>{% endif %}
+{% endblock %}
 {% block content_title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="col-12">
     {% if review %}
-        {% if status == "manual" %}<p>Each row shows who approved the link and how the packing item compares with the listing today. Click the product name or choice to edit it.</p>
-        {% else %}<p>Exact matches link automatically on imports and catalog edits. For the remaining choices, select the Item No. staff pack and save your selections before changing pages.</p>{% endif %}
-    {% else %}<p>Each website choice currently allows {{ temporary_stock }} per order.</p>{% endif %}
+        {% if status == "manual" %}<p>Each row shows who approved the link and how the packing item compares with the listing today. Click a product or variant to edit it.</p>
+        {% else %}<p>Exact matches link automatically on imports and catalog edits. For each remaining product or variant, select the Item No. staff pack and save your selections before changing pages.</p>{% endif %}
+
     <form method="get" class="form-inline mb-3">
         <label for="inventory-q" class="mr-2">Search</label><input id="inventory-q" name="q" value="{{ q }}" class="form-control mr-2">
-        {% if review %}
         <label for="inventory-prefix" class="mr-2">Product No. starts with</label>
         <input id="inventory-prefix" name="prefix" value="{{ prefix }}" size="8" class="form-control mr-2">
         <select name="status" aria-label="Match status" class="form-control mr-2"><option value="">All statuses</option>
@@ -16,9 +24,11 @@
             {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         {% if show_reviewer_filter %}<label class="mx-2"><input type="checkbox" name="only_mine" value="1"{% if only_mine %} checked{% endif %}> Only my links</label>{% endif %}
-        {% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </form>
+    {% else %}
+    <div id="inventory-filters">{% include "admin/_inventory_navigation.html" %}</div>
+    {% endif %}
     {% if inventory_actions %}
     <form method="post" id="inventory-actions">
         {% csrf_token %}
@@ -32,9 +42,9 @@
         <input type="hidden" name="action" value="link_selected">
         <button type="submit" class="btn btn-primary mb-2">Link selected items<span data-count></span></button>
     {% endif %}
-    <div class="table-responsive"><table class="table table-striped">
+    <div class="table-responsive"{% if not review %} id="inventory-grid" tabindex="0" role="region" aria-label="Inventory rows"{% endif %}><table class="table table-striped{% if not review %} table-sm table-bordered table-hover mb-0{% endif %}">
     {% if review %}
-        <thead><tr><th>Product No.</th><th>Listing</th><th>Choice</th><th>Excel NO</th><th>Status</th><th>Item No.</th></tr></thead>
+        <thead><tr><th>Product No.</th><th>Product</th><th>Variant</th><th>Excel NO</th><th>Status</th><th>Item No.</th></tr></thead>
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
@@ -54,9 +64,9 @@
                     {% for item in row.candidates %}{{ item.item_no }} · {{ item.description }}{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}
                 {% endif %}
             </td>
-        </tr>{% empty %}<tr><td colspan="6">No matching listings.</td></tr>{% endfor %}</tbody>
+        </tr>{% empty %}<tr><td colspan="6">No matching products.</td></tr>{% endfor %}</tbody>
     {% else %}
-        <thead><tr>{% if inventory_actions %}<th scope="col"><input type="checkbox" id="select-inventory-page" aria-label="Select all inventory rows on this page"></th>{% endif %}<th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th>Temporary stock</th><th>Linked choices</th></tr></thead>
+        <thead><tr>{% if inventory_actions %}<th scope="col"><input type="checkbox" id="select-inventory-page" aria-label="Select all inventory rows on this page"></th>{% endif %}<th>Excel NO</th><th>Inventory Item No.</th><th>Make</th><th>Type</th><th>Color</th><th>Size</th><th title="Current limit per order">Temporary stock</th><th>Linked products and variants</th></tr></thead>
         <tbody>{% for item in page %}<tr>
             {% if inventory_actions %}<td><input type="checkbox" name="inventory" value="{{ item.pk }}" aria-label="Select {{ item.item_no }}"></td>{% endif %}
             <td>{{ item.group_no }}</td><td><a href="{% url 'admin:store_physicalitem_change' item.pk %}">{{ item.item_no }}</a></td>

@@ -42,7 +42,7 @@ class InventoryListTests(TestCase):
             f"original-{small}": self.small.sku, f"selected-{small}": item.item_no,
         }
         response = self.client.post(url, {**selection, f"manual-{large}": "TYPO", f"sku-{large}": "NEW"})
-        self.assertContains(response, "Linked 2 selected choices.")
+        self.assertContains(response, "Saved 2 inventory links.")
         self.assertContains(response, "Could not identify one inventory item for TYPO")
         self.assertContains(response, 'value="TYPO"')
         self.assertNotContains(response, "Listing SKU")
@@ -147,7 +147,7 @@ class InventoryListTests(TestCase):
         master = reverse("admin:store_inventory_list")
         review = reverse("admin:store_listing_match_review")
         native = reverse("admin:store_physicalitem_changelist")
-        for url, title in [(master, "Inventory List"), (review, "Listing Match Review")]:
+        for url, title in [(master, "Inventory List"), (review, "Product Match Review")]:
             page = self.client.get(url)
             self.assertContains(page, f'<h3 class="mb-0">{title}</h3>', html=True)
             self.assertContains(page, f'href="{master}"', count=1)
@@ -180,7 +180,7 @@ class InventoryListTests(TestCase):
         response = self.client.post(old, {"product": self.single.pk, "original_sku": self.single.item_no,
                                           "item_no": item.item_no}, follow=True)
         self.assertEqual(response.redirect_chain, [(review + "?q=Cable&status=pending", 302)])
-        self.assertContains(response, "View linked choice")
+        self.assertContains(response, "View inventory link")
         self.single.refresh_from_db()
         self.assertEqual(self.single.physical_item_id, item.pk)
         self.assertEqual(self.client.get(review).context["page"].paginator.count, 2)

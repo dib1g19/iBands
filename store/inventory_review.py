@@ -97,9 +97,9 @@ def color_matches(item, display_colors, tags, name, category):
 def band_packing_code(product_no, variant):
     """Recognize the catalog's platform suffixes and its S/L labels for 20/22 mm bands."""
     number = re.fullmatch(r"\d+([agsu]?)", product_no, re.I)
-    if not number or not variant.sku:
+    if not number or not variant.previous_item_code:
         return ""
-    sku = variant.sku.lower()
+    sku = variant.previous_item_code.lower()
     platform = number[1].lower()
     suffix = "s" if platform in ("", "u") else platform
     if sku.endswith(suffix) and re.search(r"\d+.$", sku):
@@ -177,8 +177,8 @@ def inventory_fit(item, devices, size_label, phone):
 
 def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
     parts = Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))
-    choices = ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models", parts).order_by("pk")
-    products = Product.objects.filter(is_mystery_box=False).select_related("category", "physical_item").order_by("pk" if lock else "product_no")
+    choices = ProductItem.objects.select_related("size", "inventory_item").prefetch_related("device_models", "former_codes", parts).order_by("pk")
+    products = Product.objects.filter(is_mystery_box=False).select_related("category", "inventory_item").order_by("pk" if lock else "product_no")
     if prefix:
         products = products.filter(product_no__istartswith=prefix)
     if product_id is not None:
@@ -187,14 +187,14 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         # FOR NO KEY UPDATE permits checkout to reference listings during a catalog pass.
         products = products.select_for_update(of=("self",), no_key=True)
         choices = choices.select_for_update(of=("self",), no_key=True)
-    products = list(products.prefetch_related("colors", Prefetch("items", queryset=choices), parts))
+    products = list(products.prefetch_related("colors", "former_codes", Prefetch("items", queryset=choices), parts))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
-                     if v.sku and (not v.physical_item_id or ("productitem", str(v.pk)) in review_links)}
+                     if v.previous_item_code and (not v.inventory_item_id or ("productitem", str(v.pk)) in review_links)}
     inventory = PhysicalItem.objects.order_by("item_no")
     if product_id is not None:
         # A product save only needs inventory rows whose codes it could actually link.
-        codes = {(v.sku or "").lower() for p in products for v in p.items.all()}
-        codes.update((p.item_no or "").lower() for p in products)
+        codes = {(v.previous_item_code or "").lower() for p in products for v in p.items.all()}
+        codes.update((p.previous_item_code or "").lower() for p in products)
         codes.update(packing_codes.values())
         inventory = inventory.annotate(code=Lower("item_no")).filter(Q(code__in=codes - {""}) | Q(make__iexact="Connector"))
     by_group = defaultdict(list)
@@ -217,13 +217,13 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         display_colors = {color_key(re.sub(r"\s+buckle$", "", label, flags=re.I)) for label in labels}
         variants = list(product.items.all())
         # Website group numbers can have a different meaning in Excel after renumbering.
-        linked_groups = Counter(v.physical_item.group_no.casefold() for v in variants if v.physical_item_id)
+        linked_groups = Counter(v.inventory_item.group_no.casefold() for v in variants if v.inventory_item_id)
         number = product.product_no.casefold()
         numbered = re.fullmatch(r"(\d+[a-z]?) - .+", number)
         group = re.sub(r"(?<=\d)[a-z]$", "", numbered[1] if numbered else number)
         for variant in variants or [None]:
             choice = variant or product
-            sku = (variant.sku if variant else product.item_no) or ""
+            sku = (variant.previous_item_code if variant else product.previous_item_code) or ""
             size = variant.size.name if variant and variant.size_id else ""
             devices = [d.name for d in variant.device_models.all()] if variant else []
             components = list(choice.bundle_components.all())
@@ -233,7 +233,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                        "components": components, "group_differs": False, "reason": ""}
                 continue
             reason = ""
-            linked = choice.physical_item
+            linked = choice.inventory_item
             if linked and (choice._meta.model_name, str(choice.pk)) not in review_links:
                 candidates = [linked]
                 status = "Linked"
@@ -260,7 +260,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
                     fits = not band_code and inventory_fit(item, devices, size, phone)
                     if not fits and not (variant and band_fit(item, product.product_no, devices, size, connectors)):
                         reasons.append("Size or compatible models differ or are missing")
-                    if variants and product.physical_item_id:
+                    if variants and product.inventory_item_id:
                         reasons.append("The parent product also has an Item No.")
                     if reasons:
                         reason = ". ".join(reasons) + "."
@@ -297,9 +297,9 @@ def link_exact_matches(*, product_id=None, apply=False):
     for row in listing_review(product_id=product_id, lock=apply):
         if row["status"] == "SKU match":
             choice = row["variant"] or row["product"]
-            choice.physical_item_id = row["candidates"][0].pk
+            choice.inventory_item_id = row["candidates"][0].pk
             matches[type(choice)].append(choice)
     if not apply:
         return sum(map(len, matches.values()))
-    return sum(model.objects.filter(physical_item__isnull=True).bulk_update(choices, ["physical_item"], batch_size=250)
+    return sum(model.objects.filter(inventory_item__isnull=True).bulk_update(choices, ["inventory_item"], batch_size=250)
                for model, choices in matches.items())

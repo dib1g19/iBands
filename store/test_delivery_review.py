@@ -120,7 +120,7 @@ class DeliveryReviewTests(TestCase):
     @patch("store.views.stripe.checkout.Session.create")
     def test_card_link_opens_stripe_and_finishes_only_after_payment(self, create, finish):
         category = Category.objects.create(title="Каишки", slug="bands", sku="BANDS")
-        band = Product.objects.create(name="Текстилна каишка", category=category, slug="textile", sku="TEXTILE",
+        band = Product.objects.create(name="Текстилна каишка", category=category, slug="textile", product_no="TEXTILE",
                                       price=10, stock=2, image="")
         self.order.order_items.create(product=band, qty=2, price=10, sub_total=20)
         self.destination["payment_method"] = "card"

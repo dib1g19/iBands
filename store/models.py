@@ -232,12 +232,6 @@ VALID_SALE = models.Q(sale_price__gt=0, sale_price__lt=models.F("price"))
 
 
 class ProductQuerySet(models.QuerySet):
-    def bulk_create(self, objs, *args, **kwargs):
-        objs = list(objs)
-        for obj in objs:
-            obj.set_initial_numbers()
-        return super().bulk_create(objs, *args, **kwargs)
-
     def with_catalog_price(self):
         current_deal = BandOfTheWeek.objects.filter(
             week_start=BandOfTheWeek._to_week_start(timezone.localdate()),
@@ -325,10 +319,14 @@ class StockMovement(models.Model):
 
 class InventoryMapping(models.Model):
     @property
+    def previous_item_code(self):
+        return next((alias.code for alias in self.former_codes.all() if alias.was_item_no), None)
+
+    @property
     def temporary_stock(self):
         return TEMPORARY_STOCK
 
-    physical_item = models.ForeignKey(
+    inventory_item = models.ForeignKey(
         PhysicalItem, verbose_name="Item No.", blank=True, null=True,
         on_delete=models.PROTECT, related_name="+",
         help_text="Select the item from the Inventory List.",
@@ -400,11 +398,7 @@ class Product(InventoryMapping):
     )
     status = models.CharField(choices=STATUS, max_length=50, default="published")
     featured = models.BooleanField(default=False, verbose_name="Marketplace Featured")
-    sku = models.CharField(max_length=50, unique=True, verbose_name="SKU")
     product_no = models.CharField("Product No.", max_length=50, unique=True)
-    item_no = models.CharField(
-        "Previous website code", max_length=64, unique=True, null=True, blank=True, editable=False,
-    )
     slug = models.SlugField(max_length=255, null=True, blank=True)
     # Special product type that allows custom note and multi-device selection
     is_mystery_box = models.BooleanField(default=False, db_index=True)
@@ -456,12 +450,12 @@ class Product(InventoryMapping):
     )
 
     class Meta:
-        ordering = ["sku"]
+        ordering = ["product_no"]
         verbose_name_plural = "Products"
         indexes = [
-            models.Index(Upper("sku"), name="product_upper_sku_idx"),
+            models.Index(Upper("product_no"), name="product_upper_no_idx"),
             models.Index(
-                fields=["category", "slug", "sku"], condition=models.Q(status="published"),
+                fields=["category", "slug", "id"], condition=models.Q(status="published"),
                 name="product_public_path_idx",
             ),
         ]
@@ -538,13 +532,7 @@ class Product(InventoryMapping):
         if errors:
             raise ValidationError(errors)
 
-    def set_initial_numbers(self):
-        self.product_no = self.product_no or self.sku
-        self.sku = self.sku or self.product_no
-
     def save(self, *args, **kwargs):
-        if self._state.adding:
-            self.set_initial_numbers()
         if not self.slug:
             self.slug = slugify(self.name)
         if self.status != "disabled" and self.category_id and Category.branch_disabled(self.category_id):
@@ -1221,7 +1209,6 @@ class ProductItem(InventoryMapping):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
     device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
-    sku = models.CharField("Previous website code", max_length=64, unique=True, null=True, blank=True, editable=False)
     quantity = models.PositiveIntegerField(default=0)
     wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this variant, including units.")
     price_delta = models.DecimalField(
@@ -1238,7 +1225,6 @@ class ProductItem(InventoryMapping):
         indexes = [
             models.Index(fields=["product"]),
             models.Index(fields=["product", "size"]),
-            models.Index(Upper("sku"), name="productitem_upper_sku_idx"),
         ]
 
     def __str__(self):
@@ -1255,6 +1241,26 @@ class ProductItem(InventoryMapping):
         except Exception:
             delta = 0
         return (base or 0) + delta
+
+
+class CatalogCodeAlias(models.Model):
+    """Imported lookup for a retired website code. New products use their inventory links."""
+    code = models.CharField(max_length=64)
+    product = models.ForeignKey(Product, null=True, on_delete=models.CASCADE, related_name="former_codes")
+    variant = models.ForeignKey(ProductItem, null=True, on_delete=models.CASCADE, related_name="former_codes")
+    was_item_no = models.BooleanField()
+
+    class Meta:
+        indexes = [models.Index(Upper("code"), name="catalog_alias_upper_code_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(product__isnull=False, variant__isnull=True)
+                           | models.Q(product__isnull=True, variant__isnull=False, was_item_no=True)),
+                name="catalog_alias_owner",
+            ),
+            models.UniqueConstraint(fields=["product", "was_item_no"], name="catalog_alias_product_role"),
+            models.UniqueConstraint(fields=["variant"], name="catalog_alias_variant"),
+        ]
 
 
 class SpinEntry(models.Model):

@@ -375,7 +375,7 @@ def send_meta_purchase_event(order, request=None):
         contents = []
         content_ids = []
         for it in order_items:
-            sku = getattr(it.product, "sku", None) or str(it.product_id)
+            sku = it.listing_no or it.product.product_no or str(it.product_id)
             content_ids.append(str(sku))
             try:
                 price_float = float(it.price)

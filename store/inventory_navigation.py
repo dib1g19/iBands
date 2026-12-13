@@ -66,8 +66,8 @@ def browse_inventory(params):
                            Q(size__icontains=query))
     linked = params.get("linked", "")
     if linked in ("yes", "no"):
-        has_link = (Exists(Product.objects.filter(physical_item_id=OuterRef("pk"))) |
-                    Exists(ProductItem.objects.filter(physical_item_id=OuterRef("pk"))) |
+        has_link = (Exists(Product.objects.filter(inventory_item_id=OuterRef("pk"))) |
+                    Exists(ProductItem.objects.filter(inventory_item_id=OuterRef("pk"))) |
                     Exists(BundleComponent.objects.filter(item_id=OuterRef("pk"))))
         rows = rows.filter(has_link if linked == "yes" else ~has_link)
 

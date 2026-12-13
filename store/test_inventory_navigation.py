@@ -22,10 +22,10 @@ class InventoryNavigationTests(TestCase):
         cls.glass = PhysicalItem.objects.create(group_no="70101", item_no="GLASS", make="iPad", item_type="Protector")
         cls.new = PhysicalItem.objects.create(group_no="79901", item_no="NEW")
         product = Product.objects.create(product_no="P", name="Case")
-        ProductItem.objects.create(product=product, physical_item=cls.case)
+        ProductItem.objects.create(product=product, inventory_item=cls.case)
         bundle = Product.objects.create(product_no="B", name="Bundle")
         BundleComponent.objects.create(product=bundle, item=cls.glass, quantity=2)
-        Product.objects.create(product_no="N", name="Sample", physical_item=cls.new)
+        Product.objects.create(product_no="N", name="Sample", inventory_item=cls.new)
 
     def setUp(self):
         self.client.force_login(self.staff)
@@ -68,7 +68,7 @@ class InventoryNavigationTests(TestCase):
         review = reverse("admin:store_listing_match_review", query={"status": "pending"})
         self.assertContains(inventory, f'href="{upload}"', count=1)
         self.assertNotContains(inventory, f'href="{upload}#history"')
-        self.assertContains(inventory, f'href="{review}">Products missing an Item No.</a>')
+        self.assertContains(inventory, f'href="{review}">Review inventory links</a>')
         self.assertContains(inventory, "<th>Product No.</th><th>Item No.</th>")
         response = self.client.get(review)
         self.assertCountEqual([(r["product"].pk, r["variant"]) for r in response.context["page"]],

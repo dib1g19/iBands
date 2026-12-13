@@ -25,7 +25,7 @@ class OrderPageTests(TestCase):
 
     def test_selected_colourway_has_the_same_label_in_shopping_and_order_history(self):
         family = Category.objects.create(title="Milanese Loop", slug="milanese", is_color_family=True)
-        band = Product.objects.create(name="Black", sku="MIL-BLACK", category=family, price=20, stock=5)
+        band = Product.objects.create(name="Black", product_no="MIL-BLACK", category=family, price=20, stock=5)
         self.assertEqual(band.selected_product_name, "Milanese Loop - Black")
         group = ColorGroup.objects.create(name_bg="Черна", name_en="Black", hex_code="#000000")
         band.colors.add(Color.objects.create(group=group, name_bg="Черна", name_en="Black", hex_code="#000000"))
@@ -90,14 +90,14 @@ class OrderPageTests(TestCase):
     def test_item_rows_use_saved_quantities_and_amounts(self):
         category = Category.objects.create(title="Mystery boxes", slug="boxes")
         product = Product.objects.create(
-            name="Mystery box", sku="DETAIL-BOX", price=Decimal("43.70"), sale_price=Decimal("35.00"),
+            name="Mystery box", product_no="DETAIL-BOX", price=Decimal("43.70"), sale_price=Decimal("35.00"),
             category=category,
         )
         item = OrderItem.objects.create(
             order=self.order, product=product, qty=3, price=Decimal("12.00"), sub_total=Decimal("24.00"),
             mystery_device_models=["Apple Watch Series 9", "Apple Watch Ultra"],
         )
-        older_product = Product.objects.create(name="Older band", sku="DETAIL-OLD")
+        older_product = Product.objects.create(name="Older band", product_no="DETAIL-OLD")
         OrderItem.objects.create(order=self.order, product=older_product, qty=1)
 
         detail = self.client.get(self.detail_url)
@@ -127,7 +127,7 @@ class OrderPageTests(TestCase):
         pending_order = Order.objects.create(customer=self.buyer)
         pending_order.coupons.add(Coupon.objects.create(code="DASHBOARD-ZERO"))
         product = Product.objects.create(
-            name="Archived band", sku="DASHBOARD-BAND", image="",
+            name="Archived band", product_no="DASHBOARD-BAND", image="",
             price=Decimal("43.70"), sale_price=Decimal("35.00"),
         )
         OrderItem.objects.create(

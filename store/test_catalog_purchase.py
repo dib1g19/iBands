@@ -15,7 +15,7 @@ class CatalogPurchaseTests(TestCase):
     def setUpTestData(cls):
         cls.category = Category.objects.create(title="Bands", slug="bands", sku="BANDS")
         cls.product = Product.objects.create(
-            name="Midnight", sku="BAND-1", category=cls.category, price=Decimal("25"),
+            name="Midnight", product_no="BAND-1", category=cls.category, price=Decimal("25"),
             sale_price=Decimal("-1"), stock=99,
         )
         cls.small = Size.objects.create(name="Small")
@@ -42,9 +42,9 @@ class CatalogPurchaseTests(TestCase):
         from store.inventory import PurchaseOptions, product_items
         from store.models import PhysicalItem
 
-        product = Product.objects.create(name="Black", sku="32601", category=self.category, price=15)
+        product = Product.objects.create(name="Black", product_no="32601", category=self.category, price=15)
         physical = PhysicalItem.objects.create(item_no="MSB9A")
-        variant = ProductItem.objects.create(product=product, physical_item=physical)
+        variant = ProductItem.objects.create(product=product, inventory_item=physical)
         variant.device_models.add(self.watch6)
         page = self.client.get(product.get_absolute_url())
         self.assertContains(page, 'type="radio" name="model" value="Watch 6" checked hidden')
@@ -125,7 +125,7 @@ class CatalogPurchaseTests(TestCase):
         self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 10)
 
     def test_stored_quantity_change_does_not_change_the_cart_limit(self):
-        product = Product.objects.create(name="Cable", sku="CABLE", category=self.category, stock=3, price=10)
+        product = Product.objects.create(name="Cable", product_no="CABLE", category=self.category, stock=3, price=10)
         edit = reverse("store:add_to_cart")
         self.client.post(edit, {"id": product.pk, "qty": 3})
         line = Cart.objects.get()
@@ -161,7 +161,7 @@ class CatalogPurchaseTests(TestCase):
         self.assertContains(fallback, "<title>Bands | iBands</title>", html=True)
         self.assertNotContains(fallback, 'class="pdp-subtitle"')
 
-        sibling = Product.objects.create(name="Silver", sku="SILVER", category=self.category)
+        sibling = Product.objects.create(name="Silver", product_no="SILVER", category=self.category)
         family.update(product_heading="Метална каишка за Apple Watch", product_subtitle="С магнитно закопчаване.")
         for product in (self.product, sibling):
             page = self.client.get(product.get_absolute_url())
@@ -182,7 +182,7 @@ class CatalogPurchaseTests(TestCase):
         self.category.family_option_display = "text"
         self.category.save()
         for letter in ("A", "B"):
-            option = Product.objects.create(name=letter, sku=f"PIN-{letter}", category=self.category)
+            option = Product.objects.create(name=letter, product_no=f"PIN-{letter}", category=self.category)
         page = self.client.get(option.get_absolute_url())
         self.assertContains(page, "<h2>Буква <span>B</span></h2>", html=True)
         self.assertContains(page, "<title>Bands – буква B | iBands</title>", html=True)
@@ -193,7 +193,7 @@ class CatalogPurchaseTests(TestCase):
     def test_coverage_options_show_product_photos_with_accessible_side_names(self):
         Category.objects.filter(pk=self.category.pk).update(is_color_family=True, family_option_label="Покритие")
         for side, slug in (("Предна страна", "front"), ("Задна страна", "back"), ("Двете страни", "front-and-back")):
-            Product.objects.create(name=side, slug=slug, sku=slug, category=self.category, image=f"images/{slug}.avif")
+            Product.objects.create(name=side, slug=slug, product_no=slug, category=self.category, image=f"images/{slug}.avif")
         options = list(Product.objects.filter(category=self.category).exclude(pk=self.product.pk))
         for selected in options:
             page = self.client.get(selected.get_absolute_url())
@@ -211,8 +211,8 @@ class CatalogPurchaseTests(TestCase):
             self.assertRegex(page.content.decode(), rf'aria-label="Покритие {option.name}"[^>]*>\s*{option.name}\s*</a>')
 
     def test_colour_links_require_curated_family_and_public_product(self):
-        sibling = Product.objects.create(name="Orange", sku="ORANGE", category=self.category)
-        hidden = Product.objects.create(name="Hidden", sku="HIDDEN", category=self.category, status="disabled")
+        sibling = Product.objects.create(name="Orange", product_no="ORANGE", category=self.category)
+        hidden = Product.objects.create(name="Hidden", product_no="HIDDEN", category=self.category, status="disabled")
         url = self.product.get_absolute_url()
         self.assertFalse(self.client.get(url).context["colorways"])
         Category.objects.filter(pk=self.category.pk).update(is_color_family=True)
@@ -367,8 +367,8 @@ class CatalogPurchaseTests(TestCase):
         from store.models import PhysicalItem
 
         stock = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
-        base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, physical_item=stock)
-        ProductItem.objects.filter(pk=self.available.pk).update(physical_item=stock)
+        base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, inventory_item=stock)
+        ProductItem.objects.filter(pk=self.available.pk).update(inventory_item=stock)
         self.assertEqual(self.add(qty=10).status_code, 200)
         page = self.client.get(base.get_absolute_url())
         self.assertEqual(page.context["selected"]["qty"], 10)

@@ -32,7 +32,7 @@ def undo_admin_change(request, entry_id):
         messages.error(request, "A later edit was saved, so this one can no longer be undone.")
         return redirect("admin:index")
     if model is PhysicalItem or (model in (Product, ProductItem) and
-                                 "physical_item_id" in (snapshot.get("fields") or {})):
+                                 {"physical_item_id", "inventory_item_id", "sku", "item_no"}.intersection(snapshot.get("fields") or {})):
         messages.error(request, "Use inventory reconciliation for changes to physical stock or its listings.")
         return redirect("admin:index")
     latest = (

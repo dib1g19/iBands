@@ -58,8 +58,14 @@ class MultiFileField(forms.FileField):
 class StockMappingForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if "physical_item" in self.fields:
-            self.fields["physical_item"].help_text = (
+        if "inventory_item" in self.fields:
+            # Accept a product or inline form opened before the field rename.
+            old_key = self.add_prefix("physical_item")
+            new_key = self.add_prefix("inventory_item")
+            if self.is_bound and old_key in self.data and new_key not in self.data:
+                self.data = self.data.copy()
+                self.data[new_key] = self.data[old_key]
+            self.fields["inventory_item"].help_text = (
                 "For one physical item, select its Item No. here. For variants, select it on each variant. "
                 "For bundles, see the Items in this bundle tab."
                 if isinstance(self.instance, store_models.Product) else
@@ -78,12 +84,6 @@ class ProductAdminForm(StockMappingForm):
         label="Extra photos",
         help_text="Може да се изберат няколко файла наведнъж. Първият получава най-малката позиция, която е втора снимка и при задържане. В таб Gallerys могат да се редактират и преподреждат.",
     )
-
-    def clean_product_no(self):
-        number = self.cleaned_data["product_no"]
-        if self.instance._state.adding and store_models.Product.objects.filter(sku=number).exists():
-            raise forms.ValidationError("This Product No. is already in use.")
-        return number
 
     class Meta:
         model = store_models.Product
@@ -116,13 +116,13 @@ class GalleryInline(admin.TabularInline):
 @admin.register(store_models.Product)
 class ProductAdmin(iBandsModelAdmin):
     list_display = ["category", "product_no", "name", "view_on_site_link", "image", "price", "sale_price", "on_sale", "featured"]
-    list_editable = ["name", "image", "price", "sale_price", "on_sale", "featured"]
+    list_editable = ["product_no", "name", "image", "price", "sale_price", "on_sale", "featured"]
     list_filter = ["status", "featured", "on_sale", "promo_type", "category"]
-    search_fields = ["name", "sku", "product_no", "item_no", "items__sku", "physical_item__item_no", "items__physical_item__item_no", "category__title"]
+    search_fields = ["name", "product_no", "former_codes__code", "items__former_codes__code", "inventory_item__item_no", "items__inventory_item__item_no", "category__title"]
     list_select_related = ["category", "category__parent", "category__parent__parent"]
     readonly_fields = ["view_on_site_link", "base_listing", "temporary_stock"]
 
-    autocomplete_fields = ["physical_item"]
+    autocomplete_fields = ["inventory_item"]
     form = ProductAdminForm
     inlines = [GalleryInline]
     prepopulated_fields = {"slug": ("name",)}
@@ -130,7 +130,7 @@ class ProductAdmin(iBandsModelAdmin):
 
     fieldsets = (
         (None, {
-            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "physical_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "temporary_stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
+            "fields": ("view_on_site_link", "base_listing", "category", "product_no", "inventory_item", "name", "slug", "image", "extra_images", "description", "price", "sale_price", "temporary_stock", "shipping", "on_sale", "featured", "is_mystery_box", "status", "date")
         }),
         ("Promotion", {
             "fields": ("promo_type", "promo_buy_qty", "promo_get_qty", "promo_label_override"),
@@ -213,12 +213,12 @@ class ProductAdmin(iBandsModelAdmin):
             suffix = suffix[-limit:]
             return f"{(value or '')[: limit - len(suffix)]}{suffix}"
 
-        def copy_sku(source):
+        def copy_number(source):
             n = 1
             while True:
-                sku = clipped(source, f"-copy-{n}", 50)
-                if not store_models.Product.objects.filter(models.Q(sku=sku) | models.Q(product_no=sku)).exists():
-                    return sku, n
+                number = clipped(source, f"-copy-{n}", 50)
+                if not store_models.Product.objects.filter(product_no=number).exists():
+                    return number, n
                 n += 1
 
         number = int(request.POST.get("number_of_copies") or 1)
@@ -235,10 +235,9 @@ class ProductAdmin(iBandsModelAdmin):
 
         for product in qs:
             for _ in range(number):
-                sku, n = copy_sku(product.product_no)
+                new_number, n = copy_number(product.product_no)
                 new_product = store_models.Product(
-                    sku=sku,
-                    product_no=sku,
+                    product_no=new_number,
                     name=clipped(product.name, f" (Copy {n})", 255),
                     status="disabled",
                     stock=0,
@@ -274,7 +273,7 @@ class ProductAdmin(iBandsModelAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         add_gallery_uploads(form.instance, form.cleaned_data.get("extra_images"))
-        if (not change or {"product_no", "name", "category", "colors"}.intersection(form.changed_data)
+        if (not change or {"name", "category", "colors"}.intersection(form.changed_data)
                 or any({"size", "device_models", "DELETE"}.intersection(inline.changed_data)
                        for fs in formsets if fs.model is store_models.ProductItem for inline in fs.forms)):
             match_after_catalog_save(form.instance.pk)
@@ -282,7 +281,7 @@ class ProductAdmin(iBandsModelAdmin):
     def generate_product_items_from_groups(self, request, queryset):
         created_total = 0
         for product in queryset.prefetch_related("model_groups__device_models", "size_group__sizes"):
-            if product.physical_item_id or product.bundle_components.exists():
+            if product.inventory_item_id or product.bundle_components.exists():
                 self.message_user(request, f"{product.product_no}: clear the product’s packing items before generating variants.", messages.WARNING)
                 continue
             sizes_qs = getattr(product.size_group, "sizes", None)
@@ -599,7 +598,7 @@ class OrderAdmin(iBandsModelAdmin):
     list_display = ["order_id", "view_on_site_link", "items_summary", "recipient_name", "total", "order_status", "payment_method", "shipping_service", "tracking_id", "date"]
     list_editable = [ "order_status", "shipping_service", "tracking_id"]
     list_filter = ["payment_status", "order_status"]
-    search_fields = ["order_id", "customer__username", "customer__email", "order_items__product__name", "order_items__product__sku", "order_items__listing_no", "order_items__packed_item_no"]
+    search_fields = ["order_id", "customer__username", "customer__email", "order_items__product__name", "order_items__product__product_no", "order_items__product__former_codes__code", "order_items__listing_no", "order_items__packed_item_no"]
     list_select_related = ["address"]
 
     inlines = [OrderItemInline]
@@ -871,7 +870,7 @@ class OrderItemAdmin(iBandsModelAdmin):
     readonly_fields = ["listing_no", "packing_list"]
     list_display = ["order", "listing_no", "packing_list", "product_label", "model", "size" ,"qty", "price", "sub_total", "note"]
     list_filter = ["order__date"]
-    search_fields = ["order__order_id", "product__name", "product__sku", "listing_no", "packed_item_no"]
+    search_fields = ["order__order_id", "product__name", "product__product_no", "product__former_codes__code", "listing_no", "packed_item_no"]
     list_select_related = ["order", "product__category"]
 
     def get_readonly_fields(self, request, obj=None):
@@ -1052,7 +1051,7 @@ class StoreThemeSettingsAdmin(iBandsModelAdmin):
 class BandOfTheWeekAdmin(iBandsModelAdmin):
     list_display = ["week_start", "product_path"]
     list_filter = ["week_start"]
-    search_fields = ["product__name", "product__sku"]
+    search_fields = ["product__name", "product__product_no", "product__former_codes__code"]
     list_select_related = ["product__category__parent__parent"]
     
 
@@ -1088,10 +1087,10 @@ class InventoryInlineFormSet(forms.BaseInlineFormSet):
             form.cleaned_data and not form.cleaned_data.get("DELETE") and (form.instance.pk or form.has_changed())
             for form in self.forms
         )
-        if has_items and self.instance.physical_item_id:
+        if has_items and self.instance.inventory_item_id:
             raise forms.ValidationError("Select the Item No. on each variant and clear it on the product.")
-        changed_links = [f.instance.pk for f in self.forms if f.instance.pk and f.instance.physical_item_id
-                         and "physical_item" in f.changed_data and not f.cleaned_data.get("DELETE")]
+        changed_links = [f.instance.pk for f in self.forms if f.instance.pk and f.instance.inventory_item_id
+                         and "inventory_item" in f.changed_data and not f.cleaned_data.get("DELETE")]
         if store_models.BundleComponent.objects.filter(variant_id__in=changed_links).exists():
             raise forms.ValidationError("Edit the variant to replace its bundle with a single Item No.")
 
@@ -1099,7 +1098,7 @@ class InventoryInlineFormSet(forms.BaseInlineFormSet):
 class StandaloneVariantForm(StockMappingForm):
     def clean_product(self):
         product = self.cleaned_data["product"]
-        if product.physical_item_id:
+        if product.inventory_item_id:
             raise forms.ValidationError("Edit the product to move its Item No. to a variant.")
         if product.bundle_components.exists():
             raise forms.ValidationError("This product is packed as a bundle.")
@@ -1113,8 +1112,8 @@ class ProductItemInline(admin.TabularInline):
     model = store_models.ProductItem
     extra = 0
     readonly_fields = ["temporary_stock"]
-    fields = ["physical_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
-    autocomplete_fields = ["physical_item", "size", "device_models"]
+    fields = ["inventory_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
+    autocomplete_fields = ["inventory_item", "size", "device_models"]
 
 
 class BundleFormSet(forms.BaseInlineFormSet):
@@ -1124,7 +1123,7 @@ class BundleFormSet(forms.BaseInlineFormSet):
         super().clean()
         if not any(f.cleaned_data.get("item") and not f.cleaned_data.get("DELETE") for f in self.forms):
             return
-        if self.instance.physical_item_id:
+        if self.instance.inventory_item_id:
             label = "variant" if isinstance(self.instance, store_models.ProductItem) else "product"
             raise forms.ValidationError(f"Clear the {label}’s single Item No. to use bundle components.")
         if isinstance(self.instance, store_models.ProductItem):
@@ -1194,14 +1193,14 @@ class ModelGroupAdmin(iBandsModelAdmin):
 class ProductItemAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
     inlines = [VariantBundleComponentInline]
-    list_display = ["product", "product_number", "size", "device_models_display", "physical_item", "temporary_stock", "price_delta"]
+    list_display = ["product", "product_number", "size", "device_models_display", "inventory_item", "temporary_stock", "price_delta"]
     list_editable = ["price_delta"]
     exclude = ["quantity"]
     list_filter = ["product", "size"]
-    search_fields = ["product__name", "product__sku", "product__product_no", "sku", "physical_item__item_no"]
+    search_fields = ["product__name", "product__product_no", "product__former_codes__code", "former_codes__code", "inventory_item__item_no"]
     readonly_fields = ["product_number", "temporary_stock"]
-    list_select_related = ["product", "size", "physical_item"]
-    autocomplete_fields = ["product", "size", "device_models", "physical_item"]
+    list_select_related = ["product", "size", "inventory_item"]
+    autocomplete_fields = ["product", "size", "device_models", "inventory_item"]
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)

@@ -25,13 +25,13 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
     def setUp(self):
         category = Category.objects.create(title="Каишки", slug="bands", sku="BANDS")
         Product.objects.bulk_create([
-            Product(name=f"Midnight {i}", slug=f"midnight-{i}", sku=f"MID-{i:02}",
+            Product(name=f"Midnight {i}", slug=f"midnight-{i}", product_no=f"MID-{i:02}",
                     category=category, description="Apple Watch", stock=1)
             for i in range(22)
         ])
         cases = Category.objects.create(title="Калъфи", slug="cases", sku="CASES")
         Product.objects.create(
-            name="Sunset", sku="SUN", category=cases, description="Apple Watch", stock=0,
+            name="Sunset", product_no="SUN", category=cases, description="Apple Watch", stock=0,
         )
 
     def browsers(self):
@@ -80,7 +80,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
 
     def test_storefront_motion_is_opt_in(self):
         Category.objects.filter(slug="bands").update(is_popular=True)
-        BandOfTheWeek.objects.create(product=Product.objects.get(sku="MID-00"), week_start=timezone.localdate())
+        BandOfTheWeek.objects.create(product=Product.objects.get(product_no="MID-00"), week_start=timezone.localdate())
         with sync_playwright() as playwright:
             for name in self.browsers():
                 with self.subTest(browser=name):
@@ -150,7 +150,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_sale_filters_have_readable_contrast_in_every_campaign(self):
-        product = Product.objects.get(sku="MID-00")
+        product = Product.objects.get(product_no="MID-00")
         product.on_sale = True
         product.save(update_fields=["on_sale"])
         group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
@@ -470,7 +470,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
 
     def test_device_suggestion_shows_loading_until_results_arrive(self):
         device = DeviceModel.objects.create(name="Apple Watch Series 6")
-        ProductItem.objects.create(product=Product.objects.get(sku="SUN")).device_models.add(device)
+        ProductItem.objects.create(product=Product.objects.get(product_no="SUN")).device_models.add(device)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             context = self.open_context(browser, viewport={"width": 390, "height": 844}, reduced_motion="reduce")
@@ -614,7 +614,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
 
     def test_checkout_choices_and_coupon_summary(self):
         order = Order.objects.create(sub_total=20, total=20)
-        order.order_items.create(product=Product.objects.get(sku="MID-00"), qty=1, price=20, sub_total=20)
+        order.order_items.create(product=Product.objects.get(product_no="MID-00"), qty=1, price=20, sub_total=20)
         Coupon.objects.create(code="TEN", discount=10)
         session = self.client.session
         session["checkout_order_ids"] = [str(order.order_id)]
@@ -659,7 +659,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         self.client.force_login(buyer)
         SpinEntry.objects.create(user=buyer, prize_type="free_shipping", min_order_total=Decimal("14.99"))
         Coupon.objects.create(code="FIVE", discount=5)
-        product = Product.objects.get(sku="MID-00")
+        product = Product.objects.get(product_no="MID-00")
         product.price, product.stock = Decimal("15.78"), 4
         product.save()
         self.assertEqual(self.client.post(reverse("store:add_to_cart"), {"id": product.pk, "qty": 2}).status_code, 200)
@@ -731,7 +731,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         session["cart_id"] = "watch-loader-cart"
         session.save()
         Cart.objects.create(
-            cart_id=session["cart_id"], user=buyer, product=Product.objects.get(sku="MID-00"),
+            cart_id=session["cart_id"], user=buyer, product=Product.objects.get(product_no="MID-00"),
             qty=1, price=Decimal("20.00"), sub_total=Decimal("20.00"),
         )
         order = Order.objects.create(customer=buyer, sub_total=Decimal("20.00"), total=Decimal("20.00"))
@@ -975,11 +975,11 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
             Category(title=f"Колекция {i}", slug=f"collection-{i}", parent=parent, sku=f"ZZ-{i:02}")
             for i in range(20)
         ])
-        product = Product.objects.get(sku="MID-00")
+        product = Product.objects.get(product_no="MID-00")
         product.category = child
         product.save(update_fields=["category"])
         product.additional_categories.add(*extra_categories)
-        Product.objects.exclude(sku__in=["MID-00", "SUN"]).update(status="disabled")
+        Product.objects.exclude(product_no__in=["MID-00", "SUN"]).update(status="disabled")
         with sync_playwright() as playwright:
             for name in self.browsers():
                 with self.subTest(browser=name):
@@ -1133,7 +1133,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_wishlist_syncs_across_catalog_history_swaps(self):
-        product_id = Product.objects.get(sku="MID-00").pk
+        product_id = Product.objects.get(product_no="MID-00").pk
         selector = f'.wishlist-heart[data-product_id="{product_id}"]'
         url = f"**/customer/toggle-wishlist/{product_id}/"
         with sync_playwright() as playwright:
@@ -1196,7 +1196,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
     def test_no_javascript_catalog_journey(self):
         blue_group = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
         blue = Color.objects.create(group=blue_group, name_bg="Син", name_en="Blue", hex_code="#001177")
-        bands = Product.objects.filter(sku__startswith="MID-")
+        bands = Product.objects.filter(product_no__startswith="MID-")
         bands.update(on_sale=True)
         blue.products.add(*bands)
         watch = DeviceModel.objects.create(name="Watch 6")
@@ -1241,7 +1241,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_gallery_keeps_the_viewer_and_product_photo_in_sync(self):
-        product = Product.objects.get(sku="SUN")
+        product = Product.objects.get(product_no="SUN")
         Gallery.objects.create(product=product, image="images/second.jpg")
         url = self.live_server_url + product.get_absolute_url()
         with sync_playwright() as playwright:
@@ -1293,7 +1293,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_gallery_controls_slide_directly_to_the_requested_photo(self):
-        product = Product.objects.get(sku="SUN")
+        product = Product.objects.get(product_no="SUN")
         for number in (2, 3, 4):
             Gallery.objects.create(product=product, image=f"images/gallery-{number}.jpg")
         url = self.live_server_url + product.get_absolute_url()
@@ -1339,7 +1339,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_trackpad_swipes(self):
-        product = Product.objects.get(sku="SUN")
+        product = Product.objects.get(product_no="SUN")
         for number in (2, 3):
             Gallery.objects.create(product=product, image=f"images/gallery-{number}.jpg")
         url = self.live_server_url + product.get_absolute_url()
@@ -1395,7 +1395,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                 browser.close()
 
     def test_variant_price_and_availability_follow_through_to_the_cart(self):
-        product = Product.objects.get(sku="SUN")
+        product = Product.objects.get(product_no="SUN")
         product.price = Decimal("25.00")
         product.save(update_fields=["price"])
         small = Size.objects.create(name="Small")
@@ -1579,7 +1579,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
                     browser.close()
 
     def test_suggestions_paint_above_product_badges(self):
-        Product.objects.filter(sku__startswith="MID-").update(price=20, sale_price=10)
+        Product.objects.filter(product_no__startswith="MID-").update(price=20, sale_price=10)
         with sync_playwright() as playwright:
             for name in self.browsers():
                 with self.subTest(browser=name):

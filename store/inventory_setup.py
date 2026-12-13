@@ -75,8 +75,8 @@ def plan_variants(items, variants, data, request, editor):
     previous_codes = {}
     shapes = set()
     for variant in variants:
-        if variant.sku:
-            previous_codes[variant.sku.casefold()] = variant
+        if variant.previous_item_code:
+            previous_codes[variant.previous_item_code.casefold()] = variant
         models = [d.pk for d in variant.device_models.all()]
         shapes.add((bool(variant.size_id), bool(models)))
         for model in models or [None]:
@@ -101,9 +101,9 @@ def plan_variants(items, variants, data, request, editor):
         target = None
         if overlaps:
             target = next(iter(overlaps))
-            if (len(overlaps) != 1 or target.physical_item_id or
+            if (len(overlaps) != 1 or target.inventory_item_id or
                     sorted(d.pk for d in target.device_models.all()) != models or
-                    (target.sku and target.sku.casefold() != item.item_no.casefold())):
+                    (target.previous_item_code and target.previous_item_code.casefold() != item.item_no.casefold())):
                 raise ValidationError(f"{item.item_no}: this selection overlaps an existing variant. Review the variant on the product.")
             if not editor.has_change_permission(request, target):
                 raise PermissionDenied
@@ -153,31 +153,26 @@ def _product_setup(site, request):
 
     variants = []
     if product:
-        qs = product.items.select_related("size", "physical_item").prefetch_related("device_models").order_by("pk")
+        qs = product.items.select_related("size", "inventory_item").prefetch_related("device_models", "former_codes").order_by("pk")
         variants = list(qs.select_for_update(of=("self",)) if saving else qs)
         if product.is_mystery_box or product.bundle_components.exists() or product.items.filter(bundle_components__isnull=False).exists():
             ctx["notice"] = "Manage the packing instructions for this product and its variants on the product page."
             return render()
-    else:
-        conflict = Product.objects.filter(sku=group).first()
-        if conflict:
-            ctx.update(product=conflict, notice="An existing product uses this inventory row’s Product No. as its previous website code. Review its Product No. before creating a draft.")
-            return render()
 
-    mapped = {v.physical_item_id for v in variants}
-    original = product.physical_item if product else None
+    mapped = {v.inventory_item_id for v in variants}
+    original = product.inventory_item if product else None
     if original and variants:
         ctx["notice"] = "This product has an Item No. on both the product and its variants. Review the product before adding variants."
         return render()
     pending = [i for i in items if i.pk not in mapped and i != original]
-    ctx["linked"] = [(v.physical_item, variant_label(v)) for v in variants if v.physical_item_id]
+    ctx["linked"] = [(v.inventory_item, variant_label(v)) for v in variants if v.inventory_item_id]
     if not pending:
         if original:
             ctx["linked"].append((original, "On product"))
         ctx["notice"] = "All inventory items in this group are already linked."
         return render()
-    if product and not variants and not original and product.item_no and not any(
-        item.item_no.casefold() == product.item_no.casefold() for item in items
+    if product and not variants and not original and product.previous_item_code and not any(
+        item.item_no.casefold() == product.previous_item_code.casefold() for item in items
     ):
         ctx["notice"] = "The product has a previous website Item No. outside this group. Confirm its inventory link on the product first."
         return render()
@@ -191,9 +186,9 @@ def _product_setup(site, request):
     if original and original not in items:
         items.append(original)
     state = {f"Item {i.item_no}": [i.pk, i.group_no, i.make, i.item_type, i.color, i.size, i.description] for i in items}
-    state["Product " + group] = [product.pk, product.name, product.physical_item_id, product.item_no, product.status] if product else None
+    state["Product " + group] = [product.pk, product.name, product.inventory_item_id, product.previous_item_code, product.status] if product else None
     for v in variants:
-        state[f"Variant #{v.pk}"] = [v.physical_item_id, v.sku, v.size_id, sorted(d.pk for d in v.device_models.all())]
+        state[f"Variant #{v.pk}"] = [v.inventory_item_id, v.previous_item_code, v.size_id, sorted(d.pk for d in v.device_models.all())]
     ctx["state"] = signer.sign_object(state, compress=True)
     if stage != "start":
         old = signer.unsign_object(post.get("state", ""))
@@ -226,19 +221,19 @@ def _product_setup(site, request):
         raise ValidationError("The selections differ from the preview. Preview the changes again.")
     if not product:
         product = Product.objects.create(product_no=group, name=form.cleaned_data["title"], status="disabled",
-                                         physical_item=pending[0] if simple else None)
+                                         inventory_item=pending[0] if simple else None)
         product_admin.log_addition(request, product, "Created draft from Inventory List.")
     elif simple or original:
-        Product.objects.filter(pk=product.pk).update(physical_item=pending[0] if simple else None)
+        Product.objects.filter(pk=product.pk).update(inventory_item=pending[0] if simple else None)
         product_admin.log_change(request, product, f"Linked product {group} to inventory Item No. {pending[0].item_no}."
                                  if simple else f"Moved inventory Item No. {original.item_no} to its own variant.")
     if not simple:
         for item, variant, size, models in planned:
             if variant:
-                ProductItem.objects.filter(pk=variant.pk).update(physical_item=item)
+                ProductItem.objects.filter(pk=variant.pk).update(inventory_item=item)
                 editor.log_change(request, variant, f"Linked product {group} to inventory Item No. {item.item_no}.")
             else:
-                variant = ProductItem.objects.create(product=product, physical_item=item, size_id=size)
+                variant = ProductItem.objects.create(product=product, inventory_item=item, size_id=size)
                 variant.device_models.set(models)
                 editor.log_addition(request, variant, f"Added variant for {item.item_no}.")
     messages.success(request, f"Saved inventory setup for Product No. {group}.")

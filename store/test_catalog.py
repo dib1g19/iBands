@@ -26,15 +26,15 @@ class CatalogTests(TestCase):
         cls.silicone = Category.objects.create(title="Silicone", slug="silicone", parent=cls.bands, sku="CAT-SIL")
         cls.cases = Category.objects.create(title="Калъфи", slug="cases", sku="CAT-CASES")
         cls.band = Product.objects.create(
-            name="Midnight", sku="SKU-BAND", description="Каишка за Apple Watch 45 мм",
+            name="Midnight", product_no="SKU-BAND", description="Каишка за Apple Watch 45 мм",
             category=cls.silicone, price=Decimal("20"), sale_price=Decimal("0"), stock=1, on_sale=True,
         )
         cls.case = Product.objects.create(
-            name="Case iPhone 15 Pro", sku="SKU-CASE", description="<span title='tagword'>Case</span>",
+            name="Case iPhone 15 Pro", product_no="SKU-CASE", description="<span title='tagword'>Case</span>",
             category=cls.cases, price=Decimal("30"), sale_price=Decimal("10"), stock=1,
         )
         cls.max_case = Product.objects.create(
-            name="Case iPhone 15 Pro Max", sku="SKU-MAX", description="Case", category=cls.cases,
+            name="Case iPhone 15 Pro Max", product_no="SKU-MAX", description="Case", category=cls.cases,
             price=Decimal("25"), sale_price=None, stock=0,
         )
         cls.blue = ColorGroup.objects.create(name_bg="Син", name_en="Blue", hex_code="#001177")
@@ -48,7 +48,7 @@ class CatalogTests(TestCase):
         silver = ColorGroup.objects.create(name_bg="Сребърен", name_en="Silver", hex_code="#aaaaaa")
         silver_colour = Color.objects.create(group=silver, name_bg="Сребърна", name_en="Silver", hex_code="#aaaaaa")
         colour = Product.objects.create(name="Long legacy product title - Silver", h1_override="Legacy heading",
-                                        category=self.silicone, sku="ZZ-SILVER", on_sale=True)
+                                        category=self.silicone, product_no="ZZ-SILVER", on_sale=True)
         colour.colors.add(silver_colour)
         watch = DeviceModel.objects.create(name="Series 7/8/9 45mm")
         size = Size.objects.create(name="Large")
@@ -112,7 +112,7 @@ class CatalogTests(TestCase):
         Gallery.objects.create(product=self.band, image="midnight-hover.jpg")
         group = ColorGroup.objects.create(name_bg="Розов", name_en="Pink", hex_code="#ffdddd")
         shade = Color.objects.create(group=group, name_bg="Розов кварц", name_en="Rose Quartz", hex_code="#ffdddd")
-        pink = Product.objects.create(name="Blush", sku="ZZ-BLUSH", category=self.silicone, price=30)
+        pink = Product.objects.create(name="Blush", product_no="ZZ-BLUSH", category=self.silicone, price=30)
         pink.colors.add(shade)
         Product.objects.filter(pk=pink.pk).update(image="blush.jpg")
         Gallery.objects.create(product=pink, image="blush-hover.jpg")
@@ -149,7 +149,7 @@ class CatalogTests(TestCase):
     def test_family_grouping_precedes_pagination_and_respects_sort(self):
         Category.objects.filter(pk=self.silicone.pk).update(is_color_family=True)
         for i in range(22):
-            Product.objects.create(name=f"Band {i}", sku=f"AA-{i:02}", category=self.silicone, price=i + 1)
+            Product.objects.create(name=f"Band {i}", product_no=f"AA-{i:02}", category=self.silicone, price=i + 1)
         page = self.client.get("/shop/", {"sort": "price-desc"})
         self.assertEqual(page.context["products"].paginator.count, 3)
         self.assertEqual([p.catalog_price for p in page.context["cards"]], [25, 22, 10])
@@ -203,7 +203,7 @@ class CatalogTests(TestCase):
             ("Black Silicone", self.silicone, "cherna silikonovi kaishki"),
         )
         for i, (name, category, query) in enumerate(examples):
-            product = Product.objects.create(name=name, category=category, sku=f"ALIAS-{i}")
+            product = Product.objects.create(name=name, category=category, product_no=f"ALIAS-{i}")
             with self.subTest(query=query):
                 result = self.client.get("/shop/", {"q": query})
                 self.assertEqual(result.context["cards"], [product])
@@ -211,7 +211,7 @@ class CatalogTests(TestCase):
                 self.assertEqual([item["label"] for item in suggestions], [f"{name} · {category.title}"])
 
     def test_bilingual_aliases_preserve_model_suffixes_and_exact_sku_priority(self):
-        Product.objects.filter(pk=self.case.pk).update(name="Black Case iPhone 15 Pro", sku="KAISHKI")
+        Product.objects.filter(pk=self.case.pk).update(name="Black Case iPhone 15 Pro", product_no="KAISHKI")
         Product.objects.filter(pk=self.max_case.pk).update(name="Black Case iPhone 15 Pro Max")
         result = self.client.get("/shop/", {"q": "черен kalaf iPhone 15 Pro"})
         self.assertEqual(result.context["cards"], [self.case])
@@ -311,7 +311,7 @@ class CatalogTests(TestCase):
     def test_gallery_is_batched_across_many_cards_and_pagination_is_stable(self):
         for i in range(23):
             product = Product.objects.create(name=f"Midnight {i}", category=self.silicone,
-                                            sku=f"MORE-{i:02}", description="", stock=1)
+                                            product_no=f"MORE-{i:02}", description="", stock=1)
             Gallery.objects.create(product=product, image="test.avif")
         with CaptureQueriesContext(connection) as captured:
             first = self.client.get("/shop/?q=Midnight", headers={"HX-Request": "true"})
@@ -343,7 +343,7 @@ class CatalogTests(TestCase):
         for item in items[1:]:
             item.device_models.add(devices[0])
         Product.objects.bulk_create([
-            Product(name=f"Дълго име на продукт {i}", category=leaves[i], sku=f"BUDGET-{i}", slug=f"budget-{i}")
+            Product(name=f"Дълго име на продукт {i}", category=leaves[i], product_no=f"BUDGET-{i}", slug=f"budget-{i}")
             for i in range(20)
         ])
         fragment = self.client.get("/shop/", headers={"HX-Request": "true"})
@@ -455,13 +455,13 @@ class CatalogTests(TestCase):
                     ])
 
     def test_suggestions_deduplicate_before_limiting_and_prioritize_exact_sku(self):
-        products = [Product(name="Cover", category=self.cases, sku=f"A-{i:02}", slug=f"cover-{i}")
+        products = [Product(name="Cover", category=self.cases, product_no=f"A-{i:02}", slug=f"cover-{i}")
                     for i in range(45)]
         products.extend(
-            Product(name=f"Cover {i}", category=self.cases, sku=f"B-{i:02}", slug=f"other-cover-{i}")
+            Product(name=f"Cover {i}", category=self.cases, product_no=f"B-{i:02}", slug=f"other-cover-{i}")
             for i in range(11)
         )
-        products.append(Product(name="Exact match", category=self.cases, sku="COVER", slug="exact-cover"))
+        products.append(Product(name="Exact match", category=self.cases, product_no="COVER", slug="exact-cover"))
         Product.objects.bulk_create(products)
         with CaptureQueriesContext(connection) as captured:
             response = self.client.get("/catalog/suggestions/", {"q": "Cover"})
@@ -475,7 +475,7 @@ class CatalogTests(TestCase):
     def test_suggestions_fit_the_byte_budget_with_long_multibyte_names(self):
         category = Category.objects.create(title="Колекция " + "к" * 70, sku="LONG-CAT", slug="long-cat")
         Product.objects.bulk_create([
-            Product(name=f"Аксесоар {'ч' * 80} {i}", category=category, sku=f"LONG-{i}", slug=f"long-{i}")
+            Product(name=f"Аксесоар {'ч' * 80} {i}", category=category, product_no=f"LONG-{i}", slug=f"long-{i}")
             for i in range(10)
         ])
         response = self.client.get("/catalog/suggestions/", {"q": "Аксесоар"})
@@ -493,9 +493,9 @@ class CatalogTests(TestCase):
                          "Ocean · Silicone")
 
     def test_tokenless_search_and_exact_item_codes(self):
-        self.band.sku = "for"
-        self.band.save(update_fields=["sku"])
-        ProductItem.objects.create(product=self.case, sku="CA-45.M")
+        self.band.former_codes.create(code="for", was_item_no=False)
+        variant = ProductItem.objects.create(product=self.case)
+        variant.former_codes.create(code="CA-45.M", was_item_no=True)
         self.assertEqual(self.client.get("/shop/?q=за+на").context["cards"], [])
         self.assertEqual(self.client.get("/shop/?q=!!!").context["cards"], [])
         self.assertEqual(self.client.get("/shop/?q=FOR").context["cards"], [self.band])
@@ -544,7 +544,7 @@ class CatalogTests(TestCase):
     def test_v_series_model_preserves_plus_and_pro_max_suffix(self):
         watch = Product.objects.create(
             name="V9+ Pro Max", description="V9+ Pro Max е модерен умен часовник",
-            sku="SMART-908", category=self.bands,
+            product_no="SMART-908", category=self.bands,
         )
         self.assertEqual(self.client.get("/shop/", {"q": "V9 Pro"}).context["cards"], [])
         self.assertEqual(self.client.get("/shop/", {"q": "V9+ Pro Max"}).context["cards"], [watch])
@@ -574,7 +574,7 @@ class CatalogTests(TestCase):
     def test_ambiguous_routes_have_one_public_winner(self):
         root_loser = Category.objects.create(title="Duplicate root", sku="ZZ-ROOT", slug=self.cases.slug)
         product_loser = Product.objects.create(
-            name="Duplicate product", sku="ZZ-PROD", category=self.cases, slug=self.case.slug,
+            name="Duplicate product", product_no="ZZ-PROD", category=self.cases, slug=self.case.slug,
         )
         response = self.client.get(self.case.get_absolute_url())
         self.assertEqual(response.context["product"], self.case)
@@ -675,7 +675,7 @@ class ConcurrentWishlistTests(TransactionTestCase):
         from django.db import connections
 
         category = Category.objects.create(title="Accessories", slug="accessories", sku="ACCESSORIES")
-        product = Product.objects.create(name="Band", sku="BAND", category=category)
+        product = Product.objects.create(name="Band", product_no="BAND", category=category)
         guest = Client()
         session = guest.session
         session["cart_id"] = "one-established-browser"

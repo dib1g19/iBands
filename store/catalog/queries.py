@@ -16,7 +16,7 @@ ITEM_DEVICES = ProductItem.device_models.through
 def public_products(taxonomy):
     earlier = Product.objects.filter(
         status="published", category_id=OuterRef("category_id"), slug=OuterRef("slug"),
-        sku__lt=OuterRef("sku"),
+        pk__lt=OuterRef("pk"),
     )
     return (
         Product.objects.filter(status="published", category_id__in=taxonomy.paths, slug__regex=r"^[-a-zA-Z0-9_]+$")
@@ -117,10 +117,10 @@ def product_cards(products, state):
     products = products.with_catalog_price()
     orders = {
         "newest": ("-date", "pk"),
-        "price-asc": (F("catalog_price").asc(nulls_last=True), "sku", "pk"),
-        "price-desc": (F("catalog_price").desc(nulls_last=True), "sku", "pk"),
+        "price-asc": (F("catalog_price").asc(nulls_last=True), "product_no", "pk"),
+        "price-desc": (F("catalog_price").desc(nulls_last=True), "product_no", "pk"),
     }
-    order = orders.get(state.sort, ("search_rank", "sku", "pk") if state.q else ("sku", "pk"))
+    order = orders.get(state.sort, ("search_rank", "product_no", "pk") if state.q else ("product_no", "pk"))
     # Keep the best search match within each family even when sorting the cards by price or date.
     family_order = ("search_rank", *order) if state.q and state.sort else order
     return family_cards(products, *family_order).order_by(*order).defer("description").prefetch_related(Prefetch(

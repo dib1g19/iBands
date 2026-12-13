@@ -62,7 +62,7 @@ class AdminUndoTests(TestCase):
         other = store_models.Category.objects.create(title="Other", sku="UNDO-OTHER", slug="undo-other")
         extra = store_models.Category.objects.create(title="Extra", sku="UNDO-EXTRA", slug="undo-extra")
         product = store_models.Product.objects.create(
-            name="Old name", sku="UNDO-1", price=Decimal("10.00"), category=main,
+            name="Old name", product_no="UNDO-1", price=Decimal("10.00"), category=main,
         )
         product.additional_categories.add(extra)
         product.name = "New name"
@@ -134,7 +134,7 @@ class AdminUndoTests(TestCase):
     def test_a_description_is_dropped_after_a_day(self):
         previous = "previous description " * 40
         product = store_models.Product.objects.create(
-            name="Band", sku="UNDO-DAY", description="current description",
+            name="Band", product_no="UNDO-DAY", description="current description",
         )
         product.description = "current description"
         form = _Form(product, ["description"], {"description": previous})

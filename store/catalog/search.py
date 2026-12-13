@@ -69,10 +69,11 @@ def tokens(text):
 
 
 def sku_lookup(query):
-    ids = Product.objects.filter(Q(sku__iexact=query) | Q(product_no__iexact=query) | Q(item_no__iexact=query)).order_by().values("pk").union(
-        ProductItem.objects.filter(sku__iexact=query).order_by().values("product_id"),
-        ProductItem.objects.filter(physical_item__item_no__iexact=query).order_by().values("product_id"),
-        Product.objects.filter(physical_item__item_no__iexact=query).order_by().values("pk"),
+    ids = Product.objects.filter(product_no__iexact=query).order_by().values("pk").union(
+        Product.objects.filter(former_codes__code__iexact=query).order_by().values("pk"),
+        ProductItem.objects.filter(former_codes__code__iexact=query).order_by().values("product_id"),
+        ProductItem.objects.filter(inventory_item__item_no__iexact=query).order_by().values("product_id"),
+        Product.objects.filter(inventory_item__item_no__iexact=query).order_by().values("pk"),
         all=True,
     )
     return Q(pk__in=ids)
@@ -198,7 +199,7 @@ def suggestion_candidates(products, state, taxonomy):
     # independently so a model shared by many SKUs cannot crowd out other models.
     results = search_products(products, state.q, taxonomy, prefix=True, rank=True).values_list(
         "name", "category_id",
-    ).annotate(rank=Min("search_rank"), first_sku=Min("sku")).order_by()
+    ).annotate(rank=Min("search_rank"), first_product_no=Min("product_no")).order_by()
     device_query = None
     for _, _, _, term in search_terms(tokens(state.q), prefix=True):
         device_query = term if device_query is None else device_query & term
@@ -215,6 +216,6 @@ def suggestion_candidates(products, state, taxonomy):
             devices = devices.filter(pk__in=state.device)
         results = results.union(devices.annotate(
             category_id=Value(None, output_field=BigIntegerField()),
-            rank=Value(3), first_sku=Value(""),
-        ).values_list("name", "category_id", "rank", "first_sku").order_by(), all=True)
-    return results.order_by("rank", "first_sku", "name", "category_id")[:40]
+            rank=Value(3), first_product_no=Value(""),
+        ).values_list("name", "category_id", "rank", "first_product_no").order_by(), all=True)
+    return results.order_by("rank", "first_product_no", "name", "category_id")[:40]

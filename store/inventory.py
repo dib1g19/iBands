@@ -26,13 +26,12 @@ class PurchaseOption:
 
 
 def product_items():
-    return ProductItem.objects.select_related("size", "physical_item").prefetch_related("device_models").order_by("pk")
+    return ProductItem.objects.select_related("size", "inventory_item").prefetch_related("device_models").order_by("pk")
 
 
-def purchase_option(source, item_id, number, delta=Decimal("0"), fit=""):
-    if source.physical_item_id:
-        number = source.physical_item.item_no
-    return PurchaseOption(item_id, delta, fit, number or "")
+def purchase_option(source, item_id, delta=Decimal("0"), fit=""):
+    number = source.inventory_item.item_no if source.inventory_item_id else ""
+    return PurchaseOption(item_id, delta, fit, number)
 
 
 class PurchaseOptions:
@@ -53,12 +52,12 @@ class PurchaseOptions:
         for item, devices in sorted(candidates, key=lambda pair: not bool(pair[0].quantity)):
             if bool(item.size_id) != bool(self.sizes) or bool(devices) != bool(self.devices):
                 continue
-            option = purchase_option(item, item.pk, item.sku, item.price_delta or Decimal("0"), item.wrist_fit)
+            option = purchase_option(item, item.pk, item.price_delta or Decimal("0"), item.wrist_fit)
             for device in devices or [None]:
                 key = (item.size.name if item.size else None, device.name if device else None)
                 self.choices.setdefault(key, option)
         if not items:
-            self.choices[None, None] = purchase_option(product, None, product.item_no)
+            self.choices[None, None] = purchase_option(product, None)
         self.single_model = next(iter(self.devices)) if len(self.devices) == 1 else None
 
     def resolve(self, size, device):
@@ -95,7 +94,7 @@ def inventories_for_lines(lines):
     if not lines:
         return {}
     products = public_products(Taxonomy()).filter(pk__in={line.product_id for line in lines}).with_catalog_price()
-    products = products.select_related("physical_item").prefetch_related(Prefetch("items", queryset=product_items()))
+    products = products.select_related("inventory_item").prefetch_related(Prefetch("items", queryset=product_items()))
     return {product.pk: PurchaseOptions(product, list(product.items.all())) for product in products}
 
 

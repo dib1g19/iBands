@@ -175,7 +175,7 @@ class SpeedyCODAmountTests(TestCase):
     @patch("store.views.speedy_v1_create_shipment")
     def test_send_order_to_speedy_uses_goods_total_excluding_shipping_for_cod(self, mock_create_shipment):
         # Minimal product and order to generate a shipment
-        product = store_models.Product.objects.create(name="Band X", price=Decimal("100.00"), sku="SKU-1")
+        product = store_models.Product.objects.create(name="Band X", price=Decimal("100.00"), product_no="SKU-1")
         # Shipping should not be part of COD amount; set shipping to 10 to verify
         order = store_models.Order.objects.create(sub_total=Decimal("100.00"), shipping=Decimal("10.00"), total=Decimal("110.00"), payment_method="cash_on_delivery")
         address = customer_models.Address.objects.create(name="Test", phone="0888", email="t@e.com", delivery_method="speedy_office", city="София", office_code="1111", office_name="Офис")
@@ -208,7 +208,7 @@ class PigeonShipmentTests(TestCase):
     @patch("store.views.pigeon_request")
     def test_cod_uses_goods_total_and_saves_the_reference(self, pigeon_request):
         pigeon_request.return_value = {"success": True, "data": {"reference_number": "PG123", "label_pdf": "abc"}}
-        product = store_models.Product.objects.create(name="Band X", price=Decimal("100.00"), sku="SKU-PG")
+        product = store_models.Product.objects.create(name="Band X", price=Decimal("100.00"), product_no="SKU-PG")
         order = store_models.Order.objects.create(
             sub_total=Decimal("100.00"),
             shipping=Decimal("10.00"),
@@ -362,7 +362,7 @@ class StripeCheckoutTests(TestCase):
         self.assertNotContains(response, "Обобщение на поръчката")
 
     def test_receipt_shows_saved_line_prices_and_cash_still_due(self):
-        product = store_models.Product.objects.create(name="Black", sku="RECEIPT", price=99)
+        product = store_models.Product.objects.create(name="Black", product_no="RECEIPT", price=99)
         self.order.order_items.create(product=product, qty=2, price=5, sub_total=10)
         store_models.Order.objects.filter(pk=self.order.pk).update(payment_status="cash_on_delivery")
         receipt = self.client.get(self._url("payment_status"))
@@ -771,7 +771,7 @@ class EcontShipmentPriceTests(TestCase):
         created = []
         for index, (name, sub_total) in enumerate(lines, start=1):
             product = store_models.Product.objects.create(
-                name=name, sku=f"SKU-E-{index}", description="Band", price=Decimal(sub_total),
+                name=name, product_no=f"SKU-E-{index}", description="Band", price=Decimal(sub_total),
             )
             created.append(store_models.OrderItem.objects.create(
                 order=order, product=product, qty=1,
@@ -813,7 +813,7 @@ class CouponDiscountTests(TestCase):
     def _order(self, sub_total, shipping, price, qty=1):
         product = store_models.Product.objects.create(
             name="Band",
-            sku=f"SKU-{sub_total}-{shipping}",
+            product_no=f"SKU-{sub_total}-{shipping}",
             description="Band",
             price=price,
         )
@@ -945,7 +945,7 @@ class CouponRulesTests(TestCase):
         )
         product = store_models.Product.objects.create(
             name="Band",
-            sku=f"SKU-R-{n}",
+            product_no=f"SKU-R-{n}",
             description="Band", stock=qty,
             price=Decimal(price),
             category=category,
@@ -1165,7 +1165,7 @@ class CouponRulesTests(TestCase):
             title="Bands own", sku="CAT-OWN", slug="bands-own",
         )
         product = store_models.Product.objects.create(
-            name="Band", sku="SKU-OWN", description="Band", stock=1,
+            name="Band", product_no="SKU-OWN", description="Band", stock=1,
             price=Decimal("40.00"), category=category,
         )
         store_models.Cart.objects.create(
@@ -1369,7 +1369,7 @@ class UnfinishedOrderLinkTests(TestCase):
 class EmailPriceRenderingTests(TestCase):
     def test_email_renders_discount_with_strike_when_item_price_below_regular(self):
         # Create product priced at 100; mark as Band of the Week so effective price is 50
-        product = store_models.Product.objects.create(name="Band Y", price=Decimal("100.00"), sku="SKU-2")
+        product = store_models.Product.objects.create(name="Band Y", price=Decimal("100.00"), product_no="SKU-2")
         today = timezone.localdate()
         week_start = today - timezone.timedelta(days=today.weekday())
         store_models.BandOfTheWeek.objects.create(product=product, week_start=week_start)
@@ -1499,7 +1499,7 @@ class SlugStabilityTests(TestCase):
     def test_product_keeps_its_address_when_the_name_changes(self):
         product = store_models.Product.objects.create(
             name="Classic box",
-            sku="MB-CLASSIC",
+            product_no="MB-CLASSIC",
             description="A box",
         )
         self.assertEqual(product.slug, "classic-box")
@@ -1525,7 +1525,7 @@ class OrderAdminProductLabelTests(TestCase):
     def _order_with_item(self, name, sku, qty=2, model="Ultra", size="49mm"):
         product = store_models.Product.objects.create(
             name=name,
-            sku=sku,
+            product_no=sku,
             description="Band",
         )
         order = store_models.Order.objects.create(total=Decimal("20.00"))
@@ -1612,7 +1612,7 @@ class OrderAdminProductLabelTests(TestCase):
         order, first = self._order_with_item(long_name, "SKU-ULTRA-49")
         second = store_models.Product.objects.create(
             name="Найлонова каишка за Garmin Fenix",
-            sku="SKU-FENIX",
+            product_no="SKU-FENIX",
             description="Band",
         )
         store_models.OrderItem.objects.create(
@@ -1710,7 +1710,7 @@ class OrderAdminProductLabelTests(TestCase):
         kept_item.sub_total = Decimal("20.00")
         kept_item.save()
         removed_product = store_models.Product.objects.create(
-            name="Remove", sku="SKU-REMOVE", description="Band", price=Decimal("10.00")
+            name="Remove", product_no="SKU-REMOVE", description="Band", price=Decimal("10.00")
         )
         removed = store_models.OrderItem.objects.create(
             order=order,
@@ -1744,8 +1744,8 @@ class OrderAdminProductLabelTests(TestCase):
         order.total = Decimal("24.00")
         order.save()
         replacement = store_models.Product.objects.create(
-            name="New band", sku="SKU-NEW", description="Band", price=Decimal("15.00"),
-            physical_item=store_models.PhysicalItem.objects.create(item_no="NEW-PACK")
+            name="New band", product_no="SKU-NEW", description="Band", price=Decimal("15.00"),
+            inventory_item=store_models.PhysicalItem.objects.create(item_no="NEW-PACK")
         )
 
         response = self._save_order(order, [item], product_ids={item.pk: replacement.pk})
@@ -1780,7 +1780,7 @@ class AvifUploadTests(SimpleTestCase):
 
 class GalleryUploadTests(TestCase):
     def test_new_photos_keep_the_lower_position_first(self):
-        product = store_models.Product.objects.create(name="Band", sku="GAL-1", price=Decimal("10.00"))
+        product = store_models.Product.objects.create(name="Band", product_no="GAL-1", price=Decimal("10.00"))
         store_models.Gallery.objects.create(product=product, position=2)
         store_models.Gallery.objects.create(product=product, position=0)
         png = io.BytesIO()
@@ -1844,7 +1844,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         category = store_models.Category.objects.create(title="Bands", sku="BAR-CAT", slug="bar-cat")
         product = store_models.Product.objects.create(
             name="Band",
-            sku="SKU-BAR",
+            product_no="SKU-BAR",
             description="Band",
             price=Decimal("10.00"),
             category=category,
@@ -2081,7 +2081,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         )
         product = store_models.Product.objects.create(
             name="Band",
-            sku=f"SKU-{cart_id}",
+            product_no=f"SKU-{cart_id}", slug=f"band-{cart_id}",
             description="Band",
             price=price, stock=1, category=category,
         )
@@ -2113,7 +2113,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         box = store_models.Product.objects.create(
             name="Мистериозен продукт",
             slug="mystery-gift",
-            sku="SKU-MYSTERY",
+            product_no="SKU-MYSTERY",
             description="Gift",
             price=Decimal("9.99"),
         )
@@ -2149,7 +2149,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         category = store_models.Category.objects.create(title="Мистериозни кутии", sku="MS-BOX", slug="mystery-box")
         store_models.Product.objects.create(
             name="Mini Мистериозна кутия",
-            sku="SKU-MS-BOX",
+            product_no="SKU-MS-BOX",
             description="Box",
             price=Decimal("24.99"),
             category=category,
@@ -2183,7 +2183,7 @@ class SpinPrizeFulfillmentTests(TestCase):
         ):
             store_models.Product.objects.create(
                 name=name,
-                sku=sku,
+                product_no=sku,
                 description="Box",
                 price=Decimal(price),
                 category=category,
@@ -2238,7 +2238,7 @@ class CategoryAllSubTests(TestCase):
         child = store_models.Category.objects.create(title="Silicone", sku="ALL-C", slug="silicone", parent=parent)
         store_models.Product.objects.create(
             name="Blue Band",
-            sku="ALL-PROD",
+            product_no="ALL-PROD",
             description="Band",
             category=child,
         )
@@ -2261,7 +2261,7 @@ class CategoryStatusTests(TestCase):
         )
         store_models.Category.objects.create(title="Gone", sku="DIS-G", slug="gone", status="disabled")
         product = store_models.Product.objects.create(
-            name="Blue Band", sku="DIS-PROD", description="Band", category=child, slug="blue-band",
+            name="Blue Band", product_no="DIS-PROD", description="Band", category=child, slug="blue-band",
         )
         invalidate_category_tree_cache()
 
@@ -2300,14 +2300,14 @@ class CategoryStatusTests(TestCase):
         child = store_models.Category.objects.create(title="Silicone", sku="CAS-C", slug="cas-silicone", parent=parent)
         grandchild = store_models.Category.objects.create(title="Sport", sku="CAS-G", slug="cas-sport", parent=child)
         own = store_models.Product.objects.create(
-            name="Own", sku="CAS-OWN", description="Band", category=parent, slug="cas-own",
+            name="Own", product_no="CAS-OWN", description="Band", category=parent, slug="cas-own",
         )
         nested = store_models.Product.objects.create(
-            name="Nested", sku="CAS-NEST", description="Band", category=grandchild, slug="cas-nested",
+            name="Nested", product_no="CAS-NEST", description="Band", category=grandchild, slug="cas-nested",
         )
         other = store_models.Category.objects.create(title="Cases", sku="CAS-O", slug="cas-cases")
         outsider = store_models.Product.objects.create(
-            name="Out", sku="CAS-OUT", description="Case", category=other, slug="cas-out",
+            name="Out", product_no="CAS-OUT", description="Case", category=other, slug="cas-out",
         )
 
         parent.status = "disabled"
@@ -2400,7 +2400,7 @@ class ProductDuplicateTests(TestCase):
         device = store_models.DeviceModel.objects.create(name="Ultra dup")
         product = store_models.Product.objects.create(
             name="A" * 255,
-            sku="B" * 50,
+            product_no="B" * 50,
             description="Band",
             category=category,
             price=Decimal("12.00"),
@@ -2413,8 +2413,9 @@ class ProductDuplicateTests(TestCase):
         )
         product.variants.add(variant)
         item = store_models.ProductItem.objects.create(
-            product=product, size=size, quantity=4, price_delta=Decimal("1.50"), sku="ITEM-DUP",
+            product=product, size=size, quantity=4, price_delta=Decimal("1.50"),
         )
+        item.former_codes.create(code="ITEM-DUP", was_item_no=True)
         item.device_models.add(device)
 
         response = self.client.post(
@@ -2424,8 +2425,8 @@ class ProductDuplicateTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         copy = store_models.Product.objects.exclude(pk=product.pk).get()
-        self.assertLessEqual(len(copy.sku), 50)
-        self.assertTrue(copy.sku.endswith("-copy-1"))
+        self.assertLessEqual(len(copy.product_no), 50)
+        self.assertTrue(copy.product_no.endswith("-copy-1"))
         self.assertLessEqual(len(copy.name), 255)
         self.assertTrue(copy.name.endswith(" (Copy 1)"))
         self.assertEqual(copy.status, "disabled")
@@ -2438,9 +2439,9 @@ class ProductDuplicateTests(TestCase):
         self.assertEqual(copied_item.price_delta, Decimal("1.50"))
         self.assertEqual(copied_item.size, size)
         self.assertEqual(list(copied_item.device_models.all()), [device])
-        self.assertIsNone(copied_item.sku)
+        self.assertIsNone(copied_item.previous_item_code)
         product.refresh_from_db()
-        self.assertEqual(product.sku, "B" * 50)
+        self.assertEqual(product.product_no, "B" * 50)
         self.assertEqual(product.stock, 4)
 
 

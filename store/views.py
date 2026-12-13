@@ -189,7 +189,7 @@ def send_order_to_econt(order):
     for item in order.order_items.all():
         items.append({
             "name": item.product.name,
-            "SKU": getattr(item.product, "sku", ""),
+            "SKU": item.listing_no or item.product.product_no,
             "count": item.qty,
             "totalPrice": float(sent_prices[item.pk]),
             "totalWeight": float(getattr(item.product, "weight", 0.1)) * item.qty,
@@ -1437,10 +1437,10 @@ def _week_expires(start):
 
 
 def index(request):
-    public = public_products(Taxonomy()).with_catalog_price().order_by("sku", "pk")
+    public = public_products(Taxonomy()).with_catalog_price().order_by("product_no", "pk")
     # Featured products
     products_list = (
-        family_cards(public.filter(featured=True), "sku", "pk")
+        family_cards(public.filter(featured=True), "product_no", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')
     )
@@ -1448,7 +1448,7 @@ def index(request):
 
     # Sale products (manually marked)
     sale_products = (
-        family_cards(public.filter(on_sale=True), "sku", "pk")
+        family_cards(public.filter(on_sale=True), "product_no", "pk")
         .select_related('category', 'category__parent', 'category__parent__parent')
         .prefetch_related('gallery_images')[:12]
     )
@@ -1815,7 +1815,7 @@ def product_detail(request, category_path, product_slug):
         Product.objects.filter(slug=product_slug, category=category).with_catalog_price()
         .select_related("category", "category__parent", "category__parent__parent")
         .prefetch_related("gallery_images", "colors", "variants__variant_items")
-        .order_by("sku", "pk")
+        .order_by("pk")
     )
     product = candidates.filter(status="published").first()
     if product is None and request.user.is_staff:
@@ -1849,17 +1849,17 @@ def product_detail(request, category_path, product_slug):
     cards = others.with_catalog_price().select_related("category__parent__parent").prefetch_related("gallery_images")
     colors = []
     if category.is_color_family:
-        siblings = others.filter(category=category).only("slug", "sku", "name", "image").prefetch_related("colors")
-        colors = sorted([product, *siblings], key=lambda color: (color.sku, color.pk))
+        siblings = others.filter(category=category).only("slug", "product_no", "name", "image").prefetch_related("colors")
+        colors = sorted([product, *siblings], key=lambda color: (color.product_no, color.pk))
         related_products = []
         if category.parent_id:
             # Show different designs instead of repeating their colourways in the recommendations.
             related_products = (
                 cards.filter(category__parent_id=category.parent_id).exclude(category=category)
-                .order_by("category_id", "sku", "pk").distinct("category_id")[:4]
+                .order_by("category_id", "product_no", "pk").distinct("category_id")[:4]
             )
     else:
-        related_products = paginate_queryset(request, cards.filter(category=category).order_by("sku", "pk"), 12)
+        related_products = paginate_queryset(request, cards.filter(category=category).order_by("product_no", "pk"), 12)
 
     gallery = [field for field in [product.image, *(shot.image for shot in product.gallery_images.all())] if field]
     # Breadcrumbs (use full path, using select_related category for zero extra queries)
@@ -2880,7 +2880,7 @@ def stripe_payment_verify(request, order_id):
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
                 return _stripe_payment_needs_review(order)
             if order.order_items.filter(listing_no="", packed_item_no="").filter(
-                Q(product__physical_item__isnull=False) | Q(product__items__physical_item__isnull=False)
+                Q(product__inventory_item__isnull=False) | Q(product__items__inventory_item__isnull=False)
                 | Q(product__bundle_components__isnull=False)
                 | Q(product__items__bundle_components__isnull=False)
             ).exists():

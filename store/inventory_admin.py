@@ -65,15 +65,14 @@ def link_review_item(site, request, data):
         raise ValidationError("Edit the items in this bundle on the product.")
     if variant_id:
         choice = ProductItem.objects.select_for_update().filter(pk=variant_id, product=parent).first()
-        if choice is None or parent.physical_item_id:
+        if choice is None or parent.inventory_item_id:
             raise ValidationError("This variant has changed. Refresh the review.")
         if choice.bundle_components.exists():
             raise ValidationError("Edit the items in this bundle on the variant.")
-        sku_field = "sku"
     else:
         if parent.items.exists():
             raise ValidationError("Choose the specific variant for this product.")
-        choice, sku_field = parent, "item_no"
+        choice = parent
     if not editor.has_change_permission(request, choice):
         raise PermissionDenied
     number = data.get("item_no", "").strip()
@@ -83,10 +82,10 @@ def link_review_item(site, request, data):
     if len(items) != 1:
         raise ValidationError(f"Could not identify one inventory item for {number}. Check the Item No. in Inventory List.")
     item = items[0]
-    sku = getattr(choice, sku_field) or ""
-    if choice.physical_item_id and choice.physical_item_id != item.pk:
+    sku = choice.previous_item_code or ""
+    if choice.inventory_item_id and choice.inventory_item_id != item.pk:
         raise ValidationError("This product or variant already has a different inventory link. Refresh the review.")
-    if not choice.physical_item_id:
+    if not choice.inventory_item_id:
         if sku != data.get("original_sku", ""):
             raise ValidationError("The selected product or variant changed. Refresh the review.")
         note = ""
@@ -97,7 +96,7 @@ def link_review_item(site, request, data):
                 raise ValidationError("Refresh the review before saving this link.")
             if reason:
                 note = REVIEW_NOTE + reason
-        model.objects.filter(pk=choice.pk).update(physical_item=item)
+        model.objects.filter(pk=choice.pk).update(inventory_item=item)
         editor.log_change(request, choice, f"Linked product {parent.product_no}{MANUAL_LINK_TARGET}{item.item_no}.{note}")
     url = reverse("admin:store_listing_match_review", query={"status": "Linked", "q": item.item_no})
     return format_html('Linked product {} to {}. <a href="{}">View inventory link</a>', parent.product_no, item.item_no, url)
@@ -246,7 +245,7 @@ def inventory_list(site, request, *, review=False):
                 entry = manual_links.get((choice._meta.model_name, str(choice.pk)))
                 if entry:
                     link, _, warning = entry["change_message"].partition(REVIEW_NOTE)
-                    if link.endswith(f"{MANUAL_LINK_TARGET}{choice.physical_item.item_no}."):
+                    if link.endswith(f"{MANUAL_LINK_TARGET}{choice.inventory_item.item_no}."):
                         row.update(linked_at=entry["action_time"], linked_by=entry["user__username"],
                                    own_link=entry["user_id"] == request.user.pk, approval_warning=warning)
                     else:
@@ -277,8 +276,8 @@ def inventory_list(site, request, *, review=False):
         for row in page:
             row["status_label"] = REVIEW_STATUSES[row["status"]]
             choice = row["variant"] or row["product"]
-            row["item"] = choice.physical_item
-            row["can_link"] = (not choice.physical_item_id and not row.get("components") and
+            row["item"] = choice.inventory_item
+            row["can_link"] = (not choice.inventory_item_id and not row.get("components") and
                                site.get_model_admin(type(choice)).has_change_permission(request, choice))
             if row["can_link"]:
                 can_link_page = True
@@ -294,10 +293,10 @@ def inventory_list(site, request, *, review=False):
         items = list(page)
         ids = [i.pk for i in items]
         links = defaultdict(list)
-        for p in Product.objects.filter(physical_item_id__in=ids):
-            links[p.physical_item_id].append((p, None))
-        for v in ProductItem.objects.filter(physical_item_id__in=ids).select_related("product", "size"):
-            links[v.physical_item_id].append((v.product, v))
+        for p in Product.objects.filter(inventory_item_id__in=ids):
+            links[p.inventory_item_id].append((p, None))
+        for v in ProductItem.objects.filter(inventory_item_id__in=ids).select_related("product", "size"):
+            links[v.inventory_item_id].append((v.product, v))
         for component in BundleComponent.objects.filter(item_id__in=ids).select_related("product", "variant__product", "variant__size"):
             listing = component.product if component.product_id else component.variant.product
             links[component.item_id].append((listing, component.variant))
@@ -308,7 +307,7 @@ def inventory_list(site, request, *, review=False):
         "navigation": navigation,
         "can_upload": not review and request.user.has_perms(SNAPSHOT_PERMISSIONS),
         "can_setup": not review and (request.user.has_perm("store.add_product") or request.user.has_perm("store.change_product")),
-        **site.each_context(request), "title": "Product Match Review" if review else "Inventory List",
+        **site.each_context(request), "title": "Review inventory links" if review else "Inventory List",
         "page": page, "q": query, "can_link_page": can_link_page,
         "show_reviewer_filter": show_reviewer_filter, "only_mine": only_mine,
         "temporary_stock": TEMPORARY_STOCK, "review": review, "prefix": prefix, "status": status, "statuses": REVIEW_STATUSES.items(),

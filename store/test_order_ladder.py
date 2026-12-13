@@ -277,7 +277,7 @@ class OrderLadderTests(TestCase):
         self._order(status="completed", customer=self.user)
         category = store_models.Category.objects.create(title="Bands", sku="LADDER", slug="ladder")
         product = store_models.Product.objects.create(
-            name="Band", sku="SKU-LADDER", description="Band", price=Decimal("10.00"),
+            name="Band", product_no="SKU-LADDER", description="Band", price=Decimal("10.00"),
             stock=1, category=category,
         )
         store_models.Cart.objects.create(

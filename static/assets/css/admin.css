@@ -144,8 +144,8 @@ body.model-order.change-list #result_list td.field-shipping_service select {
     width: auto;
 }
 
-body.model-product.change-list #result_list td.field-sku input {
-    width: 32ch;
+body.model-product.change-list #result_list td.field-product_no input {
+    width: 14ch;
 }
 
 body.model-product.change-list #result_list td.field-name input {
@@ -160,7 +160,7 @@ body.model-product.change-form #id_shipping {
     width: calc(6ch + 1.5rem + 2px);
 }
 
-body.model-product.change-form #id_sku {
+body.model-product.change-form #id_product_no {
     width: 32ch;
 }
 

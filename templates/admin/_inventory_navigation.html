@@ -1,6 +1,6 @@
 <div class="mb-3">
     <a class="btn btn-sm {% if can_upload %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'admin:store_inventory_snapshots' %}">{% if can_upload %}Upload Inventory Main{% else %}Snapshot history{% endif %}</a>
-    <a class="btn btn-sm btn-link" href="{% url 'admin:store_listing_match_review' %}?status=pending">Products missing an Item No.</a>
+    <a class="btn btn-sm btn-link" href="{% url 'admin:store_listing_match_review' %}?status=pending">Review inventory links</a>
 </div>
 <nav aria-label="Inventory sections" class="d-flex align-items-center flex-wrap gap-1 mb-2">
     <a href="?" class="btn btn-sm {% if not navigation.section %}btn-primary{% else %}btn-outline-secondary{% endif %}">All sections</a>

@@ -44,6 +44,13 @@ class InventoryNavigationTests(TestCase):
         self.assertEqual(list(page.context["page"]), [self.case])
         self.assertEqual(page.context["navigation"]["section"], "4")
 
+    def test_rename_or_add_family_in_excel_index(self):
+        save_shortcuts(excel_shortcuts([["700 - iPad & Mac"], ["701 - Tablet protectors"], ["799 - Sleeves"]]))
+        page = self.client.get(self.url, {"section": "7"})
+        self.assertContains(page, "701 · Tablet protectors")
+        self.assertContains(page, "799 · Sleeves")
+        self.assertContains(page, "How to add or rename a family")
+
     def test_link_filter_includes_simple_products_variants_and_bundle_components(self):
         linked = self.client.get(self.url, {"linked": "yes"})
         self.assertCountEqual(linked.context["page"], [self.case, self.new, self.glass])
@@ -52,11 +59,11 @@ class InventoryNavigationTests(TestCase):
         self.assertContains(missing, "No matching inventory items")
         self.assertContains(missing, '<option value="Missing" selected>Missing</option>', html=True)
 
-    def test_pagination_keeps_filters_and_actions_return_to_filtered_table(self):
+    def test_pagination_keeps_filters_and_empty_setup_returns_to_filtered_table(self):
         PhysicalItem.objects.bulk_create([PhysicalItem(group_no="45303", item_no=f"TEST{i}", color="Black") for i in range(52)])
         url = self.url + "?family=453&color=Black&page=2"
         page = self.client.get(url)
         self.assertContains(page, "?family=453&amp;color=Black&amp;page=1")
         self.assertEqual(page.context["page"].paginator.count, 53)
-        response = self.client.post(url, {"action": "draft"})
+        response = self.client.post(url, {"group": ""})
         self.assertRedirects(response, url)

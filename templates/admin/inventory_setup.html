@@ -1,0 +1,51 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{{ title }} · {{ group }}{% endblock %}
+{% block content %}
+<div class="col-12">
+    <form method="post" class="card card-body">
+        {% csrf_token %}
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" name="state" value="{{ state }}">
+        {% if product %}
+            <p>Product No. {{ product.product_no }} · <a href="{% url 'admin:store_product_change' product.pk %}">{{ product.name }}</a> · {{ product.get_status_display }}</p>
+        {% else %}
+            <p>New unpublished product · Product No. <strong>{{ group }}</strong></p>
+        {% endif %}
+        {% if linked %}
+            <h2 class="h6">Already linked</h2>
+            <ul>{% for item, variant in linked %}<li>{{ item.item_no }} · {{ variant }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if notice %}<p>{{ notice }}</p>
+        {% else %}
+            {% if original %}<p>The current item <strong>{{ original.item_no }}</strong> will become a variant. Confirm its size or models alongside the new variants.</p>{% endif %}
+            {% if preview %}
+                {% for field in form %}{{ field.as_hidden }}{% endfor %}
+                <input type="hidden" name="approval" value="{{ approval }}">
+                {% if not product %}<p>Draft product name · <strong>{{ form.title.value }}</strong></p>{% endif %}
+                <table class="table"><thead><tr><th>Item No.</th><th>Action</th><th>Size or models</th></tr></thead>
+                    <tbody>{% for item, action, label in preview %}<tr><th scope="row">{{ item.item_no }}</th><td>{{ action }}</td><td>{{ label|default:"—" }}</td></tr>{% endfor %}</tbody>
+                </table>
+            {% else %}
+                {{ form.non_field_errors }}
+                {% if not product %}<p>{{ form.title.label_tag }} {{ form.title }} {{ form.title.errors }}</p>{% endif %}
+                {% if not simple %}<p>Confirm the suggested size or models for each Item No. Select all models that use the same physical item.</p>{% endif %}
+                <table class="table align-middle"><thead><tr><th>Inventory item</th><th>{% if simple %}Product link{% else %}Product variant{% endif %}</th></tr></thead>
+                    <tbody>{% for item, fields in rows %}<tr>
+                        <th scope="row">{{ item.item_no }}<br><small>{{ item.description }}</small>{% if item.size %}<br><small>Excel size · {{ item.size }}</small>{% endif %}</th>
+                        <td>{% for field in fields %}<div>{{ field.label_tag }} {{ field }} {{ field.errors }}</div>{% empty %}Link this Item No. directly to the product{% endfor %}</td>
+                    </tr>{% endfor %}</tbody>
+                </table>
+            {% endif %}
+        {% endif %}
+        <div>
+            {% if not notice %}
+                {% if preview %}
+                    <button class="btn btn-primary" name="stage" value="save">{% if product %}Save and open product{% else %}Create and open draft{% endif %}</button>
+                    <button class="btn btn-outline-secondary" name="stage" value="edit">Edit selection</button>
+                {% else %}<button class="btn btn-primary" name="stage" value="preview">Preview changes</button>{% endif %}
+            {% endif %}
+            <a class="btn btn-link" href="{{ request.get_full_path }}">Back to Inventory List</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

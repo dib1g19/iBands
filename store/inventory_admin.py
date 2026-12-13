@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
-from store.inventory_listing_actions import ACTIONS, allowed_actions, listing_action
+from store.inventory_setup import product_setup
 from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
 from store.models import TEMPORARY_STOCK, BundleComponent, PhysicalItem, Product, ProductItem
@@ -171,7 +171,7 @@ def inventory_list(site, request, *, review=False):
     errors = {}
     if request.method == "POST":
         if not review:
-            return listing_action(site, request)
+            return product_setup(site, request)
         try:
             if request.POST.get("action") == "link_selected":
                 errors = link_selected_items(site, request)
@@ -255,10 +255,9 @@ def inventory_list(site, request, *, review=False):
         for item in items:
             item.listings = links[item.pk]
         page.object_list = items
-    permissions = allowed_actions(request.user) if not review else {}
     return TemplateResponse(request, "admin/inventory_list.html", {
         "navigation": navigation,
-        "inventory_actions": [(key, label) for key, label in ACTIONS.items() if permissions.get(key)],
+        "can_setup": not review and (request.user.has_perm("store.add_product") or request.user.has_perm("store.change_product")),
         **site.each_context(request), "title": "Product Match Review" if review else "Inventory List",
         "page": page, "q": query, "can_link_page": can_link_page,
         "show_reviewer_filter": show_reviewer_filter, "only_mine": only_mine,

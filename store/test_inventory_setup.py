@@ -5,15 +5,15 @@ from django.urls import reverse
 
 from store.inventory import PurchaseOptions, product_items
 from store.inventory_setup import suggested_models
-from store.models import BundleComponent, DeviceModel, PhysicalItem, Product, ProductItem, Size
+from store.models import BundleComponent, DeviceModel, InventoryItem, Product, ProductItem, Size
 
 
 class InventorySetupTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.staff = get_user_model().objects.create_superuser(username="catalog", email="catalog@example.com")
-        cls.adapter = PhysicalItem.objects.create(group_no="90919", item_no="AP5V", description="Philips adapter", quantity=8)
-        cls.service = PhysicalItem.objects.create(group_no="90920", item_no="SIPA")
+        cls.adapter = InventoryItem.objects.create(group_no="90919", item_no="AP5V", description="Philips adapter", quantity=8)
+        cls.service = InventoryItem.objects.create(group_no="90920", item_no="SIPA")
         cls.url = reverse("admin:store_inventory_list")
 
     def setUp(self):
@@ -51,7 +51,7 @@ class InventorySetupTests(TestCase):
 
     def test_entire_nine_row_group_suggests_every_compatible_model(self):
         fits = ["16", "16 e", "16 plus", "16 pro", "16 pro max", "17", "17 air", "17 pro| 18 pro", "17 pro max | 18 pro max"]
-        items = [PhysicalItem.objects.create(group_no="45303", item_no=f"ILB{n}", make="iPhone", item_type="Leather",
+        items = [InventoryItem.objects.create(group_no="45303", item_no=f"ILB{n}", make="iPhone", item_type="Leather",
                                              color="Black", size=fit) for n, fit in enumerate(fits)]
         devices = {part.strip(): DeviceModel.objects.create(name="iPhone " + part.strip())
                    for fit in fits for part in fit.split("|")}
@@ -72,16 +72,16 @@ class InventorySetupTests(TestCase):
             self.assertEqual(options.resolve("", model).item_no, items[-2].item_no)
 
     def test_unknown_or_ambiguous_model_group_left_for_confirmation(self):
-        item = PhysicalItem(make="iPhone", size="17 Pro | 18 Pro")
+        item = InventoryItem(make="iPhone", size="17 Pro | 18 Pro")
         devices = [(1, "iPhone 17 pro")]
         self.assertEqual(suggested_models(item, devices), [])
         devices.extend([(2, "iPhone 18Pro"), (3, "iPhone 18 Pro")])
         self.assertEqual(suggested_models(item, devices), [])
-        self.assertEqual(suggested_models(PhysicalItem(make="Samsung", size="S25 Ultra"), [(4, "Samsung Galaxy S25 Ultra")]), [4])
+        self.assertEqual(suggested_models(InventoryItem(make="Samsung", size="S25 Ultra"), [(4, "Samsung Galaxy S25 Ultra")]), [4])
 
     def test_convert_simple_then_add_only_new_rows_and_retain_shared_links(self):
-        first = PhysicalItem.objects.create(group_no="20402", item_no="SHBL20", size="20mm")
-        second = PhysicalItem.objects.create(group_no="20402", item_no="SHBL22", size="22mm")
+        first = InventoryItem.objects.create(group_no="20402", item_no="SHBL20", size="20mm")
+        second = InventoryItem.objects.create(group_no="20402", item_no="SHBL22", size="22mm")
         p = Product.objects.create(product_no="20402", name="Band", inventory_item=first, stock=15)
         other = Product.objects.create(product_no="20402A", name="Apple")
         other.items.create(inventory_item=second)
@@ -95,7 +95,7 @@ class InventorySetupTests(TestCase):
         self.assertEqual((p.stock, p.inventory_item_id, p.status), (15, None, "published"))
         self.assertCountEqual(p.items.values_list("size_id", "inventory_item_id"), [(small.pk, first.pk), (large.pk, second.pk)])
         self.assertEqual(other.items.get().inventory_item_id, second.pk)
-        extra = PhysicalItem.objects.create(group_no="20402", item_no="SHBL24", size="24mm")
+        extra = InventoryItem.objects.create(group_no="20402", item_no="SHBL24", size="24mm")
         bigger = Size.objects.create(name="24 mm")
         start = self.start("20402")
         self.assertEqual([i for i, _ in start.context["rows"]], [extra])
@@ -122,7 +122,7 @@ class InventorySetupTests(TestCase):
     def test_stale_group_target_and_tampered_save(self):
         page, save = self.preview("90919", title="Adapter")
         self.assertContains(self.client.post(self.url, {**save, "title": "Changed"}, follow=True), "differ from the preview")
-        extra = PhysicalItem.objects.create(group_no="90919", item_no="NEW")
+        extra = InventoryItem.objects.create(group_no="90919", item_no="NEW")
         self.assertContains(self.client.post(self.url, save, follow=True), "Item NEW changed")
         self.assertFalse(Product.objects.exists())
         extra.delete()
@@ -134,7 +134,7 @@ class InventorySetupTests(TestCase):
         self.assertEqual(p.inventory_item_id, self.adapter.pk)
 
     def test_duplicate_models_legacy_number_bundles_and_permissions(self):
-        other = PhysicalItem.objects.create(group_no="90919", item_no="ANOTHER")
+        other = InventoryItem.objects.create(group_no="90919", item_no="ANOTHER")
         model = DeviceModel.objects.create(name="Model")
         page, _ = self.preview("90919", title="Adapter", **{f"models_{self.adapter.pk}": [model.pk], f"models_{other.pk}": [model.pk]})
         self.assertContains(page, "overlaps with AP5V")

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib.auth import views as auth_views
@@ -7,7 +7,7 @@ from django.contrib.sitemaps.views import index as sitemap_index, sitemap
 from store.sitemaps import ProductSitemap, CategorySitemap, StaticViewSitemap
 from django.views.generic import TemplateView
 from store.views import custom_server_error
-from store.admin_views import undo_admin_change
+from store.admin_views import legacy_inventory_item_url, undo_admin_change
 
 
 sitemaps = {
@@ -17,6 +17,7 @@ sitemaps = {
 }
 
 urlpatterns = [
+    re_path(r"^admin/store/physicalitem/.*$", legacy_inventory_item_url),
     path("admin/undo/<int:entry_id>/", admin.site.admin_view(undo_admin_change), name="admin-undo"),
     path("admin/", admin.site.urls),
     path("sitemap.xml", sitemap_index, {"sitemaps": sitemaps}, name="catalog-sitemap-index"),

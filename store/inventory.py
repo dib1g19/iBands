@@ -7,7 +7,7 @@ from django.db.models import F, Prefetch, Q
 
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
-from store.models import TEMPORARY_STOCK, BundleComponent, Order, OrderItem, PhysicalItem, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, Order, OrderItem, InventoryItem, ProductItem
 
 
 class UnavailableSelection(Exception):
@@ -191,5 +191,5 @@ def release_order_stock(order):
     Order.objects.select_for_update().only("pk").get(pk=order.pk)
     allocations = order.stock_allocations.order_by("item_id")
     for item_id, qty in allocations.values_list("item_id", "quantity"):
-        PhysicalItem.objects.filter(pk=item_id).update(quantity=F("quantity") + qty)
+        InventoryItem.objects.filter(pk=item_id).update(quantity=F("quantity") + qty)
     allocations.delete()

@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.db.models.functions import Lower
 
-from store.models import BundleComponent, PhysicalItem, Product, ProductItem
+from store.models import BundleComponent, InventoryItem, Product, ProductItem
 
 
 def normalized(value):
@@ -190,7 +190,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
     products = list(products.prefetch_related("colors", "former_codes", Prefetch("items", queryset=choices), parts))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
                      if v.previous_item_code and (not v.inventory_item_id or ("productitem", str(v.pk)) in review_links)}
-    inventory = PhysicalItem.objects.order_by("item_no")
+    inventory = InventoryItem.objects.order_by("item_no")
     if product_id is not None:
         # A product save only needs inventory rows whose codes it could actually link.
         codes = {(v.previous_item_code or "").lower() for p in products for v in p.items.all()}

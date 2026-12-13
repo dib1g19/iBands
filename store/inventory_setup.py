@@ -11,7 +11,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 
 from store.inventory_review import model_key, size_key
-from store.models import DeviceModel, PhysicalItem, Product, ProductItem, Size
+from store.models import DeviceModel, InventoryItem, Product, ProductItem, Size
 
 
 def variant_label(variant):
@@ -134,7 +134,7 @@ def _product_setup(site, request):
     if not group or stage not in ("start", "edit", "preview", "save"):
         raise ValidationError("Select Set up product beside an inventory row.")
     saving = stage == "save"
-    items_qs = PhysicalItem.objects.filter(group_no=group)
+    items_qs = InventoryItem.objects.filter(group_no=group)
     products = Product.objects.filter(product_no=group)
     if saving:
         items_qs = items_qs.select_for_update()

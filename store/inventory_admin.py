@@ -19,11 +19,11 @@ from store.inventory_import import MAX_FILE_MB, refresh_inventory
 from store.inventory_setup import product_setup
 from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
-from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, PhysicalItem, Product, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, InventoryItem, Product, ProductItem
 
 
 CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
-SNAPSHOT_PERMISSIONS = ("store.change_physicalitem", "store.change_product", "store.change_productitem")
+SNAPSHOT_PERMISSIONS = ("store.change_inventoryitem", "store.change_product", "store.change_productitem")
 REVIEW_PAGE_SIZE = 50
 LINK_CONFLICT = "The inventory link conflicts with another record. Check the selected product or variant and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
@@ -78,7 +78,7 @@ def link_review_item(site, request, data):
     number = data.get("item_no", "").strip()
     if not number:
         raise ValidationError("Choose or enter the Item No. that staff pack.")
-    items = list(PhysicalItem.objects.select_for_update().filter(item_no__iexact=number).order_by("pk")[:2])
+    items = list(InventoryItem.objects.select_for_update().filter(item_no__iexact=number).order_by("pk")[:2])
     if len(items) != 1:
         raise ValidationError(f"Could not identify one inventory item for {number}. Check the Item No. in Inventory List.")
     item = items[0]
@@ -189,7 +189,7 @@ def inventory_snapshots(site, request):
                 return HttpResponseRedirect(reverse("admin:store_inventory_snapshots"))
     return TemplateResponse(request, "admin/inventory_snapshots.html", {
         **site.each_context(request), "title": "Inventory snapshots", "can_upload": can_upload, "form": form,
-        "latest_date": PhysicalItem.objects.aggregate(latest=Max("snapshot_date"))["latest"],
+        "latest_date": InventoryItem.objects.aggregate(latest=Max("snapshot_date"))["latest"],
         "history": Paginator(InventorySnapshot.objects.all(), 20).get_page(request.GET.get("page")),
     })
 
@@ -314,8 +314,8 @@ def inventory_list(site, request, *, review=False):
     })
 
 
-@admin.register(PhysicalItem)
-class PhysicalItemAdmin(iBandsModelAdmin):
+@admin.register(InventoryItem)
+class InventoryItemAdmin(iBandsModelAdmin):
     search_fields = ["item_no", "description", "group_no", "make", "item_type", "color", "size"]
     list_display = ["item_no", "description", "group_no", "temporary_stock"]
     readonly_fields = ["item_no", "group_no", "make", "item_type", "color", "size", "excel_balance",

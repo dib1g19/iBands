@@ -277,7 +277,7 @@ class InventorySnapshot(models.Model):
         ordering = ["-pk"]
 
 
-class PhysicalItem(models.Model):
+class InventoryItem(models.Model):
     @property
     def temporary_stock(self):
         return TEMPORARY_STOCK
@@ -304,7 +304,7 @@ class StockMovement(models.Model):
         ("receipt", "Receipt"), ("sale", "Off-site sale"), ("b2b", "B2B sale"),
         ("sample", "Free sample"), ("correction", "Correction"), ("opening", "Reconciled opening balance"),
     ]
-    item = models.ForeignKey(PhysicalItem, on_delete=models.PROTECT)
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT)
     kind = models.CharField(max_length=12, choices=KINDS)
     delta = models.IntegerField("Quantity change")
     reason = models.CharField(max_length=240)
@@ -327,7 +327,7 @@ class InventoryMapping(models.Model):
         return TEMPORARY_STOCK
 
     inventory_item = models.ForeignKey(
-        PhysicalItem, verbose_name="Item No.", blank=True, null=True,
+        InventoryItem, verbose_name="Item No.", blank=True, null=True,
         on_delete=models.PROTECT, related_name="+",
         help_text="Select the item from the Inventory List.",
     )
@@ -592,7 +592,7 @@ class Product(InventoryMapping):
 class BundleComponent(models.Model):
     product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
     variant = models.ForeignKey("ProductItem", related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
-    item = models.ForeignKey(PhysicalItem, verbose_name="Item No.", on_delete=models.PROTECT)
+    item = models.ForeignKey(InventoryItem, verbose_name="Item No.", on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField("Units per bundle", default=1)
 
     class Meta:
@@ -1022,7 +1022,7 @@ class StripeCheckoutAttempt(models.Model):
 
 class OrderStockAllocation(models.Model):
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="stock_allocations")
-    item = models.ForeignKey(PhysicalItem, on_delete=models.PROTECT)
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
 
     class Meta:

@@ -12,7 +12,7 @@ from openpyxl.worksheet.table import Table
 
 from store.inventory_navigation import excel_shortcuts, save_shortcuts
 from store.inventory_review import link_exact_matches
-from store.models import InventoryShortcut, InventorySnapshot, PhysicalItem
+from store.models import InventoryShortcut, InventorySnapshot, InventoryItem
 
 
 HEADERS = ("NO", "ITEM NO", "MAKE", "TYPE", "COLOR", "SIZE", "STOCK")
@@ -48,7 +48,7 @@ def read_rows(sheet, left, top, bottom, snapshot_date):
         raise ValidationError("The InventoryList table must begin with NO, ITEM NO, MAKE, TYPE, COLOR, SIZE and STOCK.")
     records = []
     seen = set()
-    limits = [PhysicalItem._meta.get_field(field).max_length for field in TEXT_FIELDS]
+    limits = [InventoryItem._meta.get_field(field).max_length for field in TEXT_FIELDS]
     for row_no, values in enumerate(rows, top + 1):
         if all(value is None for value in values):
             continue
@@ -66,7 +66,7 @@ def read_rows(sheet, left, top, bottom, snapshot_date):
                 or int(balance) != balance):
             raise ValidationError(f"Row {row_no}: STOCK needs a saved whole-number result. Recalculate and save in Excel.")
         seen.add(number.casefold())
-        records.append(PhysicalItem(item_no=number, group_no=group, make=make, item_type=kind,
+        records.append(InventoryItem(item_no=number, group_no=group, make=make, item_type=kind,
                                     color=color, size=size, excel_balance=int(balance), snapshot_date=snapshot_date,
                                     description=inventory_description(make, kind, color, size)))
     if not records:
@@ -111,7 +111,7 @@ def refresh_inventory(workbook, snapshot_date, *, imported_by="", dry_run=False)
             cursor.execute("SELECT pg_try_advisory_xact_lock(hashtext('store.import_inventory'))")
             if not cursor.fetchone()[0]:
                 raise ValidationError("Another inventory refresh is in progress. Try again when it finishes.")
-        existing = {i.item_no.casefold(): i for i in PhysicalItem.objects.select_for_update(no_key=True).order_by("pk")}
+        existing = {i.item_no.casefold(): i for i in InventoryItem.objects.select_for_update(no_key=True).order_by("pk")}
         if any(i.snapshot_date and i.snapshot_date > snapshot_date for i in existing.values()):
             raise ValidationError("A newer snapshot has already been imported.")
         changes = []
@@ -129,7 +129,7 @@ def refresh_inventory(workbook, snapshot_date, *, imported_by="", dry_run=False)
             else:
                 added += 1
             changes.append(row)
-        PhysicalItem.objects.bulk_create(changes, update_conflicts=True, unique_fields=["item_no"],
+        InventoryItem.objects.bulk_create(changes, update_conflicts=True, unique_fields=["item_no"],
                                          update_fields=(*SNAPSHOT_FIELDS, "snapshot_date"), batch_size=250)
         save_shortcuts(shortcuts)
         links = link_exact_matches(apply=not dry_run)

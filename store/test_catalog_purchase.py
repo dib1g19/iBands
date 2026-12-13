@@ -40,10 +40,10 @@ class CatalogPurchaseTests(TestCase):
 
     def test_only_model_is_shown_as_text_and_packs_its_item(self):
         from store.inventory import PurchaseOptions, product_items
-        from store.models import PhysicalItem
+        from store.models import InventoryItem
 
         product = Product.objects.create(name="Black", product_no="32601", category=self.category, price=15)
-        physical = PhysicalItem.objects.create(item_no="MSB9A")
+        physical = InventoryItem.objects.create(item_no="MSB9A")
         variant = ProductItem.objects.create(product=product, inventory_item=physical)
         variant.device_models.add(self.watch6)
         page = self.client.get(product.get_absolute_url())
@@ -364,9 +364,9 @@ class CatalogPurchaseTests(TestCase):
 
     def test_connector_and_standalone_each_allow_ten_and_keep_the_same_packing_code(self):
         from store.inventory import record_packing_codes, release_order_stock, validate_order_stock
-        from store.models import PhysicalItem
+        from store.models import InventoryItem
 
-        stock = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
+        stock = InventoryItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, inventory_item=stock)
         ProductItem.objects.filter(pk=self.available.pk).update(inventory_item=stock)
         self.assertEqual(self.add(qty=10).status_code, 200)

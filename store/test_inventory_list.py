@@ -4,7 +4,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from store.models import PhysicalItem, Product, ProductItem
+from store.models import InventoryItem, Product, ProductItem
 
 
 class InventoryListTests(TestCase):
@@ -25,7 +25,7 @@ class InventoryListTests(TestCase):
         self.client.force_login(self.staff)
 
     def test_products_list_edits_the_number_and_keeps_the_inventory_link(self):
-        item = PhysicalItem.objects.create(group_no="0010", item_no="CABLE")
+        item = InventoryItem.objects.create(group_no="0010", item_no="CABLE")
         Product.objects.filter(pk=self.single.pk).update(inventory_item=item)
         url = reverse("admin:store_product_changelist")
         response = self.client.get(url)
@@ -44,7 +44,7 @@ class InventoryListTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 302)
         self.single.refresh_from_db()
         self.assertEqual((self.single.product_no, self.single.inventory_item_id), ("0030", item.pk))
-        self.assertEqual(PhysicalItem.objects.get(pk=item.pk).group_no, "0010")
+        self.assertEqual(InventoryItem.objects.get(pk=item.pk).group_no, "0010")
 
     def test_review_includes_unmatched_listing_choices_and_requires_permission(self):
         url = reverse("admin:store_listing_match_review")
@@ -57,7 +57,7 @@ class InventoryListTests(TestCase):
 
     def test_bulk_links_selected_rows_once_and_retains_failed_choices(self):
         url = reverse("admin:store_listing_match_review", query={"status": "pending", "page": 1})
-        item = PhysicalItem.objects.create(item_no="CABLE", quantity=5)
+        item = InventoryItem.objects.create(item_no="CABLE", quantity=5)
         single = f"{self.single.pk}:"
         small = f"{self.group.pk}:{self.small.pk}"
         large = f"{self.group.pk}:{self.large.pk}"
@@ -82,7 +82,7 @@ class InventoryListTests(TestCase):
 
     def test_shortcut_requires_one_matching_item_number(self):
         url = reverse("admin:store_listing_match_review")
-        item = PhysicalItem.objects.create(item_no=self.small.previous_item_code, group_no="OTHER")
+        item = InventoryItem.objects.create(item_no=self.small.previous_item_code, group_no="OTHER")
         response = self.client.get(url)
         self.assertContains(response, f'data-pick="{item.item_no}"', count=1)
         self.assertContains(response, "differs from the inventory Product No. OTHER")
@@ -92,12 +92,12 @@ class InventoryListTests(TestCase):
         self.assertContains(self.client.post(url, blank, follow=True), "Select an item before saving.")
         self.small.refresh_from_db()
         self.assertIsNone(self.small.inventory_item_id)
-        PhysicalItem.objects.create(item_no="0020-s", group_no="other")
+        InventoryItem.objects.create(item_no="0020-s", group_no="other")
         self.assertNotContains(self.client.get(url), f'data-pick="{item.item_no}"')
 
     def test_bulk_keeps_existing_link_and_checks_change_permission(self):
-        first = PhysicalItem.objects.create(item_no="FIRST")
-        second = PhysicalItem.objects.create(item_no="SECOND")
+        first = InventoryItem.objects.create(item_no="FIRST")
+        second = InventoryItem.objects.create(item_no="SECOND")
         url = reverse("admin:store_listing_match_review")
         key = f"{self.single.pk}:"
         post = {"action": "link_selected", "row": [key], f"original-{key}": self.single.previous_item_code,
@@ -115,8 +115,8 @@ class InventoryListTests(TestCase):
 
     def test_manual_review_includes_old_and_new_saves_and_excludes_automatic_or_replaced_links(self):
         url = reverse("admin:store_listing_match_review")
-        first = PhysicalItem.objects.create(item_no="PACK")
-        other = PhysicalItem.objects.create(item_no="OTHER")
+        first = InventoryItem.objects.create(item_no="PACK")
+        other = InventoryItem.objects.create(item_no="OTHER")
         self.client.post(url, {"product": self.single.pk, "original_sku": self.single.previous_item_code, "item_no": first.item_no})
         second_user = get_user_model().objects.create_superuser(username="second", email="second@example.com")
         self.client.force_login(second_user)
@@ -148,7 +148,7 @@ class InventoryListTests(TestCase):
 
     def test_manual_warning_survives_link_and_catalog_correction(self):
         url = reverse("admin:store_listing_match_review")
-        item = PhysicalItem.objects.create(item_no=self.small.previous_item_code, group_no=self.group.product_no, color="Green")
+        item = InventoryItem.objects.create(item_no=self.small.previous_item_code, group_no=self.group.product_no, color="Green")
         row = next(r for r in self.client.get(url).context["page"] if r["variant"] == self.small)
         self.assertEqual(row["reason"], "Color differs from inventory “Green”.")
         key = row["key"]
@@ -171,7 +171,7 @@ class InventoryListTests(TestCase):
     def test_catalog_menu_and_item_details_use_one_inventory_list(self):
         master = reverse("admin:store_inventory_list")
         review = reverse("admin:store_listing_match_review")
-        native = reverse("admin:store_physicalitem_changelist")
+        native = reverse("admin:store_inventoryitem_changelist")
         for url, title in [(master, "Inventory List"), (review, "Review inventory links")]:
             page = self.client.get(url)
             self.assertContains(page, f'<h3 class="mb-0">{title}</h3>', html=True)
@@ -180,8 +180,11 @@ class InventoryListTests(TestCase):
             self.assertNotContains(page, f'href="{native}"')
         self.assertRedirects(self.client.get(native, {"q": "BAND"}), master + "?q=BAND")
 
-        item = PhysicalItem.objects.create(item_no="BAND", description="Band")
-        edit = reverse("admin:store_physicalitem_change", args=[item.pk])
+        item = InventoryItem.objects.create(item_no="BAND", description="Band")
+        edit = reverse("admin:store_inventoryitem_change", args=[item.pk])
+        old_url = f"/admin/store/physicalitem/{item.pk}/change/?_popup=1"
+        self.assertRedirects(self.client.post(old_url), edit + "?_popup=1", status_code=308,
+                             fetch_redirect_response=False)
         page = self.client.get(edit)
         self.assertContains(page, f'<a href="{master}">Inventory List</a>', html=True)
         self.assertRedirects(self.client.post(edit, {"description": "Revised"}, follow=True), master)
@@ -191,14 +194,14 @@ class InventoryListTests(TestCase):
 
         self.staff.is_superuser = False
         self.staff.save()
-        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename="view_physicalitem"))
+        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename="view_inventoryitem"))
         self.assertContains(self.client.get(native), "BAND")
         self.assertEqual(self.client.get(review).status_code, 403)
 
     def test_old_review_bookmarks_and_open_forms_keep_their_filters(self):
         master = reverse("admin:store_inventory_list")
         review = reverse("admin:store_listing_match_review")
-        item = PhysicalItem.objects.create(item_no="CABLE")
+        item = InventoryItem.objects.create(item_no="CABLE")
         self.assertRedirects(self.client.get(master, {"view": "review", "prefix": "001", "page": "1"}),
                              review + "?prefix=001&page=1&status=")
         old = master + "?view=review&q=Cable&status=pending"
@@ -212,7 +215,7 @@ class InventoryListTests(TestCase):
         self.assertEqual(self.client.get(review, {"status": ""}).context["page"].paginator.count, 3)
 
     def test_database_guards_parent_mapping_but_allows_shared_items_and_legacy_codes(self):
-        item = PhysicalItem.objects.create(item_no="PACK")
+        item = InventoryItem.objects.create(item_no="PACK")
         Product.objects.filter(pk=self.single.pk).update(inventory_item=item)
         ProductItem.objects.filter(pk=self.small.pk).update(inventory_item=item)
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -226,7 +229,7 @@ class InventoryListTests(TestCase):
                     cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
     def test_product_admin_uses_one_item_field_on_simple_products_and_variants(self):
-        item = PhysicalItem.objects.create(item_no="PACK")
+        item = InventoryItem.objects.create(item_no="PACK")
         url = reverse("admin:store_product_add")
         data = {
             "product_no": "0030", "name": "New cable", "description": "Cable", "status": "published",
@@ -263,7 +266,7 @@ class InventoryListTests(TestCase):
         self.assertEqual(single.bundle_components.get().quantity, 2)
 
     def test_variant_bundle_admin_and_review_protect_the_packing_list(self):
-        item = PhysicalItem.objects.create(item_no="GLASS")
+        item = InventoryItem.objects.create(item_no="GLASS")
         variant = self.small
         url = reverse("admin:store_productitem_change", args=[variant.pk])
         data = {"product": variant.product_id, "bundle_components-TOTAL_FORMS": 1, "bundle_components-INITIAL_FORMS": 0,
@@ -282,8 +285,8 @@ class InventoryListTests(TestCase):
                 cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
     def test_product_bundle_tab_groups_saved_components_by_variant(self):
-        glass = PhysicalItem.objects.create(item_no="GLASS")
-        case = PhysicalItem.objects.create(item_no="CASE")
+        glass = InventoryItem.objects.create(item_no="GLASS")
+        case = InventoryItem.objects.create(item_no="CASE")
         self.small.device_models.create(name="iPhone 17")
         self.large.device_models.create(name="iPhone 17 Pro")
         self.small.bundle_components.create(item=glass, quantity=2)
@@ -298,11 +301,11 @@ class InventoryListTests(TestCase):
                                "Items to pack per bundle")
 
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
-        band = PhysicalItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
+        band = InventoryItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         ProductItem.objects.filter(pk=self.small.pk).update(inventory_item=band)
         Product.objects.filter(pk=self.single.pk).update(inventory_item=band)
         page = self.client.get(reverse("admin:store_inventory_list"), {"q": "SHBL20"})
         self.assertEqual([(r.item_no, r.quantity) for r in page.context["page"]], [("SHBL20", 3)])
-        self.assertContains(page, reverse("admin:store_physicalitem_change", args=[band.pk]), count=1)
+        self.assertContains(page, reverse("admin:store_inventoryitem_change", args=[band.pk]), count=1)
         self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
         self.assertEqual(self.client.get(reverse("admin:store_productitem_changelist")).status_code, 200)

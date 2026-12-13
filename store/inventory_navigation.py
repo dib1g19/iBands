@@ -4,7 +4,7 @@ from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Substr
 
-from store.models import BundleComponent, InventoryShortcut, PhysicalItem, Product, ProductItem
+from store.models import BundleComponent, InventoryShortcut, InventoryItem, Product, ProductItem
 
 
 COLUMNS = {"make": "Make", "item_type": "Type", "color": "Color", "size": "Size"}
@@ -43,7 +43,7 @@ def save_shortcuts(labels):
 
 
 def browse_inventory(params):
-    rows = PhysicalItem.objects.all()
+    rows = InventoryItem.objects.all()
     families = sorted(code for code in rows.order_by().values_list(Substr("group_no", 1, 3), flat=True).distinct()
                       if re.fullmatch(r"[1-9][0-9]{2}", code))
     labels = dict(InventoryShortcut.objects.values_list("prefix", "label"))

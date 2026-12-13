@@ -22,7 +22,7 @@ MENU_SECTIONS = [
         "items": [
             "inventory list",
             "product match review",
-            "store.physicalitem",
+            "store.inventoryitem",
             "store.product",
             "store.productitem",
             "store.category",

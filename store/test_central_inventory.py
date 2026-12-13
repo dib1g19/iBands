@@ -16,7 +16,7 @@ from openpyxl.worksheet.table import Table
 from store.inventory import record_packing_codes
 from store.inventory_review import inventory_fit, link_exact_matches, listing_review
 from store.inventory_import import HEADERS
-from store.models import Category, DeviceModel, InventoryShortcut, InventorySnapshot, Order, PhysicalItem, Product, ProductItem, Size, StockMovement
+from store.models import Category, DeviceModel, InventoryShortcut, InventorySnapshot, Order, InventoryItem, Product, ProductItem, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
 
 
@@ -25,7 +25,7 @@ class InventoryWorkflowTests(TestCase):
         self.staff = get_user_model().objects.create_superuser(username="stock", email="stock@example.com", password="x")
         self.client.force_login(self.staff)
         self.category = Category.objects.create(title="HexaBand", slug="hexa", sku="hexa")
-        self.item = PhysicalItem.objects.create(item_no="BLUE20", quantity=3, description="Blue band", active=True)
+        self.item = InventoryItem.objects.create(item_no="BLUE20", quantity=3, description="Blue band", active=True)
         self.product = Product.objects.create(name="Blue", category=self.category, product_no="20402", price=10,
                                               stock=9, inventory_item=self.item)
         self.product.former_codes.create(code="BLUE20-A", was_item_no=True)
@@ -36,7 +36,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertNotContains(page, "Movement history")
         self.assertContains(page, "Temporary stock")
         self.assertEqual(self.item.temporary_stock, 10)
-        edit = reverse("admin:store_physicalitem_change", args=[self.item.pk])
+        edit = reverse("admin:store_inventoryitem_change", args=[self.item.pk])
         self.assertEqual(self.client.post(edit, {"description": "Revised", "quantity": "99"}).status_code, 302)
         self.item.refresh_from_db()
         self.assertEqual(self.item.quantity, 3)
@@ -62,23 +62,23 @@ class InventoryWorkflowTests(TestCase):
                     call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10), dry_run=True)
                     variant.refresh_from_db()
                     self.assertIsNone(variant.inventory_item_id)
-                    self.assertFalse(PhysicalItem.objects.filter(item_no="BLUE22").exists())
+                    self.assertFalse(InventoryItem.objects.filter(item_no="BLUE22").exists())
                     self.assertFalse(InventoryShortcut.objects.exists())
                     self.assertFalse(InventorySnapshot.objects.exists())
                 call_command("import_inventory", str(path), snapshot_date=date(2026, 12, 10))
         self.item.refresh_from_db()
         self.assertEqual((self.item.quantity, self.item.excel_balance, self.item.active), (3, 8, True))
-        self.assertEqual(PhysicalItem.objects.count(), 2)
+        self.assertEqual(InventoryItem.objects.count(), 2)
         self.assertEqual(dict(InventoryShortcut.objects.values_list("prefix", "label")), {"2": "Samsung Quick Release", "204": "HexaBand"})
         self.assertEqual(InventorySnapshot.objects.filter(imported_by="", filename="inventory.xlsx").count(), 2)
-        staged = PhysicalItem.objects.get(item_no="BLUE22")
+        staged = InventoryItem.objects.get(item_no="BLUE22")
         variant.refresh_from_db()
         self.assertEqual(variant.inventory_item_id, staged.pk)
         self.assertFalse(staged.active)
         self.assertContains(self.client.get(reverse("admin:store_inventory_list")), "BLUE22")
 
     def test_cart_with_active_staged_and_unmapped_choices(self):
-        staged = PhysicalItem.objects.create(item_no="B", quantity=0, excel_balance=100)
+        staged = InventoryItem.objects.create(item_no="B", quantity=0, excel_balance=100)
         pending = Product.objects.create(product_no="P", name="Pending", category=self.category, stock=2,
                                          inventory_item=staged, price=10)
         pending.former_codes.create(code="P-SKU", was_item_no=True)
@@ -103,7 +103,7 @@ class InventoryWorkflowTests(TestCase):
         attempt = order.stripe_checkout_attempts.create(session_id="test", currency="eur", amount_minor=3000)
         expire_checkout_attempt(attempt)
         expire_checkout_attempt(attempt)
-        Product.objects.filter(pk=self.product.pk).update(inventory_item=PhysicalItem.objects.create(item_no="NEW"))
+        Product.objects.filter(pk=self.product.pk).update(inventory_item=InventoryItem.objects.create(item_no="NEW"))
         record_packing_codes(order)
         order.order_status = "canceled"
         order.save(update_fields=["order_status"])
@@ -115,7 +115,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertFalse(order.stock_allocations.exists())
 
     def test_bundle_checkout_keeps_one_priced_line_and_snapshots_each_packing_item(self):
-        back = PhysicalItem.objects.create(item_no="APB", quantity=4)
+        back = InventoryItem.objects.create(item_no="APB", quantity=4)
         bundle = Product.objects.create(product_no="50703", name="Both sides", category=self.category, price="1.49", stock=10)
         front_part = bundle.bundle_components.create(item=self.item)
         bundle.bundle_components.create(item=back)
@@ -137,7 +137,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(line.packed_components, {"BLUE20": 1, "APB": 1})
         self.assertFalse(order.stock_allocations.exists())
         self.assertFalse(StockMovement.objects.exists())
-        self.assertEqual(dict(PhysicalItem.objects.values_list("item_no", "quantity")), {"BLUE20": 3, "APB": 4})
+        self.assertEqual(dict(InventoryItem.objects.values_list("item_no", "quantity")), {"BLUE20": 3, "APB": 4})
 
     def test_bundle_appears_under_its_inventory_items_and_as_linked_in_review(self):
         bundle = Product.objects.create(product_no="50703", name="Both sides")
@@ -160,7 +160,7 @@ class InventoryWorkflowTests(TestCase):
             variant.device_models.add(DeviceModel.objects.create(name=model))
             recipe = {"SCREEN" + suffix: 2, "CAM" + suffix: 2, "CASE" + suffix: 1}
             for code, units in recipe.items():
-                variant.bundle_components.create(item=PhysicalItem.objects.create(item_no=code, quantity=7), quantity=units)
+                variant.bundle_components.create(item=InventoryItem.objects.create(item_no=code, quantity=7), quantity=units)
             expected[model] = (qty, recipe)
             self.assertEqual(self.client.post(reverse("store:add_to_cart"), {"id": pack.pk, "model": model, "qty": qty}).status_code, 200)
         self.client.post(reverse("store:create_order"))
@@ -173,7 +173,7 @@ class InventoryWorkflowTests(TestCase):
             self.assertEqual((line.listing_no, line.packed_item_no, line.packed_components), ("459", "", recipe))
             self.assertEqual((line.qty, line.sub_total), (qty, 15 * qty))
             self.assertEqual(set(line.packing_list.split(", ")), {f"{qty * n} × {code}" for code, n in recipe.items()})
-        self.assertEqual(PhysicalItem.objects.filter(quantity=7).count(), 6)
+        self.assertEqual(InventoryItem.objects.filter(quantity=7).count(), 6)
         self.assertFalse(order.stock_allocations.exists())
 
     def test_matches_include_phones_and_keep_conflicting_sizes_for_review(self):
@@ -191,7 +191,7 @@ class InventoryWorkflowTests(TestCase):
         box = Product.objects.create(product_no="91001", name="Gift box", category=self.category, price=10,
                                      is_mystery_box=True)
         box.former_codes.create(code="SAMPLE", was_item_no=True)
-        PhysicalItem.objects.create(group_no="91001", item_no="SAMPLE")
+        InventoryItem.objects.create(group_no="91001", item_no="SAMPLE")
         self.assertEqual(list(listing_review(product_id=box.pk)), [])
         self.assertEqual(link_exact_matches(apply=True), 0)
         url = reverse("admin:store_listing_match_review")
@@ -213,7 +213,7 @@ class InventoryWorkflowTests(TestCase):
             ("ASBS", "S/M", "Small", small), ("ASBL", "S/M", "Large", large),
             ("ASBSM", "M/L", "Small", small), ("ASBLM", "M/L", "Large", large),
         ]:
-            item = PhysicalItem.objects.create(group_no="10101", item_no=sku, make="Apple",
+            item = InventoryItem.objects.create(group_no="10101", item_no=sku, make="Apple",
                                               color="Black", size=f"{family} {length}", quantity=2)
             size, _ = Size.objects.get_or_create(name=length)
             v = ProductItem.objects.create(product=product, size=size, quantity=9)
@@ -236,7 +236,7 @@ class InventoryWorkflowTests(TestCase):
     def test_exact_codes_with_conflicts_or_missing_evidence_stay_in_review(self):
         product = Product.objects.create(product_no="10101", name="Black")
         product.former_codes.create(code="ASBS", was_item_no=True)
-        item = PhysicalItem.objects.create(group_no="10102", item_no="ASBS", color="Blue", make="Apple", size="Small S/M")
+        item = InventoryItem.objects.create(group_no="10102", item_no="ASBS", color="Blue", make="Apple", size="Small S/M")
         row = next(listing_review(prefix="10101"))
         self.assertEqual(row["status"], "Review")
         for reason in ["Product No.", "Color", "Size"]:
@@ -244,7 +244,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(link_exact_matches(apply=True), 0)
         item.group_no, item.color, item.size = product.product_no, "Black", ""
         item.save()
-        PhysicalItem.objects.create(item_no="asbs", group_no=product.product_no, color="Black")
+        InventoryItem.objects.create(item_no="asbs", group_no=product.product_no, color="Black")
         self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 0)
         product.refresh_from_db()
         self.assertIsNone(product.inventory_item_id)
@@ -262,7 +262,7 @@ class InventoryWorkflowTests(TestCase):
             ("Samsung", "22mm", [], "2.2mm", False),
         ]:
             with self.subTest(make=make, inventory=inventory, devices=devices, size=size):
-                item = PhysicalItem(make=make, size=inventory)
+                item = InventoryItem(make=make, size=inventory)
                 self.assertEqual(inventory_fit(item, devices, size, make in ("Samsung", "iPhone") and bool(devices)), expected)
 
     def test_luminous_bands_match_the_type_and_color_together(self):
@@ -272,7 +272,7 @@ class InventoryWorkflowTests(TestCase):
         choice = ProductItem.objects.create(product=product)
         choice.former_codes.create(code="ASLGL", was_item_no=True)
         choice.device_models.add(watch)
-        item = PhysicalItem.objects.create(group_no="10110", item_no="ASLGL", make="Apple",
+        item = InventoryItem.objects.create(group_no="10110", item_no="ASLGL", make="Apple",
                                           item_type="Silicone", color="Green", size="Large")
         self.assertEqual(link_exact_matches(product_id=product.pk), 0)
         item.item_type = "Silicone Luminous"
@@ -289,12 +289,12 @@ class InventoryWorkflowTests(TestCase):
         product = Product.objects.create(product_no="24901G", name="Black")
         choice = ProductItem.objects.create(product=product, size=Size.objects.create(name="22 mm"))
         choice.former_codes.create(code="B20G", was_item_no=True)
-        item = PhysicalItem.objects.create(group_no="24901", item_no="B20", make="Samsung", color="Black", size="20mm")
-        adapter = PhysicalItem.objects.create(item_no="CONNECTOR", make="Connector", item_type="Quickfit", size="22 -> 20")
+        item = InventoryItem.objects.create(group_no="24901", item_no="B20", make="Samsung", color="Black", size="20mm")
+        adapter = InventoryItem.objects.create(item_no="CONNECTOR", make="Connector", item_type="Quickfit", size="22 -> 20")
         self.assertEqual(link_exact_matches(product_id=product.pk), 0)
         adapter.size = "20 -> 22"
         adapter.save()
-        conflict = PhysicalItem.objects.create(group_no="24902", item_no="B20G", color="Black", size="22mm")
+        conflict = InventoryItem.objects.create(group_no="24902", item_no="B20G", color="Black", size="22mm")
         self.assertEqual(link_exact_matches(apply=True), 0)
         conflict.delete()
         self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
@@ -303,15 +303,15 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(link_exact_matches(apply=True), 0)
 
     def test_apple_adapter_checks_every_watch_family_and_snapfit_keeps_conflicting_codes_for_review(self):
-        item = PhysicalItem.objects.create(group_no="20402", item_no="SHBL22", make="Samsung", size="22mm", color="Blue")
+        item = InventoryItem.objects.create(group_no="20402", item_no="SHBL22", make="Samsung", size="22mm", color="Blue")
         product = Product.objects.create(product_no="20402A", name="Blue")
         choice = ProductItem.objects.create(product=product)
         choice.former_codes.create(code="SHBL22A", was_item_no=True)
         choice.device_models.add(DeviceModel.objects.create(name="Series 1/2/3 42mm"),
                                  DeviceModel.objects.create(name="Series 10/11/12 42mm"))
-        PhysicalItem.objects.create(item_no="CL", make="Connector", item_type="Apple Watch", size="22 -> 42/44/45/49")
+        InventoryItem.objects.create(item_no="CL", make="Connector", item_type="Apple Watch", size="22 -> 42/44/45/49")
         self.assertEqual(link_exact_matches(product_id=product.pk), 0)
-        PhysicalItem.objects.create(item_no="CS", make="Connector", item_type="Apple Watch", size="22 -> 38/40/41")
+        InventoryItem.objects.create(item_no="CS", make="Connector", item_type="Apple Watch", size="22 -> 38/40/41")
         self.assertEqual(link_exact_matches(product_id=product.pk, apply=True), 1)
         choice.refresh_from_db()
         self.assertEqual(choice.inventory_item_id, item.pk)
@@ -319,7 +319,7 @@ class InventoryWorkflowTests(TestCase):
         product = Product.objects.create(product_no="20901", name="Black")
         choice = ProductItem.objects.create(product=product, size=Size.objects.create(name="20mm"))
         choice.former_codes.create(code="SSFBS", was_item_no=True)
-        item = PhysicalItem.objects.create(group_no="20902", item_no="SSFB20", size="20mm", make="Samsung", color="White")
+        item = InventoryItem.objects.create(group_no="20902", item_no="SSFB20", size="20mm", make="Samsung", color="White")
         self.assertEqual(link_exact_matches(product_id=product.pk), 0)
         item.group_no, item.color = "20901", "Black"
         item.save()
@@ -329,7 +329,7 @@ class InventoryWorkflowTests(TestCase):
 
     def test_admin_saving_device_models_auto_links_variant(self):
         product = Product.objects.create(product_no="10101", name="Black")
-        item = PhysicalItem.objects.create(group_no="10101", item_no="ASBS", color="Black", make="Apple", size="Small S/M")
+        item = InventoryItem.objects.create(group_no="10101", item_no="ASBS", color="Black", make="Apple", size="Small S/M")
         variant = ProductItem.objects.create(product=product)
         variant.former_codes.create(code="ASBS", was_item_no=True)
         size = Size.objects.create(name="S/M")
@@ -344,7 +344,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(variant.inventory_item_id, item.pk)
 
     def test_phone_match_requires_every_device_and_allows_linking(self):
-        item = PhysicalItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")
+        item = InventoryItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")
         product = Product.objects.create(product_no="40101", name="Protector")
         variant = ProductItem.objects.create(product=product, quantity=4)
         variant.former_codes.create(code="IP17P", was_item_no=True)
@@ -369,9 +369,9 @@ class InventoryWorkflowTests(TestCase):
 
     def test_phone_suggestions_follow_the_verified_family_when_excel_numbers_changed(self):
         product = Product.objects.create(product_no="45301", name="Black")
-        sibling = PhysicalItem.objects.create(group_no="42101", item_no="ISAB11", make="iPhone", size="11", color="Black")
-        target = PhysicalItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro", color="Black")
-        PhysicalItem.objects.create(group_no="45301", item_no="ILB12P", make="iPhone", size="12 pro", color="Black")
+        sibling = InventoryItem.objects.create(group_no="42101", item_no="ISAB11", make="iPhone", size="11", color="Black")
+        target = InventoryItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro", color="Black")
+        InventoryItem.objects.create(group_no="45301", item_no="ILB12P", make="iPhone", size="12 pro", color="Black")
         variant = ProductItem.objects.create(product=product, inventory_item=sibling)
         variant.former_codes.create(code="ISAB11", was_item_no=True)
         variant = ProductItem.objects.create(product=product)
@@ -381,7 +381,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual((row["status"], row["candidates"]), ("Suggested", [target]))
 
     def test_staff_link_a_suggestion_in_review_and_keep_working_in_the_same_list(self):
-        target = PhysicalItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro")
+        target = InventoryItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro")
         product = Product.objects.create(product_no="42101", name="Silicone Black")
         variant = ProductItem.objects.create(product=product, quantity=10)
         variant.former_codes.create(code="ISAB12", was_item_no=True)
@@ -407,7 +407,7 @@ class InventoryWorkflowTests(TestCase):
 
     def test_review_can_link_standalone_with_missing_sku_and_reject_invalid_submissions(self):
         from django.contrib.auth.models import Permission
-        target = PhysicalItem.objects.create(item_no="CABLE")
+        target = InventoryItem.objects.create(item_no="CABLE")
         product = Product.objects.create(product_no="700", name="Cable")
         url = reverse("admin:store_listing_match_review", query={"prefix": "7"})
         payload = {"product": product.pk, "item_no": "CABLE", "original_sku": ""}
@@ -428,7 +428,7 @@ class InventoryConcurrencyTests(TransactionTestCase):
         cat = Category.objects.create(title="Bands", slug="bands", sku="bands")
         self.p = Product.objects.create(name="Band", product_no="20402", price=10, category=cat)
         for size in ["20 mm", "22 mm"]:
-            stock = PhysicalItem.objects.create(item_no=size, quantity=1, active=True)
+            stock = InventoryItem.objects.create(item_no=size, quantity=1, active=True)
             ProductItem.objects.create(product=self.p, inventory_item=stock, size=Size.objects.create(name=size))
 
     def test_two_checkouts_can_each_buy_ten_without_reserving_stock(self):
@@ -447,7 +447,7 @@ class InventoryConcurrencyTests(TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertCountEqual(pool.map(buy, orders), [True, True])
-        self.assertEqual(PhysicalItem.objects.get(item_no="20 mm").quantity, 1)
+        self.assertEqual(InventoryItem.objects.get(item_no="20 mm").quantity, 1)
 
     def test_add_to_cart_does_not_wait_for_other_width(self):
         ready, done = Event(), Event()
@@ -455,7 +455,7 @@ class InventoryConcurrencyTests(TransactionTestCase):
         def lock_other_width():
             try:
                 with transaction.atomic():
-                    PhysicalItem.objects.select_for_update().get(item_no="22 mm")
+                    InventoryItem.objects.select_for_update().get(item_no="22 mm")
                     ready.set()
                     done.wait(timeout=5)
             finally:

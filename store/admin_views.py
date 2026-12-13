@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
 from store.inventory import UnavailableSelection
-from store.models import PhysicalItem, Product, ProductItem
+from store.models import InventoryItem, Product, ProductItem
 from ibands_site.admin_undo import (
     apply_snapshot,
     expire_old_snapshots,
@@ -13,6 +13,11 @@ from ibands_site.admin_undo import (
     undo_payload,
     undo_still_kept,
 )
+
+
+def legacy_inventory_item_url(request):
+    target = request.get_full_path().replace("/admin/store/physicalitem/", "/admin/store/inventoryitem/", 1)
+    return redirect(target, permanent=True, preserve_request=True)
 
 
 def undo_admin_change(request, entry_id):
@@ -31,7 +36,7 @@ def undo_admin_change(request, entry_id):
     if not snapshot:
         messages.error(request, "A later edit was saved, so this one can no longer be undone.")
         return redirect("admin:index")
-    if model is PhysicalItem or (model in (Product, ProductItem) and
+    if model is InventoryItem or (model in (Product, ProductItem) and
                                  {"physical_item_id", "inventory_item_id", "sku", "item_no"}.intersection(snapshot.get("fields") or {})):
         messages.error(request, "Use inventory reconciliation for changes to physical stock or its listings.")
         return redirect("admin:index")

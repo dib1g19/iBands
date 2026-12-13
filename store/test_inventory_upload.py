@@ -12,7 +12,7 @@ from openpyxl.worksheet.table import Table
 
 from store.inventory_admin import CATALOG_VIEW_PERMISSIONS, SNAPSHOT_PERMISSIONS
 from store.inventory_import import HEADERS
-from store.models import BundleComponent, InventoryShortcut, InventorySnapshot, PhysicalItem, Product, ProductItem
+from store.models import BundleComponent, InventoryShortcut, InventorySnapshot, InventoryItem, Product, ProductItem
 
 
 def inventory_file(rows, *, sheet_name="Inventory List", table_name="InventoryList"):
@@ -49,9 +49,9 @@ class SnapshotUploadTests(TestCase):
         return self.client.post(self.url, {"workbook": file, "snapshot_date": snapshot_date or self.first}, follow=True)
 
     def test_real_table_with_totals_repeat_upload_and_history(self):
-        old = PhysicalItem.objects.create(group_no="45303", item_no="ILB17P", description="Staff description",
+        old = InventoryItem.objects.create(group_no="45303", item_no="ILB17P", description="Staff description",
                                           quantity=7, active=True)
-        absent = PhysicalItem.objects.create(item_no="OLDER", group_no="90901", snapshot_date=self.first)
+        absent = InventoryItem.objects.create(item_no="OLDER", group_no="90901", snapshot_date=self.first)
         original = Product.objects.create(product_no="P", name="Case", inventory_item=old, stock=11)
         bundle = Product.objects.create(product_no="B", name="Bundle")
         BundleComponent.objects.create(product=bundle, item=old, quantity=2)
@@ -75,8 +75,8 @@ class SnapshotUploadTests(TestCase):
         self.assertEqual(original.inventory_item, old)
         self.assertTrue(old.active)
         self.assertEqual(bundle.bundle_components.get().quantity, 2)
-        self.assertEqual(PhysicalItem.objects.get(pk=absent.pk).snapshot_date, self.first)
-        self.assertEqual(PhysicalItem.objects.count(), 3)
+        self.assertEqual(InventoryItem.objects.get(pk=absent.pk).snapshot_date, self.first)
+        self.assertEqual(InventoryItem.objects.count(), 3)
         self.assertEqual((Product.objects.count(), ProductItem.objects.count()), (3, 0))
         self.assertEqual(InventoryShortcut.objects.get(pk="453").label, "Leather")
 
@@ -96,7 +96,7 @@ class SnapshotUploadTests(TestCase):
         for file, day, error in cases:
             with self.subTest(error=error):
                 self.assertContains(self.upload(file, day), error)
-                self.assertEqual(PhysicalItem.objects.get().excel_balance, 4)
+                self.assertEqual(InventoryItem.objects.get().excel_balance, 4)
                 self.assertEqual(InventorySnapshot.objects.count(), 1)
 
     def test_read_only_staff_can_view_history_but_cannot_upload(self):

@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from store.inventory_navigation import excel_shortcuts, save_shortcuts
-from store.models import BundleComponent, PhysicalItem, Product, ProductItem
+from store.models import BundleComponent, InventoryItem, Product, ProductItem
 
 
 class InventoryNavigationTests(TestCase):
@@ -17,10 +17,10 @@ class InventoryNavigationTests(TestCase):
         labels = excel_shortcuts(grid)
         assert labels == {"4": "iPhone", "453": "Leather", "454": "Shockproof", "7": "iPad & Mac", "701": "iPad Protector"}
         save_shortcuts(labels)
-        cls.case = PhysicalItem.objects.create(group_no="45303", item_no="ILB17P", make="iPhone", item_type="Leather", color="Black", size="17 Pro")
-        cls.other = PhysicalItem.objects.create(group_no="45302", item_no="ILK", make="iPhone", item_type="Leather", color="Khaki")
-        cls.glass = PhysicalItem.objects.create(group_no="70101", item_no="GLASS", make="iPad", item_type="Protector")
-        cls.new = PhysicalItem.objects.create(group_no="79901", item_no="NEW")
+        cls.case = InventoryItem.objects.create(group_no="45303", item_no="ILB17P", make="iPhone", item_type="Leather", color="Black", size="17 Pro")
+        cls.other = InventoryItem.objects.create(group_no="45302", item_no="ILK", make="iPhone", item_type="Leather", color="Khaki")
+        cls.glass = InventoryItem.objects.create(group_no="70101", item_no="GLASS", make="iPad", item_type="Protector")
+        cls.new = InventoryItem.objects.create(group_no="79901", item_no="NEW")
         product = Product.objects.create(product_no="P", name="Case")
         ProductItem.objects.create(product=product, inventory_item=cls.case)
         bundle = Product.objects.create(product_no="B", name="Bundle")
@@ -76,7 +76,7 @@ class InventoryNavigationTests(TestCase):
         self.assertContains(self.client.get(upload), 'id="history"')
 
     def test_pagination_keeps_filters_and_empty_setup_returns_to_filtered_table(self):
-        PhysicalItem.objects.bulk_create([PhysicalItem(group_no="45303", item_no=f"TEST{i}", color="Black") for i in range(52)])
+        InventoryItem.objects.bulk_create([InventoryItem(group_no="45303", item_no=f"TEST{i}", color="Black") for i in range(52)])
         url = self.url + "?family=453&color=Black&page=2"
         page = self.client.get(url)
         self.assertContains(page, "?family=453&amp;color=Black&amp;page=1")

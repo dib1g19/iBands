@@ -68,7 +68,7 @@
                             class="btn btn-link btn-sm py-0" aria-label="Set up product {{ item.group_no }} from {{ item.item_no }}">Set up product</button>
                 {% endif %}
             </td>
-            <td><a href="{% url 'admin:store_physicalitem_change' item.pk %}">{{ item.item_no }}</a></td>
+            <td><a href="{% url 'admin:store_inventoryitem_change' item.pk %}">{{ item.item_no }}</a></td>
             <td>{{ item.make }}</td><td>{{ item.item_type }}</td><td>{{ item.color }}</td><td>{{ item.size }}</td>
             <td>{{ item.temporary_stock }}</td>
             <td>{% for product, variant in item.listings %}<a href="{% if variant %}{% url 'admin:store_productitem_change' variant.pk %}{% else %}{% url 'admin:store_product_change' product.pk %}{% endif %}">{{ product.product_no }} · {{ product.name }}{% if variant.size %} · {{ variant.size }}{% endif %}</a>{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td>

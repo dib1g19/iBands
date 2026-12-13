@@ -1745,7 +1745,7 @@ class OrderAdminProductLabelTests(TestCase):
         order.save()
         replacement = store_models.Product.objects.create(
             name="New band", product_no="SKU-NEW", description="Band", price=Decimal("15.00"),
-            inventory_item=store_models.PhysicalItem.objects.create(item_no="NEW-PACK")
+            inventory_item=store_models.InventoryItem.objects.create(item_no="NEW-PACK")
         )
 
         response = self._save_order(order, [item], product_ids={item.pk: replacement.pk})

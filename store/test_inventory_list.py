@@ -151,7 +151,7 @@ class InventoryListTests(TestCase):
             page = self.client.get(url)
             self.assertContains(page, f'<h3 class="mb-0">{title}</h3>', html=True)
             self.assertContains(page, f'href="{master}"', count=1)
-            self.assertContains(page, f'href="{review}"', count=1)
+            self.assertNotContains(page, f'href="{review}"')
             self.assertNotContains(page, f'href="{native}"')
         self.assertRedirects(self.client.get(native, {"q": "BAND"}), master + "?q=BAND")
 

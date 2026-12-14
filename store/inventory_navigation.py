@@ -4,7 +4,7 @@ from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Substr
 
-from store.models import BundleComponent, InventoryShortcut, InventoryItem, Product, ProductItem
+from store.models import BundleComponent, InventoryShortcut, InventoryItem, Product, ProductVariant
 
 
 COLUMNS = {"make": "Make", "item_type": "Type", "color": "Color", "size": "Size"}
@@ -67,7 +67,7 @@ def browse_inventory(params):
     linked = params.get("linked", "")
     if linked in ("yes", "no"):
         has_link = (Exists(Product.objects.filter(inventory_item_id=OuterRef("pk"))) |
-                    Exists(ProductItem.objects.filter(inventory_item_id=OuterRef("pk"))) |
+                    Exists(ProductVariant.objects.filter(inventory_item_id=OuterRef("pk"))) |
                     Exists(BundleComponent.objects.filter(item_id=OuterRef("pk"))))
         rows = rows.filter(has_link if linked == "yes" else ~has_link)
 

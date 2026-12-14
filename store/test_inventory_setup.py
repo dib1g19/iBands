@@ -3,9 +3,9 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
-from store.inventory import PurchaseOptions, product_items
+from store.inventory import PurchaseOptions, product_variants
 from store.inventory_setup import suggested_models
-from store.models import BundleComponent, DeviceModel, InventoryItem, Product, ProductItem, Size
+from store.models import BundleComponent, DeviceModel, InventoryItem, Product, ProductVariant, Size
 
 
 class InventorySetupTests(TestCase):
@@ -67,7 +67,7 @@ class InventorySetupTests(TestCase):
         self.assertContains(page, "Create variant", count=9)
         product = self.save(save, "45303")
         self.assertEqual((product.status, product.inventory_item_id, product.items.count()), ("disabled", None, 9))
-        options = PurchaseOptions(product, product_items().filter(product=product))
+        options = PurchaseOptions(product, product_variants().filter(product=product))
         for model in ["iPhone 17 pro", "iPhone 18 pro"]:
             self.assertEqual(options.resolve("", model).item_no, items[-2].item_no)
 
@@ -146,7 +146,7 @@ class InventorySetupTests(TestCase):
         self.assertContains(self.start("90920"), "Manage the packing instructions")
         self.staff.is_superuser = False
         self.staff.save()
-        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename__in=["view_product", "view_productitem"]))
+        self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store", codename__in=["view_product", "view_productvariant"]))
         self.assertNotContains(self.client.get(self.url), "Set up product")
         self.assertEqual(self.start("90919").status_code, 403)
         self.assertEqual(self.start("90920").status_code, 403)

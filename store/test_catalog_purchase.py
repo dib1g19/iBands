@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from customer.models import Address
-from store.models import Cart, Category, DeviceModel, Order, Product, ProductItem, ProductURLAlias, Size
+from store.models import Cart, Category, DeviceModel, Order, Product, ProductVariant, ProductURLAlias, Size
 
 
 class CatalogPurchaseTests(TestCase):
@@ -23,13 +23,13 @@ class CatalogPurchaseTests(TestCase):
         cls.watch6 = DeviceModel.objects.create(name="Watch 6")
         cls.watch7 = DeviceModel.objects.create(name="Watch 7")
         cls.watch8 = DeviceModel.objects.create(name="Watch 8")
-        old = ProductItem.objects.create(product=cls.product, size=cls.small, quantity=0)
+        old = ProductVariant.objects.create(product=cls.product, size=cls.small, quantity=0)
         old.device_models.add(cls.watch6)
-        cls.available = ProductItem.objects.create(
+        cls.available = ProductVariant.objects.create(
             product=cls.product, size=cls.small, price_delta=Decimal("4.50"), quantity=3,
         )
         cls.available.device_models.add(cls.watch6, cls.watch7)
-        large = ProductItem.objects.create(product=cls.product, size=cls.large, quantity=2)
+        large = ProductVariant.objects.create(product=cls.product, size=cls.large, quantity=2)
         large.device_models.add(cls.watch8)
 
     def add(self, qty=1, *, size="Small", model="Watch 6"):
@@ -39,12 +39,12 @@ class CatalogPurchaseTests(TestCase):
         })
 
     def test_only_model_is_shown_as_text_and_packs_its_item(self):
-        from store.inventory import PurchaseOptions, product_items
+        from store.inventory import PurchaseOptions, product_variants
         from store.models import InventoryItem
 
         product = Product.objects.create(name="Black", product_no="32601", category=self.category, price=15)
         physical = InventoryItem.objects.create(item_no="MSB9A")
-        variant = ProductItem.objects.create(product=product, inventory_item=physical)
+        variant = ProductVariant.objects.create(product=product, inventory_item=physical)
         variant.device_models.add(self.watch6)
         page = self.client.get(product.get_absolute_url())
         self.assertContains(page, 'type="radio" name="model" value="Watch 6" checked hidden')
@@ -55,7 +55,7 @@ class CatalogPurchaseTests(TestCase):
         }).status_code, 302)
         self.assertEqual(Cart.objects.get(product=product).model, "Watch 6")
         # Older orders for formerly simple products have no saved model.
-        options = PurchaseOptions(product, product_items().filter(product=product))
+        options = PurchaseOptions(product, product_variants().filter(product=product))
         self.assertEqual(options.resolve(None, None).item_no, "MSB9A")
         response = self.client.post(reverse("store:add_to_cart"), {
             "id": product.pk, "model": "Watch 8", "qty": 1,
@@ -117,7 +117,7 @@ class CatalogPurchaseTests(TestCase):
         edit = reverse("store:add_to_cart")
         result = self.client.post(edit, {"item_id": first.pk, "qty": -1}).json()
         self.assertEqual(result["lines"][str(second.pk)]["max_qty"], 9)
-        ProductItem.objects.filter(pk=self.available.pk).update(quantity=1)
+        ProductVariant.objects.filter(pk=self.available.pk).update(quantity=1)
         conflict = self.client.post(edit, {"item_id": second.pk, "qty": 9})
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(conflict.json()["lines"][str(second.pk)]["max_qty"], 9)
@@ -228,7 +228,7 @@ class CatalogPurchaseTests(TestCase):
         self.assertContains(page, sibling.get_absolute_url())
         self.assertNotContains(page, hidden.get_absolute_url())
         self.assertFalse(page.context["products"])
-        ProductItem.objects.create(product=sibling, size=self.small, quantity=1).device_models.add(self.watch6)
+        ProductVariant.objects.create(product=sibling, size=self.small, quantity=1).device_models.add(self.watch6)
         selection = {"size": "Small", "model": "Watch 6"}
         selected = self.client.get(url, selection)
         self.assertContains(selected, sibling.get_absolute_url() + "?size=Small&amp;model=Watch+6")
@@ -239,7 +239,7 @@ class CatalogPurchaseTests(TestCase):
         legacy = "Series 1/2/3 42mm"
         DeviceModel.objects.filter(pk=self.watch6.pk).update(name=newer)
         DeviceModel.objects.filter(pk=self.watch8.pk).update(name=legacy)
-        ProductItem.objects.filter(pk=self.available.pk).update(wrist_fit="150–185 mm")
+        ProductVariant.objects.filter(pk=self.available.pk).update(wrist_fit="150–185 mm")
         url = self.product.get_absolute_url()
         self.assertIsNone(self.client.get(url).context["selected"])
         self.assertIsNone(self.client.get(url, {"size": "Large", "model": newer}, follow=True).context["selected"])
@@ -268,14 +268,14 @@ class CatalogPurchaseTests(TestCase):
     def test_checkout_reprices_promotions_and_rejects_removed_variant_before_payment(self):
         Product.objects.filter(pk=self.product.pk).update(promo_type="buy_x_get_y", promo_buy_qty=1, promo_get_qty=1)
         self.assertEqual(self.add(qty=2).status_code, 200)
-        ProductItem.objects.filter(pk=self.available.pk).update(price_delta=Decimal("5.50"))
+        ProductVariant.objects.filter(pk=self.available.pk).update(price_delta=Decimal("5.50"))
         start = self.client.post(reverse("store:create_order"))
         order = Order.objects.get()
         self.assertRedirects(start, reverse("store:checkout", args=[order.order_id]), fetch_redirect_response=False)
         item = order.order_items.get()
         self.assertEqual((item.price, item.sub_total, order.sub_total), (Decimal("30.50"),) * 3)
 
-        ProductItem.objects.filter(product=self.product, size=self.small).delete()
+        ProductVariant.objects.filter(product=self.product, size=self.small).delete()
         self.assertRedirects(self.client.post(reverse("store:create_order")), reverse("store:cart"))
         self.assertEqual(Order.objects.count(), 1)
         order.address = Address.objects.create(
@@ -368,7 +368,7 @@ class CatalogPurchaseTests(TestCase):
 
         stock = InventoryItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
         base = Product.objects.create(product_no="20402", name="Quick Release", price=20, category=self.category, inventory_item=stock)
-        ProductItem.objects.filter(pk=self.available.pk).update(inventory_item=stock)
+        ProductVariant.objects.filter(pk=self.available.pk).update(inventory_item=stock)
         self.assertEqual(self.add(qty=10).status_code, 200)
         page = self.client.get(base.get_absolute_url())
         self.assertEqual(page.context["selected"]["qty"], 10)

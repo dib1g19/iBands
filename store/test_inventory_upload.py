@@ -12,7 +12,7 @@ from openpyxl.worksheet.table import Table
 
 from store.inventory_admin import CATALOG_VIEW_PERMISSIONS, SNAPSHOT_PERMISSIONS
 from store.inventory_import import HEADERS
-from store.models import BundleComponent, InventoryShortcut, InventorySnapshot, InventoryItem, Product, ProductItem
+from store.models import BundleComponent, InventoryShortcut, InventorySnapshot, InventoryItem, Product, ProductVariant
 
 
 def inventory_file(rows, *, sheet_name="Inventory List", table_name="InventoryList"):
@@ -77,7 +77,7 @@ class SnapshotUploadTests(TestCase):
         self.assertEqual(bundle.bundle_components.get().quantity, 2)
         self.assertEqual(InventoryItem.objects.get(pk=absent.pk).snapshot_date, self.first)
         self.assertEqual(InventoryItem.objects.count(), 3)
-        self.assertEqual((Product.objects.count(), ProductItem.objects.count()), (3, 0))
+        self.assertEqual((Product.objects.count(), ProductVariant.objects.count()), (3, 0))
         self.assertEqual(InventoryShortcut.objects.get(pk="453").label, "Leather")
 
     def test_invalid_uploads_do_not_change_snapshot_or_history(self):

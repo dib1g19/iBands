@@ -6,11 +6,11 @@ from django.db.models import BigIntegerField, Case, Count, Exists, F, OuterRef, 
 from django.db.models.functions import RowNumber
 from django.urls import reverse
 
-from store.models import ColorGroup, DeviceModel, Gallery, Product, ProductItem, Size
+from store.models import ColorGroup, DeviceModel, Gallery, Product, ProductVariant, Size
 
 PLACEMENTS = Product.additional_categories.through
 COLORS = Product.colors.through
-ITEM_DEVICES = ProductItem.device_models.through
+ITEM_DEVICES = ProductVariant.device_models.through
 
 
 def public_products(taxonomy):
@@ -34,18 +34,18 @@ def scope_products(products, category_ids):
 
 
 def matching_items(state):
-    matches = ProductItem.objects.all()
-    item_devices = ITEM_DEVICES.objects.filter(productitem_id=OuterRef("pk"))
+    matches = ProductVariant.objects.all()
+    item_devices = ITEM_DEVICES.objects.filter(productvariant_id=OuterRef("pk"))
     # Match the product page's rule for a product that requires a size or model.
     if state.size:
         matches = matches.filter(size_id__in=state.size)
     else:
-        sized_items = ProductItem.objects.filter(product_id=OuterRef("product_id"), size_id__isnull=False)
+        sized_items = ProductVariant.objects.filter(product_id=OuterRef("product_id"), size_id__isnull=False)
         matches = matches.filter(Q(size_id__isnull=False) | ~Exists(sized_items))
     if state.device:
         matches = matches.filter(Exists(item_devices.filter(devicemodel_id__in=state.device)))
     else:
-        product_devices = ITEM_DEVICES.objects.filter(productitem__product_id=OuterRef("product_id"))
+        product_devices = ITEM_DEVICES.objects.filter(productvariant__product_id=OuterRef("product_id"))
         matches = matches.filter(Exists(item_devices) | ~Exists(product_devices))
     return matches.order_by()
 
@@ -103,7 +103,7 @@ def compatibility_options(products, state, taxonomy):
     options = {}
     candidates = filtered_products(products, replace(state, device=(), size=()), taxonomy)
     for key, model, relation in (
-        ("device", DeviceModel, "product_items"), ("size", Size, "items"),
+        ("device", DeviceModel, "product_variants"), ("size", Size, "items"),
     ):
         other = replace(state, **{key: ()})
         matches = matching_items(other).filter(product_id__in=candidates.values("pk"))

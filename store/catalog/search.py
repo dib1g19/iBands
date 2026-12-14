@@ -6,7 +6,7 @@ from django.db.models import BigIntegerField, Case, Exists, F, Func, Min, OuterR
 
 from store.catalog.queries import COLORS, ITEM_DEVICES, matching_items
 from store.catalog.text import search_text
-from store.models import Color, DeviceModel, Product, ProductItem
+from store.models import Color, DeviceModel, Product, ProductVariant
 
 ALIASES = (
     # Product types used in listing titles and categories.
@@ -71,8 +71,8 @@ def tokens(text):
 def sku_lookup(query):
     ids = Product.objects.filter(product_no__iexact=query).order_by().values("pk").union(
         Product.objects.filter(former_codes__code__iexact=query).order_by().values("pk"),
-        ProductItem.objects.filter(former_codes__code__iexact=query).order_by().values("product_id"),
-        ProductItem.objects.filter(inventory_item__item_no__iexact=query).order_by().values("product_id"),
+        ProductVariant.objects.filter(former_codes__code__iexact=query).order_by().values("product_id"),
+        ProductVariant.objects.filter(inventory_item__item_no__iexact=query).order_by().values("product_id"),
         Product.objects.filter(inventory_item__item_no__iexact=query).order_by().values("pk"),
         all=True,
     )
@@ -147,7 +147,7 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
             device_ids = device_models.filter(device_text=term).values("pk")
             direct |= Q(pk__in=ITEM_DEVICES.objects.filter(
                 devicemodel_id__in=device_ids,
-            ).values("productitem__product_id"))
+            ).values("productvariant__product_id"))
         strong &= direct
         matches &= direct if prefix else direct | Q(search_description=term)
     normalized = folded(query)
@@ -173,7 +173,7 @@ def search_products(products, query, taxonomy, *, prefix=False, rank=False):
                 device_pattern = rf"(?:{pattern}|{series}) {size[0]}\M"
             else:
                 device_pattern = rf"{pattern}|{series}(?= [0-9]+ mm\M|$)"
-        device = ProductItem.objects.filter(product_id=OuterRef("pk")).alias(
+        device = ProductVariant.objects.filter(product_id=OuterRef("pk")).alias(
             device_text=search_text("device_models__name"),
         ).filter(device_text__regex=device_pattern)
         description = Q(search_body__regex=pattern) & Q(
@@ -210,7 +210,7 @@ def suggestion_candidates(products, state, taxonomy):
             device_label=device_tokens("name", keep_series=True),
         ).filter(
             Q(device_text=device_query) | Q(device_label=device_query),
-            Exists(ITEM_DEVICES.objects.filter(devicemodel_id=OuterRef("pk"), productitem__in=items)),
+            Exists(ITEM_DEVICES.objects.filter(devicemodel_id=OuterRef("pk"), productvariant__in=items)),
         )
         if state.device:
             devices = devices.filter(pk__in=state.device)

@@ -43,7 +43,7 @@
         <tbody>{% for row in page %}<tr>
             <td>{{ row.product.product_no }}</td>
             <td><a href="{% url 'admin:store_product_change' row.product.pk %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ row.product.category.title }} {{ row.product.name }}</a></td>
-            <td>{% if row.variant %}<a href="{% url 'admin:store_productitem_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"Edit variant" }}{% endif %}</a>{% elif row.components %}Bundle{% else %}Standard{% endif %}</td>
+            <td>{% if row.variant %}<a href="{% url 'admin:store_productvariant_change' row.variant.pk %}" target="_blank" rel="noopener" title="Open variant in a new tab">{% if row.devices %}{{ row.devices|join:", " }}{% if row.size %} · {{ row.size }}{% endif %}{% else %}{{ row.size|default:"Edit variant" }}{% endif %}</a>{% elif row.components %}Bundle{% else %}Standard{% endif %}</td>
             <td>{% if row.item %}{{ row.item.group_no|default:"—" }}{% elif row.suggestion %}{{ row.suggestion.group_no|default:"—" }}{% else %}—{% endif %}</td>
             <td>{% if row.linked_at %}
                 Manually linked<br><small>{{ row.linked_by }} · {{ row.linked_at|date:"SHORT_DATETIME_FORMAT" }}</small>
@@ -77,7 +77,7 @@
                     <div><a href="{% url 'admin:store_product_change' product.pk %}">{{ product.product_no }} · {{ product.name }}</a></div>
                     {% if variants %}
                         <ul class="linked-variants mb-1">
-                            {% for variant_id, label in variants %}<li><a href="{% url 'admin:store_productitem_change' variant_id %}">{{ label }}</a></li>{% endfor %}
+                            {% for variant_id, label in variants %}<li><a href="{% url 'admin:store_productvariant_change' variant_id %}">{{ label }}</a></li>{% endfor %}
                         </ul>
                     {% endif %}
                 {% empty %}—{% endfor %}

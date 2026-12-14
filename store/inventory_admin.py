@@ -19,11 +19,11 @@ from store.inventory_import import MAX_FILE_MB, refresh_inventory
 from store.inventory_setup import product_setup, variant_label
 from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
-from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, InventoryItem, Product, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, InventoryItem, Product, ProductVariant
 
 
-CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productitem")
-SNAPSHOT_PERMISSIONS = ("store.change_inventoryitem", "store.change_product", "store.change_productitem")
+CATALOG_VIEW_PERMISSIONS = ("store.view_product", "store.view_productvariant")
+SNAPSHOT_PERMISSIONS = ("store.change_inventoryitem", "store.change_product", "store.change_productvariant")
 REVIEW_PAGE_SIZE = 50
 LINK_CONFLICT = "The inventory link conflicts with another record. Check the selected product or variant and try again."
 MANUAL_LINK_PREFIX = "Linked listing SKU "
@@ -48,7 +48,7 @@ def review_signer(key, sku):
 @transaction.atomic
 def link_review_item(site, request, data):
     variant_id = data.get("variant")
-    model = ProductItem if variant_id else Product
+    model = ProductVariant if variant_id else Product
     editor = site.get_model_admin(model)
     if not editor.has_change_permission(request):
         raise PermissionDenied
@@ -64,7 +64,7 @@ def link_review_item(site, request, data):
     if parent.bundle_components.exists():
         raise ValidationError("Edit the items in this bundle on the product.")
     if variant_id:
-        choice = ProductItem.objects.select_for_update().filter(pk=variant_id, product=parent).first()
+        choice = ProductVariant.objects.select_for_update().filter(pk=variant_id, product=parent).first()
         if choice is None or parent.inventory_item_id:
             raise ValidationError("This variant has changed. Refresh the review.")
         if choice.bundle_components.exists():
@@ -141,7 +141,7 @@ def latest_review_links():
     # The original row buttons and the page save record the same per-choice admin history.
     entries = LogEntry.objects.filter(
         Q(change_message__startswith=MANUAL_LINK_PREFIX) | Q(change_message__startswith="Linked product "),
-        action_flag=CHANGE, content_type__app_label="store", content_type__model__in=("product", "productitem"),
+        action_flag=CHANGE, content_type__app_label="store", content_type__model__in=("product", "productvariant"),
     ).order_by("content_type_id", "object_id", "-pk").distinct("content_type_id", "object_id")
     return {(entry["content_type__model"], entry["object_id"]): entry for entry in entries.values(
         "content_type__model", "object_id", "change_message", "user_id", "user__username", "action_time",
@@ -205,7 +205,7 @@ def attach_linked_products(items):
 
     for product in Product.objects.filter(inventory_item_id__in=item_ids).only("name", "product_no", "inventory_item_id"):
         add(product.inventory_item_id, product)
-    variants = (ProductItem.objects.filter(inventory_item_id__in=item_ids).select_related("product", "size")
+    variants = (ProductVariant.objects.filter(inventory_item_id__in=item_ids).select_related("product", "size")
                 .only("inventory_item_id", "product__name", "product__product_no", "size__name"))
     for variant in variants.prefetch_related("device_models").order_by("product_id", "pk"):
         add(variant.inventory_item_id, variant.product, variant)

@@ -129,7 +129,7 @@ def login_view(request):
                                 ).first()
                                 # Resolve line unit price (prefer SKU when size/model selected)
                                 try:
-                                    sku_qs = store_models.ProductItem.objects.filter(product=item.product)
+                                    sku_qs = store_models.ProductVariant.objects.filter(product=item.product)
                                     if item.size:
                                         sku_qs = sku_qs.filter(size__name=item.size)
                                     else:

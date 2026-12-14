@@ -7,7 +7,7 @@ from django.db.models import F, Prefetch, Q
 
 from store.catalog.queries import public_products
 from store.catalog.taxonomy import Taxonomy
-from store.models import TEMPORARY_STOCK, BundleComponent, Order, OrderItem, InventoryItem, ProductItem
+from store.models import TEMPORARY_STOCK, BundleComponent, Order, OrderItem, InventoryItem, ProductVariant
 
 
 class UnavailableSelection(Exception):
@@ -25,8 +25,8 @@ class PurchaseOption:
         return (product_id, self.item_id)
 
 
-def product_items():
-    return ProductItem.objects.select_related("size", "inventory_item").prefetch_related("device_models").order_by("pk")
+def product_variants():
+    return ProductVariant.objects.select_related("size", "inventory_item").prefetch_related("device_models").order_by("pk")
 
 
 def purchase_option(source, item_id, delta=Decimal("0"), fit=""):
@@ -94,7 +94,7 @@ def inventories_for_lines(lines):
     if not lines:
         return {}
     products = public_products(Taxonomy()).filter(pk__in={line.product_id for line in lines}).with_catalog_price()
-    products = products.select_related("inventory_item").prefetch_related(Prefetch("items", queryset=product_items()))
+    products = products.select_related("inventory_item").prefetch_related(Prefetch("items", queryset=product_variants()))
     return {product.pk: PurchaseOptions(product, list(product.items.all())) for product in products}
 
 

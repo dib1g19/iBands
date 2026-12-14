@@ -2412,7 +2412,7 @@ class ProductDuplicateTests(TestCase):
             is_mystery_box=True,
         )
         product.variants.add(variant)
-        item = store_models.ProductItem.objects.create(
+        item = store_models.ProductVariant.objects.create(
             product=product, size=size, quantity=4, price_delta=Decimal("1.50"),
         )
         item.former_codes.create(code="ITEM-DUP", was_item_no=True)

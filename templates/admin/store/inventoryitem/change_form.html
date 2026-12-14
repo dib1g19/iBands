@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block breadcrumbs %}
-    {% if perms.store.view_product and perms.store.view_productitem %}
+    {% if perms.store.view_product and perms.store.view_productvariant %}
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">{% translate "Home" %}</a></li>
             <li class="breadcrumb-item"><a href="{% url 'admin:store_inventory_list' %}">Inventory List</a></li>

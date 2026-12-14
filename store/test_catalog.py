@@ -11,7 +11,7 @@ from django.utils import timezone
 from customer.models import Wishlist
 from store.models import (
     BandOfTheWeek, Category, CategoryLink, Color, ColorGroup, DeviceModel,
-    Gallery, Product, ProductItem, Size, StoreThemeSettings,
+    Gallery, Product, ProductVariant, Size, StoreThemeSettings,
 )
 from store.sitemaps import ProductSitemap
 
@@ -53,7 +53,7 @@ class CatalogTests(TestCase):
         watch = DeviceModel.objects.create(name="Series 7/8/9 45mm")
         size = Size.objects.create(name="Large")
         for product in (self.band, colour):
-            ProductItem.objects.create(product=product, size=size, quantity=2).device_models.add(watch)
+            ProductVariant.objects.create(product=product, size=size, quantity=2).device_models.add(watch)
         filters = {"color": silver.pk, "device": watch.pk}
         for url in ("/shop/", "/sale/", "/categories/bands/", "/categories/bands/all/"):
             page = self.client.get(url, filters)
@@ -236,12 +236,12 @@ class CatalogTests(TestCase):
         watch = DeviceModel.objects.create(name="Watch 6")
         other = DeviceModel.objects.create(name="Watch 7")
         phone = DeviceModel.objects.create(name="iPhone 15 Pro")
-        ProductItem.objects.create(product=self.band, size=small, quantity=0).device_models.add(watch)
-        ProductItem.objects.create(product=self.band, size=small, quantity=4).device_models.add(other)
+        ProductVariant.objects.create(product=self.band, size=small, quantity=0).device_models.add(watch)
+        ProductVariant.objects.create(product=self.band, size=small, quantity=4).device_models.add(other)
         for _ in range(2):
-            ProductItem.objects.create(product=self.band, size=large, quantity=2).device_models.add(watch)
-        ProductItem.objects.create(product=self.band, size=incomplete)
-        ProductItem.objects.create(product=self.case).device_models.add(phone)
+            ProductVariant.objects.create(product=self.band, size=large, quantity=2).device_models.add(watch)
+        ProductVariant.objects.create(product=self.band, size=incomplete)
+        ProductVariant.objects.create(product=self.case).device_models.add(phone)
 
         def counts(response, key):
             return {
@@ -277,7 +277,7 @@ class CatalogTests(TestCase):
 
     def test_clearing_category_preserves_device_selection(self):
         watch = DeviceModel.objects.create(name="Watch 6")
-        ProductItem.objects.create(product=self.band).device_models.add(watch)
+        ProductVariant.objects.create(product=self.band).device_models.add(watch)
         url = "/shop/"
         params = {"category": self.bands.pk, "device": watch.pk}
         response = self.client.get(url, params)
@@ -338,7 +338,7 @@ class CatalogTests(TestCase):
             DeviceModel(name=f"Модел смарт часовник Series {i} 45 mm") for i in range(147)
         ])
         sizes = Size.objects.bulk_create([Size(name=f"Размер {i}") for i in range(16)])
-        items = ProductItem.objects.bulk_create([ProductItem(product=self.band, size=size) for size in sizes])
+        items = ProductVariant.objects.bulk_create([ProductVariant(product=self.band, size=size) for size in sizes])
         items[0].device_models.add(*devices)
         for item in items[1:]:
             item.device_models.add(devices[0])
@@ -442,8 +442,8 @@ class CatalogTests(TestCase):
         other = DeviceModel.objects.create(name="Apple Watch Series 7")
         small = Size.objects.create(name="S/M")
         large = Size.objects.create(name="M/L")
-        ProductItem.objects.create(product=self.band, size=small).device_models.add(watch)
-        ProductItem.objects.create(product=self.band, size=large).device_models.add(other)
+        ProductVariant.objects.create(product=self.band, size=small).device_models.add(watch)
+        ProductVariant.objects.create(product=self.band, size=large).device_models.add(other)
         for scope in ("shop", f"category_all_sub:{self.bands.pk}"):
             for filters, models in (({}, [watch, other]), ({"size": large.pk}, [other])):
                 with self.subTest(scope=scope, filters=filters):
@@ -494,7 +494,7 @@ class CatalogTests(TestCase):
 
     def test_tokenless_search_and_exact_item_codes(self):
         self.band.former_codes.create(code="for", was_item_no=False)
-        variant = ProductItem.objects.create(product=self.case)
+        variant = ProductVariant.objects.create(product=self.case)
         variant.former_codes.create(code="CA-45.M", was_item_no=True)
         self.assertEqual(self.client.get("/shop/?q=за+на").context["cards"], [])
         self.assertEqual(self.client.get("/shop/?q=!!!").context["cards"], [])
@@ -515,7 +515,7 @@ class CatalogTests(TestCase):
     def test_watch_generation_and_case_size_match_the_same_verified_device(self):
         series_10 = DeviceModel.objects.create(name="Series 10 46mm")
         series_7_to_9 = DeviceModel.objects.create(name="Series 7/8/9 45mm")
-        ProductItem.objects.create(product=self.band).device_models.add(series_10, series_7_to_9)
+        ProductVariant.objects.create(product=self.band).device_models.add(series_10, series_7_to_9)
         for text, expected in (
             ("Apple Watch Series 10 46mm", [self.band]),
             ("Apple Watch Series 9 45 мм", [self.band]),
@@ -532,8 +532,8 @@ class CatalogTests(TestCase):
         device = DeviceModel.objects.create(name=label)
         larger = DeviceModel.objects.create(name="Series 4/5/6/SE/SE2/SE3 44mm")
         for _ in range(2):
-            ProductItem.objects.create(product=self.band).device_models.add(device)
-        ProductItem.objects.create(product=self.case).device_models.add(larger)
+            ProductVariant.objects.create(product=self.band).device_models.add(device)
+        ProductVariant.objects.create(product=self.case).device_models.add(larger)
         Product.objects.filter(pk=self.max_case.pk).update(description="Series 4 5 6 SE SE2 SE3 40mm")
         with CaptureQueriesContext(connection) as captured:
             response = self.client.get("/shop/", {"q": label}, headers={"HX-Request": "true"})
@@ -605,7 +605,7 @@ class CatalogTests(TestCase):
         self.band.additional_categories.add(self.bands)
         watch = DeviceModel.objects.create(name="Watch 6")
         small = Size.objects.create(name="S/M")
-        ProductItem.objects.create(product=self.band, size=small, quantity=1).device_models.add(watch)
+        ProductVariant.objects.create(product=self.band, size=small, quantity=1).device_models.add(watch)
         for path, scope in (
             ("/shop/", "shop"),
             ("/sale/", "sale"),

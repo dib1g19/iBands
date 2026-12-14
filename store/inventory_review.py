@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.db.models.functions import Lower
 
-from store.models import BundleComponent, InventoryItem, Product, ProductItem
+from store.models import BundleComponent, InventoryItem, Product, ProductVariant
 
 
 def normalized(value):
@@ -177,7 +177,7 @@ def inventory_fit(item, devices, size_label, phone):
 
 def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
     parts = Prefetch("bundle_components", queryset=BundleComponent.objects.select_related("item").order_by("pk"))
-    choices = ProductItem.objects.select_related("size", "inventory_item").prefetch_related("device_models", "former_codes", parts).order_by("pk")
+    choices = ProductVariant.objects.select_related("size", "inventory_item").prefetch_related("device_models", "former_codes", parts).order_by("pk")
     products = Product.objects.filter(is_mystery_box=False).select_related("category", "inventory_item").order_by("pk" if lock else "product_no")
     if prefix:
         products = products.filter(product_no__istartswith=prefix)
@@ -189,7 +189,7 @@ def listing_review(*, prefix="", product_id=None, lock=False, review_links=()):
         choices = choices.select_for_update(of=("self",), no_key=True)
     products = list(products.prefetch_related("colors", "former_codes", Prefetch("items", queryset=choices), parts))
     packing_codes = {v.pk: band_packing_code(p.product_no, v) for p in products for v in p.items.all()
-                     if v.previous_item_code and (not v.inventory_item_id or ("productitem", str(v.pk)) in review_links)}
+                     if v.previous_item_code and (not v.inventory_item_id or ("productvariant", str(v.pk)) in review_links)}
     inventory = InventoryItem.objects.order_by("item_no")
     if product_id is not None:
         # A product save only needs inventory rows whose codes it could actually link.

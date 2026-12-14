@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from django import template
 from django.contrib.humanize.templatetags.humanize import intcomma
-from store.inventory import PurchaseOptions, UnavailableSelection, product_items
+from store.inventory import PurchaseOptions, UnavailableSelection, product_variants
 
 register = template.Library()
 
@@ -29,12 +29,12 @@ def dual_price(value, decimals=2):
 @register.simple_tag
 def regular_plus_delta(product, size_name=None, model_name=None):
     """
-    Returns regular price (product.price) plus the ProductItem.price_delta for the
+    Returns regular price (product.price) plus the ProductVariant.price_delta for the
     given size/model combination if such SKU exists; otherwise returns product.price.
     size_name/model_name are expected to be plain strings as stored in Cart/OrderItem.
     """
     base = product.price or Decimal("0")
-    choices = PurchaseOptions(product, list(product_items().filter(product=product)))
+    choices = PurchaseOptions(product, list(product_variants().filter(product=product)))
     try:
         return base + choices.resolve(size_name, model_name).delta
     except UnavailableSelection:

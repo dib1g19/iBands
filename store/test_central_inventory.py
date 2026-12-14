@@ -16,7 +16,7 @@ from openpyxl.worksheet.table import Table
 from store.inventory import record_packing_codes
 from store.inventory_review import inventory_fit, link_exact_matches, listing_review
 from store.inventory_import import HEADERS
-from store.models import Category, DeviceModel, InventoryShortcut, InventorySnapshot, Order, InventoryItem, Product, ProductItem, Size, StockMovement
+from store.models import Category, DeviceModel, InventoryShortcut, InventorySnapshot, Order, InventoryItem, Product, ProductVariant, Size, StockMovement
 from store.stripe_webhooks import expire_checkout_attempt
 
 
@@ -43,7 +43,7 @@ class InventoryWorkflowTests(TestCase):
 
     def test_repeat_import_refreshes_only_excel_fields(self):
         listing = Product.objects.create(product_no="20402S", name="Blue")
-        variant = ProductItem.objects.create(product=listing, size=Size.objects.create(name="22 mm"))
+        variant = ProductVariant.objects.create(product=listing, size=Size.objects.create(name="22 mm"))
         variant.former_codes.create(code="BLUE22", was_item_no=True)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.xlsx"
@@ -180,7 +180,7 @@ class InventoryWorkflowTests(TestCase):
         self.item.group_no, self.item.color, self.item.size = "20402", "Blue", "20 mm"
         self.item.save()
         p = Product.objects.create(name="Blue", category=self.category, slug="alias", product_no="20402S")
-        variant = ProductItem.objects.create(product=p, size=Size.objects.create(name="22 mm"))
+        variant = ProductVariant.objects.create(product=p, size=Size.objects.create(name="22 mm"))
         variant.former_codes.create(code="BLUE20", was_item_no=True)
         Product.objects.create(product_no="40101", name="Case")
         rows = list(listing_review())
@@ -216,7 +216,7 @@ class InventoryWorkflowTests(TestCase):
             item = InventoryItem.objects.create(group_no="10101", item_no=sku, make="Apple",
                                               color="Black", size=f"{family} {length}", quantity=2)
             size, _ = Size.objects.get_or_create(name=length)
-            v = ProductItem.objects.create(product=product, size=size, quantity=9)
+            v = ProductVariant.objects.create(product=product, size=size, quantity=9)
             v.former_codes.create(code=sku.lower(), was_item_no=True)
             v.device_models.add(watch)
             variants.append((v, item))
@@ -269,7 +269,7 @@ class InventoryWorkflowTests(TestCase):
         category = Category.objects.create(title="Silicone band", sku="SIL", slug="silicone")
         product = Product.objects.create(product_no="10110", name="Luminous Green", category=category)
         watch = DeviceModel.objects.create(name="Series 1/2/3 42mm")
-        choice = ProductItem.objects.create(product=product)
+        choice = ProductVariant.objects.create(product=product)
         choice.former_codes.create(code="ASLGL", was_item_no=True)
         choice.device_models.add(watch)
         item = InventoryItem.objects.create(group_no="10110", item_no="ASLGL", make="Apple",
@@ -287,7 +287,7 @@ class InventoryWorkflowTests(TestCase):
 
     def test_connector_sku_needs_a_documented_conversion_and_preserves_listing_sku(self):
         product = Product.objects.create(product_no="24901G", name="Black")
-        choice = ProductItem.objects.create(product=product, size=Size.objects.create(name="22 mm"))
+        choice = ProductVariant.objects.create(product=product, size=Size.objects.create(name="22 mm"))
         choice.former_codes.create(code="B20G", was_item_no=True)
         item = InventoryItem.objects.create(group_no="24901", item_no="B20", make="Samsung", color="Black", size="20mm")
         adapter = InventoryItem.objects.create(item_no="CONNECTOR", make="Connector", item_type="Quickfit", size="22 -> 20")
@@ -305,7 +305,7 @@ class InventoryWorkflowTests(TestCase):
     def test_apple_adapter_checks_every_watch_family_and_snapfit_keeps_conflicting_codes_for_review(self):
         item = InventoryItem.objects.create(group_no="20402", item_no="SHBL22", make="Samsung", size="22mm", color="Blue")
         product = Product.objects.create(product_no="20402A", name="Blue")
-        choice = ProductItem.objects.create(product=product)
+        choice = ProductVariant.objects.create(product=product)
         choice.former_codes.create(code="SHBL22A", was_item_no=True)
         choice.device_models.add(DeviceModel.objects.create(name="Series 1/2/3 42mm"),
                                  DeviceModel.objects.create(name="Series 10/11/12 42mm"))
@@ -317,7 +317,7 @@ class InventoryWorkflowTests(TestCase):
         self.assertEqual(choice.inventory_item_id, item.pk)
 
         product = Product.objects.create(product_no="20901", name="Black")
-        choice = ProductItem.objects.create(product=product, size=Size.objects.create(name="20mm"))
+        choice = ProductVariant.objects.create(product=product, size=Size.objects.create(name="20mm"))
         choice.former_codes.create(code="SSFBS", was_item_no=True)
         item = InventoryItem.objects.create(group_no="20902", item_no="SSFB20", size="20mm", make="Samsung", color="White")
         self.assertEqual(link_exact_matches(product_id=product.pk), 0)
@@ -330,12 +330,12 @@ class InventoryWorkflowTests(TestCase):
     def test_admin_saving_device_models_auto_links_variant(self):
         product = Product.objects.create(product_no="10101", name="Black")
         item = InventoryItem.objects.create(group_no="10101", item_no="ASBS", color="Black", make="Apple", size="Small S/M")
-        variant = ProductItem.objects.create(product=product)
+        variant = ProductVariant.objects.create(product=product)
         variant.former_codes.create(code="ASBS", was_item_no=True)
         size = Size.objects.create(name="S/M")
         watch = DeviceModel.objects.create(name="Series 10/11/12 42mm")
         with self.captureOnCommitCallbacks(execute=True):
-            response = self.client.post(reverse("admin:store_productitem_change", args=[variant.pk]), {
+            response = self.client.post(reverse("admin:store_productvariant_change", args=[variant.pk]), {
                 "product": product.pk, "sku": variant.previous_item_code, "size": size.pk, "device_models": [watch.pk],
                 "bundle_components-TOTAL_FORMS": 0, "bundle_components-INITIAL_FORMS": 0,
             })
@@ -346,7 +346,7 @@ class InventoryWorkflowTests(TestCase):
     def test_phone_match_requires_every_device_and_allows_linking(self):
         item = InventoryItem.objects.create(group_no="40101", item_no="IP17P", make="iPhone", size="17 pro | 18 pro")
         product = Product.objects.create(product_no="40101", name="Protector")
-        variant = ProductItem.objects.create(product=product, quantity=4)
+        variant = ProductVariant.objects.create(product=product, quantity=4)
         variant.former_codes.create(code="IP17P", was_item_no=True)
         device = DeviceModel.objects.create(name="iPhone 17 pro")
         variant.device_models.add(device)
@@ -358,7 +358,7 @@ class InventoryWorkflowTests(TestCase):
         page = self.client.get(reverse("admin:store_listing_match_review"), {"series": "400"})
         self.assertEqual(page.context["page"].paginator.count, 1)
         self.assertContains(page, device.name)
-        url = reverse("admin:store_productitem_change", args=[variant.pk])
+        url = reverse("admin:store_productvariant_change", args=[variant.pk])
         response = self.client.post(url, {"product": product.pk, "sku": variant.previous_item_code, "inventory_item": item.pk,
                                          "quantity": 0, "device_models": [device.pk],
                                          "bundle_components-TOTAL_FORMS": 0, "bundle_components-INITIAL_FORMS": 0})
@@ -372,9 +372,9 @@ class InventoryWorkflowTests(TestCase):
         sibling = InventoryItem.objects.create(group_no="42101", item_no="ISAB11", make="iPhone", size="11", color="Black")
         target = InventoryItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro", color="Black")
         InventoryItem.objects.create(group_no="45301", item_no="ILB12P", make="iPhone", size="12 pro", color="Black")
-        variant = ProductItem.objects.create(product=product, inventory_item=sibling)
+        variant = ProductVariant.objects.create(product=product, inventory_item=sibling)
         variant.former_codes.create(code="ISAB11", was_item_no=True)
-        variant = ProductItem.objects.create(product=product)
+        variant = ProductVariant.objects.create(product=product)
         variant.former_codes.create(code="ISAB12P", was_item_no=True)
         variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
         row = next(r for r in listing_review(prefix="4") if r["variant"] == variant)
@@ -383,7 +383,7 @@ class InventoryWorkflowTests(TestCase):
     def test_staff_link_a_suggestion_in_review_and_keep_working_in_the_same_list(self):
         target = InventoryItem.objects.create(group_no="42101", item_no="ISAB12", make="iPhone", size="12 | 12 pro")
         product = Product.objects.create(product_no="42101", name="Silicone Black")
-        variant = ProductItem.objects.create(product=product, quantity=10)
+        variant = ProductVariant.objects.create(product=product, quantity=10)
         variant.former_codes.create(code="ISAB12", was_item_no=True)
         variant.device_models.add(DeviceModel.objects.create(name="iPhone 12 pro"))
         url = reverse("admin:store_listing_match_review", query={"prefix": "42", "status": "SKU match"})
@@ -418,7 +418,7 @@ class InventoryWorkflowTests(TestCase):
         self.staff.is_superuser = False
         self.staff.save()
         self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store",
-                                                                 codename__in=["view_product", "view_productitem"]))
+                                                                 codename__in=["view_product", "view_productvariant"]))
         self.assertEqual(self.client.post(url, payload).status_code, 403)
         self.assertNotContains(self.client.get(url), "<button class=\"btn btn-outline-primary btn-sm\">")
 
@@ -429,7 +429,7 @@ class InventoryConcurrencyTests(TransactionTestCase):
         self.p = Product.objects.create(name="Band", product_no="20402", price=10, category=cat)
         for size in ["20 mm", "22 mm"]:
             stock = InventoryItem.objects.create(item_no=size, quantity=1, active=True)
-            ProductItem.objects.create(product=self.p, inventory_item=stock, size=Size.objects.create(name=size))
+            ProductVariant.objects.create(product=self.p, inventory_item=stock, size=Size.objects.create(name=size))
 
     def test_two_checkouts_can_each_buy_ten_without_reserving_stock(self):
         orders = [Order.objects.create(), Order.objects.create()]

@@ -15,7 +15,7 @@ from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
 from customer.models import Address
-from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductItem, Size, SpinEntry, StoreThemeSettings
+from store.models import BandOfTheWeek, Cart, Category, Color, ColorGroup, Coupon, DeviceModel, Gallery, Order, Product, ProductVariant, Size, SpinEntry, StoreThemeSettings
 
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 
@@ -470,7 +470,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
 
     def test_device_suggestion_shows_loading_until_results_arrive(self):
         device = DeviceModel.objects.create(name="Apple Watch Series 6")
-        ProductItem.objects.create(product=Product.objects.get(product_no="SUN")).device_models.add(device)
+        ProductVariant.objects.create(product=Product.objects.get(product_no="SUN")).device_models.add(device)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             context = self.open_context(browser, viewport={"width": 390, "height": 844}, reduced_motion="reduce")
@@ -1201,7 +1201,7 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         blue.products.add(*bands)
         watch = DeviceModel.objects.create(name="Watch 6")
         small = Size.objects.create(name="S/M")
-        for item in ProductItem.objects.bulk_create([ProductItem(product=band, size=small) for band in bands]):
+        for item in ProductVariant.objects.bulk_create([ProductVariant(product=band, size=small) for band in bands]):
             item.device_models.add(watch)
         with sync_playwright() as playwright:
             for name in self.browsers():
@@ -1402,11 +1402,11 @@ class CatalogBrowserChecks(StaticLiveServerTestCase):
         large = Size.objects.create(name="Large")
         watch = DeviceModel.objects.create(name="Series 1/2/3 42mm")
         other = DeviceModel.objects.create(name="Series 10 42mm")
-        ProductItem.objects.create(product=product, size=small, quantity=0).device_models.add(watch)
-        ProductItem.objects.create(
+        ProductVariant.objects.create(product=product, size=small, quantity=0).device_models.add(watch)
+        ProductVariant.objects.create(
             product=product, size=small, quantity=3, price_delta=Decimal("4.50"),
         ).device_models.add(watch)
-        ProductItem.objects.create(product=product, size=large, quantity=1).device_models.add(other)
+        ProductVariant.objects.create(product=product, size=large, quantity=1).device_models.add(other)
         product_path = product.get_absolute_url()
         with sync_playwright() as playwright:
             for name in self.browsers():

@@ -11,7 +11,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 
 from store.inventory_review import model_key, size_key
-from store.models import DeviceModel, InventoryItem, Product, ProductItem, Size
+from store.models import DeviceModel, InventoryItem, Product, ProductVariant, Size
 
 
 def variant_label(variant):
@@ -196,7 +196,7 @@ def _product_setup(site, request):
                 raise ValidationError(f"{key} changed. Open Set up product again to review this group.")
     if stage in ("start", "edit") or not form.is_valid():
         return render()
-    editor = site.get_model_admin(ProductItem)
+    editor = site.get_model_admin(ProductVariant)
     try:
         planned = [(pending[0], None, None, [])] if simple else plan_variants(pending, variants, form.cleaned_data, request, editor)
     except ValidationError as exc:
@@ -229,10 +229,10 @@ def _product_setup(site, request):
     if not simple:
         for item, variant, size, models in planned:
             if variant:
-                ProductItem.objects.filter(pk=variant.pk).update(inventory_item=item)
+                ProductVariant.objects.filter(pk=variant.pk).update(inventory_item=item)
                 editor.log_change(request, variant, f"Linked product {group} to inventory Item No. {item.item_no}.")
             else:
-                variant = ProductItem.objects.create(product=product, inventory_item=item, size_id=size)
+                variant = ProductVariant.objects.create(product=product, inventory_item=item, size_id=size)
                 variant.device_models.set(models)
                 editor.log_addition(request, variant, f"Added variant for {item.item_no}.")
     messages.success(request, f"Saved inventory setup for Product No. {group}.")

@@ -226,11 +226,11 @@ JAZZMIN_SETTINGS = {
     "show_sidebar": True,
     "custom_links": {"store": [{
         "name": "Inventory List", "url": "admin:store_inventory_list", "icon": "fas fa-boxes",
-        "permissions": ["store.view_product", "store.view_productitem"],
+        "permissions": ["store.view_product", "store.view_productvariant"],
     }]},
     "icons": {
         "store.Product": "fas fa-box",
-        "store.ProductItem": "fas fa-barcode",
+        "store.ProductVariant": "fas fa-barcode",
         "store.Size": "fas fa-ruler",
         "store.SizeGroup": "fas fa-ruler-combined",
         "store.DeviceModel": "fas fa-mobile-alt",

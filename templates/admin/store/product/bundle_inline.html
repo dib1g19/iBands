@@ -5,7 +5,7 @@
             {% for variant in variant_bundles %}
                 <tr>
                     <th scope="row">
-                        <a href="{% url 'admin:store_productitem_change' variant.pk %}#items-in-this-bundle-tab">
+                        <a href="{% url 'admin:store_productvariant_change' variant.pk %}#items-in-this-bundle-tab">
                             {% with models=variant.device_models.all %}
                                 {% if models %}{{ models|join:", " }}{% endif %}
                                 {% if models and variant.size %} · {% endif %}

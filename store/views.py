@@ -48,7 +48,7 @@ from store.emails import delivery_payment_url, send_contact_notification_email, 
 from store.catalog.queries import family_cards, public_products
 from store.catalog.taxonomy import Taxonomy
 from store.inventory import (PurchaseOptions, UnavailableSelection, cart_quantity_limits, product_cart_context,
-                             order_packing, product_items, purchase_lines, record_packing_codes, validate_order_stock)
+                             order_packing, product_variants, purchase_lines, record_packing_codes, validate_order_stock)
 from store.location import PICKUP_ADDRESS, PICKUP_CITY, STORE_PHONE
 from store.prizes import (
     FREE_SHIPPING_THRESHOLD,
@@ -1468,7 +1468,7 @@ def index(request):
     ).prefetch_related("gallery_images", "colors").first() if band_of_the_week else None
     weekly_prices = {}
     if band_product:
-        inventory = PurchaseOptions(band_product, list(product_items().filter(product=band_product)))
+        inventory = PurchaseOptions(band_product, list(product_variants().filter(product=band_product)))
         weekly_prices = _product_prices(band_product, inventory.detail_context()["sku_data"])
 
     # --- Daily Spin (homepage wheel) ---
@@ -1627,7 +1627,7 @@ def band_of_the_week(request):
     ]
 
     future = deal.week_start > BandOfTheWeek._to_week_start(today)
-    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
+    inventory = PurchaseOptions(product, list(product_variants().filter(product=product)))
     variant_context = product_cart_context(inventory, session_cart(request))
     pricing = _product_prices(product, variant_context["sku_data"], model=inventory.single_model)
 
@@ -1823,7 +1823,7 @@ def product_detail(request, category_path, product_slug):
     if product is None:
         return redirect_old_product(request, category_path, product_slug)
 
-    inventory = PurchaseOptions(product, list(product_items().filter(product=product)))
+    inventory = PurchaseOptions(product, list(product_variants().filter(product=product)))
     variant_context = product_cart_context(inventory, session_cart(request))
     choices = variant_context["sku_data"]
     data = request.POST if request.method == "POST" else request.GET

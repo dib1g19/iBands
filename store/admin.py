@@ -21,7 +21,7 @@ from store.inventory_review import link_exact_matches
 from store.admin_helpers import order_product_label, product_path_label
 from customer.models import OFFICE_DELIVERY_METHODS
 from store.emails import send_card_payment_link
-from store.inventory import PurchaseOptions, UnavailableSelection, order_packing, product_items, record_packing_codes
+from store.inventory import PurchaseOptions, UnavailableSelection, order_packing, product_variants, record_packing_codes
 from store import views as checkout_views
 from store.prizes import apply_quoted_shipping
 from store.location import STORE_HOURS
@@ -144,7 +144,7 @@ class ProductAdmin(iBandsModelAdmin):
     )
     
     action_form = DuplicateProductForm
-    actions = ["duplicate_product", "generate_product_items_from_groups"]
+    actions = ["duplicate_product", "generate_product_variants_from_groups"]
 
     def get_urls(self):
         return [
@@ -162,7 +162,7 @@ class ProductAdmin(iBandsModelAdmin):
         return inventory_snapshots(self.admin_site, request)
 
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
-        if obj and obj.pk and self.admin_site.get_model_admin(store_models.ProductItem).has_view_or_change_permission(request):
+        if obj and obj.pk and self.admin_site.get_model_admin(store_models.ProductVariant).has_view_or_change_permission(request):
             context["variant_bundles"] = (
                 obj.items.filter(bundle_components__isnull=False).distinct().order_by("pk")
                 .select_related("size").prefetch_related("device_models", Prefetch(
@@ -175,7 +175,7 @@ class ProductAdmin(iBandsModelAdmin):
         formsets, inlines = super()._create_formsets(request, obj, change)
         by_model = {fs.model: fs for fs in formsets}
         if store_models.BundleComponent in by_model:
-            by_model[store_models.BundleComponent].variant_forms = by_model.get(store_models.ProductItem)
+            by_model[store_models.BundleComponent].variant_forms = by_model.get(store_models.ProductVariant)
         return formsets, inlines
 
     @admin.display(description="Base listing")
@@ -253,7 +253,7 @@ class ProductAdmin(iBandsModelAdmin):
                         product=new_product, image=shot.image, position=shot.position,
                     )
                 for item in product.items.all():
-                    copy = store_models.ProductItem.objects.create(
+                    copy = store_models.ProductVariant.objects.create(
                         product=new_product,
                         size=item.size,
                         quantity=0,
@@ -275,10 +275,10 @@ class ProductAdmin(iBandsModelAdmin):
         add_gallery_uploads(form.instance, form.cleaned_data.get("extra_images"))
         if (not change or {"name", "category", "colors"}.intersection(form.changed_data)
                 or any({"size", "device_models", "DELETE"}.intersection(inline.changed_data)
-                       for fs in formsets if fs.model is store_models.ProductItem for inline in fs.forms)):
+                       for fs in formsets if fs.model is store_models.ProductVariant for inline in fs.forms)):
             match_after_catalog_save(form.instance.pk)
 
-    def generate_product_items_from_groups(self, request, queryset):
+    def generate_product_variants_from_groups(self, request, queryset):
         created_total = 0
         for product in queryset.prefetch_related("model_groups__device_models", "size_group__sizes"):
             if product.inventory_item_id or product.bundle_components.exists():
@@ -304,13 +304,13 @@ class ProductAdmin(iBandsModelAdmin):
             if sizes and regular_models:
                 for size_obj, model_obj in cartesian_product(sizes, regular_models):
                     existing = (
-                        store_models.ProductItem.objects
+                        store_models.ProductVariant.objects
                         .filter(product=product, size=size_obj, device_models=model_obj)
                         .first()
                     )
                     if existing:
                         continue
-                    sku_obj = store_models.ProductItem.objects.create(product=product, size=size_obj)
+                    sku_obj = store_models.ProductVariant.objects.create(product=product, size=size_obj)
                     sku_obj.device_models.add(model_obj)
                     created_total += 1
                 # continue processing collapsing groups below
@@ -319,7 +319,7 @@ class ProductAdmin(iBandsModelAdmin):
             if sizes:
                 if not regular_models and not collapsing_groups:
                     for size_obj in sizes:
-                        _, created = store_models.ProductItem.objects.get_or_create(product=product, size=size_obj)
+                        _, created = store_models.ProductVariant.objects.get_or_create(product=product, size=size_obj)
                         if created:
                             created_total += 1
 
@@ -327,13 +327,13 @@ class ProductAdmin(iBandsModelAdmin):
             if not sizes and regular_models:
                 for model_obj in regular_models:
                     existing = (
-                        store_models.ProductItem.objects
+                        store_models.ProductVariant.objects
                         .filter(product=product, size=None, device_models=model_obj)
                         .first()
                     )
                     if existing:
                         continue
-                    sku_obj = store_models.ProductItem.objects.create(product=product, size=None)
+                    sku_obj = store_models.ProductVariant.objects.create(product=product, size=None)
                     sku_obj.device_models.add(model_obj)
                     created_total += 1
 
@@ -346,7 +346,7 @@ class ProductAdmin(iBandsModelAdmin):
                             continue
                         # If any SKU already exists with this size and any of these models, skip creating new one
                         existing = (
-                            store_models.ProductItem.objects
+                            store_models.ProductVariant.objects
                             .filter(product=product, size=size_obj, device_models__in=models_in_group)
                             .distinct()
                             .first()
@@ -355,7 +355,7 @@ class ProductAdmin(iBandsModelAdmin):
                             # Ensure it has all models in the group
                             existing.device_models.add(*models_in_group)
                             continue
-                        sku_obj = store_models.ProductItem.objects.create(product=product, size=size_obj)
+                        sku_obj = store_models.ProductVariant.objects.create(product=product, size=size_obj)
                         sku_obj.device_models.add(*models_in_group)
                         created_total += 1
 
@@ -366,7 +366,7 @@ class ProductAdmin(iBandsModelAdmin):
                     if not models_in_group:
                         continue
                     existing = (
-                        store_models.ProductItem.objects
+                        store_models.ProductVariant.objects
                         .filter(product=product, size=None, device_models__in=models_in_group)
                         .distinct()
                         .first()
@@ -374,13 +374,13 @@ class ProductAdmin(iBandsModelAdmin):
                     if existing:
                         existing.device_models.add(*models_in_group)
                         continue
-                    sku_obj = store_models.ProductItem.objects.create(product=product, size=None)
+                    sku_obj = store_models.ProductVariant.objects.create(product=product, size=None)
                     sku_obj.device_models.add(*models_in_group)
                     created_total += 1
 
         self.message_user(request, f"Generated {created_total} variants.")
 
-    generate_product_items_from_groups.short_description = "Generate variants from size and device groups"
+    generate_product_variants_from_groups.short_description = "Generate variants from size and device groups"
 
     class Media:
         js = ('assets/js/admin_char_count.js',)
@@ -516,7 +516,7 @@ class OrderItemPackingForm(forms.ModelForm):
     def save(self, commit=True):
         line = super().save(commit=False)
         if line.product_id and {"product", "model", "size"}.intersection(self.changed_data):
-            options = PurchaseOptions(line.product, list(product_items().filter(product_id=line.product_id)))
+            options = PurchaseOptions(line.product, list(product_variants().filter(product_id=line.product_id)))
             key = (line.size or None, line.model or None) if options.has_skus else (None, None)
             choice = options.choices.get(key)
             for field, value in order_packing([(line, line.product, choice)])[line.pk].items():
@@ -1105,11 +1105,11 @@ class StandaloneVariantForm(StockMappingForm):
         return product
 
 
-class ProductItemInline(admin.TabularInline):
+class ProductVariantInline(admin.TabularInline):
     show_change_link = True
     form = StockMappingForm
     formset = InventoryInlineFormSet
-    model = store_models.ProductItem
+    model = store_models.ProductVariant
     extra = 0
     readonly_fields = ["temporary_stock"]
     fields = ["inventory_item", "temporary_stock", "price_delta", "device_models", "size", "wrist_fit"]
@@ -1124,9 +1124,9 @@ class BundleFormSet(forms.BaseInlineFormSet):
         if not any(f.cleaned_data.get("item") and not f.cleaned_data.get("DELETE") for f in self.forms):
             return
         if self.instance.inventory_item_id:
-            label = "variant" if isinstance(self.instance, store_models.ProductItem) else "product"
+            label = "variant" if isinstance(self.instance, store_models.ProductVariant) else "product"
             raise forms.ValidationError(f"Clear the {label}’s single Item No. to use bundle components.")
-        if isinstance(self.instance, store_models.ProductItem):
+        if isinstance(self.instance, store_models.ProductVariant):
             return
         variants = self.variant_forms
         if variants is None:
@@ -1157,7 +1157,7 @@ class ProductBundleComponentInline(BundleComponentInline):
     template = "admin/store/product/bundle_inline.html"
 
 
-ProductAdmin.inlines = [GalleryInline, ProductItemInline, ProductBundleComponentInline]
+ProductAdmin.inlines = [GalleryInline, ProductVariantInline, ProductBundleComponentInline]
 
 
 @admin.register(store_models.DeviceModel)
@@ -1189,8 +1189,8 @@ class ModelGroupAdmin(iBandsModelAdmin):
     filter_horizontal = ["device_models"]
 
 
-@admin.register(store_models.ProductItem)
-class ProductItemAdmin(iBandsModelAdmin):
+@admin.register(store_models.ProductVariant)
+class ProductVariantAdmin(iBandsModelAdmin):
     form = StandaloneVariantForm
     inlines = [VariantBundleComponentInline]
     list_display = ["product", "product_number", "size", "device_models_display", "inventory_item", "temporary_stock", "price_delta"]

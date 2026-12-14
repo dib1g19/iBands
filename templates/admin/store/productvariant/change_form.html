@@ -1,0 +1,10 @@
+{% extends "admin/change_form.html" %}
+
+{% block form_top %}
+    {{ block.super }}
+    {% if original.product_id %}
+        {% if perms.store.view_product or perms.store.change_product %}
+            <p><a href="{% url 'admin:store_product_change' original.product_id %}" target="_blank" rel="noopener" title="Open product in a new tab">{{ original.product.product_no }} · {{ original.product.name }}</a></p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

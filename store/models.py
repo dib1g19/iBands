@@ -591,7 +591,7 @@ class Product(InventoryMapping):
 
 class BundleComponent(models.Model):
     product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
-    variant = models.ForeignKey("ProductItem", related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
+    variant = models.ForeignKey("ProductVariant", related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
     item = models.ForeignKey(InventoryItem, verbose_name="Item No.", on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField("Units per bundle", default=1)
 
@@ -1205,10 +1205,10 @@ class ModelGroup(models.Model):
         return self.name
 
 
-class ProductItem(InventoryMapping):
+class ProductVariant(InventoryMapping):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="items")
     size = models.ForeignKey(Size, on_delete=models.SET_NULL, null=True, blank=True, related_name="items")
-    device_models = models.ManyToManyField(DeviceModel, related_name="product_items", blank=True)
+    device_models = models.ManyToManyField(DeviceModel, related_name="product_variants", blank=True)
     quantity = models.PositiveIntegerField(default=0)
     wrist_fit = models.CharField(max_length=100, blank=True, help_text="Verified wrist circumference for this variant, including units.")
     price_delta = models.DecimalField(
@@ -1247,7 +1247,7 @@ class CatalogCodeAlias(models.Model):
     """Imported lookup for a retired website code. New products use their inventory links."""
     code = models.CharField(max_length=64)
     product = models.ForeignKey(Product, null=True, on_delete=models.CASCADE, related_name="former_codes")
-    variant = models.ForeignKey(ProductItem, null=True, on_delete=models.CASCADE, related_name="former_codes")
+    variant = models.ForeignKey(ProductVariant, null=True, on_delete=models.CASCADE, related_name="former_codes")
     was_item_no = models.BooleanField()
 
     class Meta:

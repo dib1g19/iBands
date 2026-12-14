@@ -4,7 +4,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from store.models import BundleComponent, DeviceModel, InventoryItem, Product, ProductItem, Size
+from store.models import BundleComponent, DeviceModel, InventoryItem, Product, ProductVariant, Size
 
 
 class InventoryListTests(TestCase):
@@ -17,9 +17,9 @@ class InventoryListTests(TestCase):
         cls.single.former_codes.create(code="0010-A", was_item_no=True)
         cls.group = Product.objects.create(name="Band", product_no="0020", stock=99)
         cls.group.former_codes.create(code="legacy", was_item_no=False)
-        cls.small = ProductItem.objects.create(product=cls.group, quantity=2)
+        cls.small = ProductVariant.objects.create(product=cls.group, quantity=2)
         cls.small.former_codes.create(code="0020-S", was_item_no=True)
-        cls.large = ProductItem.objects.create(product=cls.group, quantity=3)
+        cls.large = ProductVariant.objects.create(product=cls.group, quantity=3)
 
     def setUp(self):
         self.client.force_login(self.staff)
@@ -109,7 +109,7 @@ class InventoryListTests(TestCase):
         self.staff.is_superuser = False
         self.staff.save()
         self.staff.user_permissions.set(Permission.objects.filter(content_type__app_label="store",
-                                                                 codename__in=["view_product", "view_productitem"]))
+                                                                 codename__in=["view_product", "view_productvariant"]))
         self.assertEqual(self.client.post(url, post).status_code, 403)
         self.assertNotContains(self.client.get(url), "Link selected items")
 
@@ -123,7 +123,7 @@ class InventoryListTests(TestCase):
         key = f"{self.group.pk}:{self.small.pk}"
         self.client.post(url, {"action": "link_selected", "row": [key], f"original-{key}": self.small.previous_item_code,
                                f"selected-{key}": first.item_no})
-        ProductItem.objects.filter(pk=self.large.pk).update(inventory_item=first)
+        ProductVariant.objects.filter(pk=self.large.pk).update(inventory_item=first)
         self.small.former_codes.update(code="REVISED")
         all_manual = self.client.get(url, {"status": "manual"})
         self.assertEqual(all_manual.context["page"].paginator.count, 2)
@@ -133,8 +133,8 @@ class InventoryListTests(TestCase):
         self.assertNotContains(all_manual, "Before linking")
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.single.pk]))
         self.assertContains(all_manual, reverse("admin:store_product_change", args=[self.group.pk]))
-        self.assertContains(all_manual, reverse("admin:store_productitem_change", args=[self.small.pk]))
-        self.assertNotContains(all_manual, reverse("admin:store_productitem_change", args=[self.large.pk]))
+        self.assertContains(all_manual, reverse("admin:store_productvariant_change", args=[self.small.pk]))
+        self.assertNotContains(all_manual, reverse("admin:store_productvariant_change", args=[self.large.pk]))
         mine = self.client.get(url, {"status": "mine"})
         self.assertEqual([r["sku"] for r in mine.context["page"]], ["REVISED"])
         personal = self.client.get(url, {"status": "manual", "only_mine": "1"})
@@ -143,7 +143,7 @@ class InventoryListTests(TestCase):
         self.assertEqual(differences.context["page"].paginator.count, 3)
         self.assertContains(differences, "Product No. (inventory)")
         self.assertEqual(self.client.get(url, {"status": "mine", "q": "missing"}).context["page"].paginator.count, 0)
-        ProductItem.objects.filter(pk=self.small.pk).update(inventory_item=other)
+        ProductVariant.objects.filter(pk=self.small.pk).update(inventory_item=other)
         self.assertEqual(self.client.get(url, {"status": "mine"}).context["page"].paginator.count, 0)
 
     def test_manual_warning_survives_link_and_catalog_correction(self):
@@ -192,7 +192,7 @@ class InventoryListTests(TestCase):
         self.assertContains(page, f'<a href="{master}">Inventory List</a>', html=True)
         self.assertRedirects(self.client.post(edit, {"description": "Revised"}, follow=True), master)
         lookup = reverse("admin:autocomplete")
-        params = {"app_label": "store", "model_name": "productitem", "field_name": "inventory_item", "term": "BAND"}
+        params = {"app_label": "store", "model_name": "productvariant", "field_name": "inventory_item", "term": "BAND"}
         self.assertEqual(self.client.get(lookup, params).json()["results"][0]["id"], str(item.pk))
 
         self.staff.is_superuser = False
@@ -221,7 +221,7 @@ class InventoryListTests(TestCase):
     def test_database_guards_parent_mapping_but_allows_shared_items_and_legacy_codes(self):
         item = InventoryItem.objects.create(item_no="PACK")
         Product.objects.filter(pk=self.single.pk).update(inventory_item=item)
-        ProductItem.objects.filter(pk=self.small.pk).update(inventory_item=item)
+        ProductVariant.objects.filter(pk=self.small.pk).update(inventory_item=item)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Product.objects.filter(pk=self.group.pk).update(inventory_item=item)
             with connection.cursor() as cursor:
@@ -272,7 +272,7 @@ class InventoryListTests(TestCase):
     def test_variant_bundle_admin_and_review_protect_the_packing_list(self):
         item = InventoryItem.objects.create(item_no="GLASS")
         variant = self.small
-        url = reverse("admin:store_productitem_change", args=[variant.pk])
+        url = reverse("admin:store_productvariant_change", args=[variant.pk])
         data = {"product": variant.product_id, "bundle_components-TOTAL_FORMS": 1, "bundle_components-INITIAL_FORMS": 0,
                 "bundle_components-0-item": item.pk, "bundle_components-0-quantity": 2}
         self.assertContains(self.client.post(url, {**data, "inventory_item": item.pk}), "Clear the variant’s single Item No.")
@@ -284,7 +284,7 @@ class InventoryListTests(TestCase):
         self.assertContains(response, "Edit the items in this bundle on the variant.")
         self.assertContains(self.client.get(reverse("admin:store_inventory_list"), {"q": "GLASS"}), url)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            ProductItem.objects.filter(pk=variant.pk).update(inventory_item=item)
+            ProductVariant.objects.filter(pk=variant.pk).update(inventory_item=item)
             with connection.cursor() as cursor:
                 cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
@@ -298,7 +298,7 @@ class InventoryListTests(TestCase):
         url = reverse("admin:store_product_change", args=[self.group.pk])
         page = self.client.get(url)
         for variant, name, part in [(self.small, "iPhone 17", "2 × GLASS"), (self.large, "iPhone 17 Pro", "1 × CASE")]:
-            edit = reverse("admin:store_productitem_change", args=[variant.pk]) + "#items-in-this-bundle-tab"
+            edit = reverse("admin:store_productvariant_change", args=[variant.pk]) + "#items-in-this-bundle-tab"
             self.assertContains(page, f'<tr><th scope="row"><a href="{edit}">{name}</a></th>'
                                       f'<td><div><strong>{part}</strong></div></td></tr>', html=True)
         self.assertNotContains(self.client.get(reverse("admin:store_product_change", args=[self.single.pk])),
@@ -306,18 +306,18 @@ class InventoryListTests(TestCase):
 
     def test_inventory_links_shared_quantity_and_preserves_listing_code(self):
         band = InventoryItem.objects.create(item_no="SHBL20", description="Blue 20 mm", quantity=3, active=True)
-        ProductItem.objects.filter(pk=self.small.pk).update(inventory_item=band)
+        ProductVariant.objects.filter(pk=self.small.pk).update(inventory_item=band)
         Product.objects.filter(pk=self.single.pk).update(inventory_item=band)
         page = self.client.get(reverse("admin:store_inventory_list"), {"q": "SHBL20"})
         self.assertEqual([(r.item_no, r.quantity) for r in page.context["page"]], [("SHBL20", 3)])
         self.assertContains(page, reverse("admin:store_inventoryitem_change", args=[band.pk]), count=1)
-        self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
-        self.assertEqual(self.client.get(reverse("admin:store_productitem_changelist")).status_code, 200)
+        self.assertContains(page, reverse("admin:store_productvariant_change", args=[self.small.pk]))
+        self.assertEqual(self.client.get(reverse("admin:store_productvariant_changelist")).status_code, 200)
 
     def test_inventory_list_links_the_product_and_each_matching_variant(self):
         item = InventoryItem.objects.create(item_no="PACK")
         Product.objects.filter(pk=self.single.pk).update(inventory_item=item)
-        ProductItem.objects.filter(product=self.group).update(inventory_item=item)
+        ProductVariant.objects.filter(product=self.group).update(inventory_item=item)
         self.small.device_models.add(DeviceModel.objects.create(name="iPhone 17 Pro"),
                                      DeviceModel.objects.create(name="iPhone 18 Pro"))
         self.small.size = Size.objects.create(name="S/M")
@@ -329,11 +329,11 @@ class InventoryListTests(TestCase):
         BundleComponent.objects.create(variant=bundle_variant, item=item, quantity=2)
         urls = [
             ("store_product", self.group.pk, "0020 · Band"),
-            ("store_productitem", self.small.pk, "S/M · iPhone 17 Pro · iPhone 18 Pro"),
-            ("store_productitem", self.large.pk, "Large"),
+            ("store_productvariant", self.small.pk, "S/M · iPhone 17 Pro · iPhone 18 Pro"),
+            ("store_productvariant", self.large.pk, "Large"),
             ("store_product", self.single.pk, "0010 · Cable"),
             ("store_product", bundle.pk, "0030 · Two-pack"),
-            ("store_productitem", bundle_variant.pk, f"Variant #{bundle_variant.pk}"),
+            ("store_productvariant", bundle_variant.pk, f"Variant #{bundle_variant.pk}"),
         ]
         page = self.client.get(reverse("admin:store_inventory_list"), {"q": "PACK"})
         detail = self.client.get(reverse("admin:store_inventoryitem_change", args=[item.pk]))
@@ -343,17 +343,25 @@ class InventoryListTests(TestCase):
             self.assertNotContains(detail, f'href="{target}"')
 
     def test_variant_links_to_its_saved_product_when_staff_can_open_it(self):
-        edit = reverse("admin:store_productitem_change", args=[self.small.pk])
+        edit = reverse("admin:store_productvariant_change", args=[self.small.pk])
         target = reverse("admin:store_product_change", args=[self.group.pk])
-        link = (f'<a class="ml-2" href="{target}" target="_blank" rel="noopener" '
-                'title="Open product in a new tab">Open product</a>')
+        link = (f'<a href="{target}" target="_blank" rel="noopener" '
+                'title="Open product in a new tab">0020 · Band</a>')
         self.assertContains(self.client.get(edit), link, html=True)
-        self.assertNotContains(self.client.get(reverse("admin:store_productitem_add")), "Open product</a>")
+        self.assertNotContains(self.client.get(reverse("admin:store_productvariant_add")), link, html=True)
         self.staff.is_superuser = False
         self.staff.save()
         permissions = Permission.objects.filter(content_type__app_label="store")
-        self.staff.user_permissions.set(permissions.filter(codename="view_productitem"))
-        self.assertNotContains(self.client.get(edit), "Open product</a>")
+        self.staff.user_permissions.set(permissions.filter(codename="view_productvariant"))
+        self.assertNotContains(self.client.get(edit), link, html=True)
         for permission in ["view_product", "change_product"]:
-            self.staff.user_permissions.set(permissions.filter(codename__in=["view_productitem", permission]))
+            self.staff.user_permissions.set(permissions.filter(codename__in=["view_productvariant", permission]))
             self.assertContains(self.client.get(edit), link, html=True)
+
+    def test_old_variant_bookmarks_and_forms_keep_the_target_and_filters(self):
+        for suffix in ["", "add/", f"{self.small.pk}/change/", f"{self.small.pk}/history/"]:
+            suffix += "?_changelist_filters=product%3D20"
+            for method in [self.client.get, self.client.post]:
+                result = method(f"/admin/store/productitem/{suffix}")
+                self.assertRedirects(result, f"/admin/store/productvariant/{suffix}", status_code=308,
+                                     fetch_redirect_response=False)

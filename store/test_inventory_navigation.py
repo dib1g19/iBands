@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from store.inventory_navigation import excel_shortcuts, save_shortcuts
-from store.models import BundleComponent, InventoryItem, Product, ProductItem
+from store.models import BundleComponent, InventoryItem, Product, ProductVariant
 
 
 class InventoryNavigationTests(TestCase):
@@ -22,7 +22,7 @@ class InventoryNavigationTests(TestCase):
         cls.glass = InventoryItem.objects.create(group_no="70101", item_no="GLASS", make="iPad", item_type="Protector")
         cls.new = InventoryItem.objects.create(group_no="79901", item_no="NEW")
         product = Product.objects.create(product_no="P", name="Case")
-        ProductItem.objects.create(product=product, inventory_item=cls.case)
+        ProductVariant.objects.create(product=product, inventory_item=cls.case)
         bundle = Product.objects.create(product_no="B", name="Bundle")
         BundleComponent.objects.create(product=bundle, item=cls.glass, quantity=2)
         Product.objects.create(product_no="N", name="Sample", inventory_item=cls.new)
@@ -61,7 +61,7 @@ class InventoryNavigationTests(TestCase):
 
     def test_inventory_links_to_all_product_choices_missing_an_item_number(self):
         simple = Product.objects.create(product_no="S", name="Unlinked simple")
-        variant = ProductItem.objects.create(product=Product.objects.get(product_no="P"))
+        variant = ProductVariant.objects.create(product=Product.objects.get(product_no="P"))
         Product.objects.create(product_no="M", name="Mystery", is_mystery_box=True)
         inventory = self.client.get(self.url)
         upload = reverse("admin:store_inventory_snapshots")

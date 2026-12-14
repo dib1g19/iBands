@@ -24,7 +24,7 @@ MENU_SECTIONS = [
             "product match review",
             "store.inventoryitem",
             "store.product",
-            "store.productitem",
+            "store.productvariant",
             "store.category",
             "store.categorylink",
             "store.gallery",

@@ -6,7 +6,7 @@
 
 Shop, sale, category, and category `/all/` listings share the Django views in `store/catalog/` and the templates in `templates/store/catalog/`. The listing URLs serve full pages for ordinary GET requests and result fragments for HTMX requests. Search, filters, sorting, and pagination work through GET forms and links with JavaScript disabled. Autocomplete uses the scoped `/catalog/suggestions/` JSON endpoint, displays up to 10 suggestions on desktop and 7 on mobile, and lets shoppers submit their typed search from the dropdown.
 
-Device and size facets use existing `ProductItem` combinations. Each facet counts distinct products matching the listing, search, and other selected filters. A combined device and size selection must match one variant. Stock quantity does not affect compatibility. Public product cards have no stock label or availability filter, and old `in_stock` parameters are ignored. Variant availability and pricing remain visible on product pages and are validated in the cart and checkout.
+Device and size facets use existing `ProductVariant` combinations. Each facet counts distinct products matching the listing, search, and other selected filters. A combined device and size selection must match one variant. Stock quantity does not affect compatibility. Public product cards have no stock label or availability filter, and old `in_stock` parameters are ignored. Variant availability and pricing remain visible on product pages and are validated in the cart and checkout.
 
 Keep `CATALOG_INDEXABLE_ALL_PATHS` empty until the existing organic landing pages are confirmed. Enter the approved category paths as a comma-separated list.
 

@@ -14,6 +14,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from ibands_site.admin import iBandsModelAdmin
+from store import bought_admin  # Registers supplier orders and their report views.
 from store import models as store_models
 from store.admin_forms import CategoryAdminForm, DuplicateProductForm
 from store.inventory_admin import inventory_list, inventory_snapshots

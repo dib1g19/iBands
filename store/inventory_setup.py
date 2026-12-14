@@ -133,7 +133,7 @@ def _product_setup(site, request):
     if not group or stage not in ("start", "edit", "preview", "save"):
         raise ValidationError("Select Set up product beside an inventory row.")
     saving = stage == "save"
-    items_qs = InventoryItem.objects.filter(group_no=group)
+    items_qs = InventoryItem.objects.filter(group_no=group, historical_only=False)
     products = Product.objects.filter(product_no=group)
     if saving:
         items_qs = items_qs.select_for_update()

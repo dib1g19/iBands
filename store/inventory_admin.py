@@ -78,7 +78,7 @@ def link_review_item(site, request, data):
     number = data.get("item_no", "").strip()
     if not number:
         raise ValidationError("Choose or enter the Item No. that staff pack.")
-    items = list(InventoryItem.objects.select_for_update().filter(item_no__iexact=number).order_by("pk")[:2])
+    items = list(InventoryItem.objects.select_for_update().filter(item_no__iexact=number, historical_only=False).order_by("pk")[:2])
     if len(items) != 1:
         raise ValidationError(f"Could not identify one inventory item for {number}. Check the Item No. in Inventory List.")
     item = items[0]
@@ -336,7 +336,7 @@ class InventoryItemAdmin(iBandsModelAdmin):
     search_fields = ["item_no", "description", "group_no", "make", "item_type", "color", "size"]
     list_display = ["item_no", "description", "group_no", "temporary_stock"]
     readonly_fields = ["item_no", "group_no", "make", "item_type", "color", "size", "excel_balance",
-                       "snapshot_date", "temporary_stock"]
+                       "snapshot_date", "temporary_stock", "historical_only"]
     exclude = ["quantity", "active"]
 
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):

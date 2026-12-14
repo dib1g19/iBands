@@ -1,0 +1,8 @@
+{% extends "admin/bought/base.html" %}
+{% block report %}
+<p>Checkout uses the temporary stock of 10. Purchase receipts and corrections here form the stock history for reconciliation.</p>
+{% if perms.store.add_stockmovement %}<details {% if form.errors %}open{% endif %}><summary>Record a stock correction</summary><form method="post">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary">Record correction</button></form></details>{% endif %}
+<form method="get" class="my-3"><label>Item No. <input name="q" value="{{ q }}"></label> <button>Search</button></form>
+<table class="table table-sm"><thead><tr><th>Effective date</th><th>Item No.</th><th>Type</th><th>Change</th><th>Reason</th><th>Recorded by</th></tr></thead><tbody>
+{% for m in page %}<tr><td>{{ m.effective_date }}</td><td>{{ m.item.item_no }}</td><td>{{ m.get_kind_display }}</td><td>{{ m.delta }}</td><td>{% if m.receipt_line_id %}<a href="{% url 'admin:bought_receipt' m.receipt_line.receipt.order_id m.receipt_line.receipt_id %}">{{ m.reason }}</a>{% else %}{{ m.reason }}{% if m.reversal_of_id %} · reverses #{{ m.reversal_of_id }}{% endif %}{% endif %}</td><td>{{ m.staff }}</td></tr>{% empty %}<tr><td colspan="6">No stock movements.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

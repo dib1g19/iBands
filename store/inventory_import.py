@@ -25,7 +25,7 @@ def inventory_description(make, kind, color, size):
     return " ".join(filter(None, (make, kind, color, size)))[:180]
 
 
-def table_bounds(archive, sheet):
+def table_bounds(archive, sheet, name="InventoryList", minimum_columns=len(HEADERS)):
     # Streaming worksheets omit table metadata. Read just this sheet's Excel table definition.
     rels_path = get_rels_path(sheet._worksheet_path)
     if rels_path in archive.namelist():
@@ -33,13 +33,13 @@ def table_bounds(archive, sheet):
             if rel.TargetMode == "External":
                 continue
             table = ElementTree.fromstring(archive.read(rel.target))
-            if table.get("displayName") == "InventoryList":
+            if table.get("displayName") == name:
                 left, top, right, bottom = range_boundaries(table.attrib["ref"])
                 bottom -= int(table.get("totalsRowCount", 0))
-                if right - left + 1 < len(HEADERS) or bottom < top:
-                    raise ValidationError("The InventoryList table is incomplete.")
+                if right - left + 1 < minimum_columns or bottom < top:
+                    raise ValidationError(f"The {name} table is incomplete.")
                 return left, top, bottom
-    raise ValidationError("The Inventory List worksheet needs a table named InventoryList.")
+    raise ValidationError(f"The {sheet.title} worksheet needs a table named {name}.")
 
 
 def read_rows(sheet, left, top, bottom, snapshot_date):

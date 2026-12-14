@@ -1,0 +1,9 @@
+{% extends "admin/bought/base.html" %}
+{% block report %}
+<p><a href="{% url 'admin:store_purchaseorder_change' order.pk %}">{{ order }}</a> · {{ receipt.received_on|date:"Y-m-d" }} · Recorded by {{ receipt.staff }}</p>
+{% if receipt.notes %}<p>{{ receipt.notes }}</p>{% endif %}
+<table class="table table-sm"><thead><tr><th>Item No.</th><th>Received</th></tr></thead><tbody>
+{% for line in lines %}<tr><td>{{ line.order_line.inventory_item }}</td><td>{{ line.quantity }}</td></tr>{% endfor %}</tbody></table>
+{% if receipt.reversed_at %}<p>Reversed {{ receipt.reversed_at }}</p>
+{% elif perms.store.change_purchasereceipt and not order.history_group %}<details {% if form.errors %}open{% endif %}><summary>Reverse this delivery</summary><form method="post">{% csrf_token %}{{ form.as_p }}<button class="btn btn-outline-danger">Record reversal</button></form></details>{% endif %}
+{% endblock %}

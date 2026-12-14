@@ -1,0 +1,10 @@
+{% extends "admin/change_list.html" %}
+{% block content %}
+<div class="col-12 mb-2">
+    <p>Excel is the entry point until Sales moves over. Staff-entered orders here are for testing.</p>
+    {% if perms.store.view_boughtpreview %}<a class="btn btn-outline-primary" href="{% url 'admin:bought_preview' %}">Excel history</a>
+    <a class="btn btn-outline-primary" href="{% url 'admin:bought_reconcile' %}">Reconcile by Item No.</a>{% endif %}
+    {% if perms.store.view_stockmovement %}<a class="btn btn-outline-primary" href="{% url 'admin:bought_movements' %}">Stock history</a>{% endif %}
+</div>
+{{ block.super }}
+{% endblock %}

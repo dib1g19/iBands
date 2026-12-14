@@ -31,6 +31,11 @@ MENU_SECTIONS = [
         ],
     },
     {
+        "name": "Reports",
+        "icon": "fas fa-book",
+        "items": ["store.purchaseorder", "store.supplier"],
+    },
+    {
         "name": "Options",
         "icon": "fas fa-sliders",
         "items": [
@@ -113,6 +118,8 @@ def admin_menu_sections(side_menu_list):
             key = _menu_key(item)
             if not key or key in by_key:
                 continue
+            if key == "store.purchaseorder":
+                item = {**item, "name": "Bought Report"}
             by_key[key] = item
             ordered.append(key)
 

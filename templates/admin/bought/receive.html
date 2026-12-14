@@ -1,0 +1,8 @@
+{% extends "admin/bought/base.html" %}
+{% block report %}
+<h2 class="h5">{{ order }}</h2>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+<table class="table table-sm"><thead><tr><th>Order line</th><th>Outstanding</th><th>Received now</th></tr></thead><tbody>
+{% for line,left,value in rows %}<tr><td>{{ line.inventory_item }}</td><td>{{ left }}</td><td><input aria-label="Received for {{ line.inventory_item.item_no }}" type="number" step="1" min="0" max="{{ left }}" name="qty_{{ line.pk }}" value="{{ value }}"></td></tr>{% endfor %}
+</tbody></table><button class="btn btn-primary">Post delivery</button></form>
+{% endblock %}

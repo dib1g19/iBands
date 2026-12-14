@@ -291,12 +291,107 @@ class InventoryItem(models.Model):
     item_type = models.CharField("Type", max_length=100, blank=True, db_default="")
     color = models.CharField(max_length=100, blank=True, db_default="")
     size = models.CharField(max_length=100, blank=True, db_default="")
+    historical_only = models.BooleanField("Retired inventory-only item", default=False, db_default=False)
     excel_balance = models.IntegerField("Excel balance", null=True, editable=False)
     snapshot_date = models.DateField(null=True, editable=False)
     active = models.BooleanField(default=False, db_default=False, editable=False)
 
     def __str__(self):
         return f"{self.item_no} — {self.description}"
+
+
+class Supplier(models.Model):
+    name = models.CharField(max_length=180, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class BoughtPreview(models.Model):
+    """The current workbook preview is replaced atomically on refresh."""
+    filename = models.CharField(max_length=255)
+    refreshed_at = models.DateTimeField(auto_now=True)
+    revision = models.UUIDField()
+    inventory_bought = models.JSONField(default=dict)
+
+
+class BoughtHistoryRow(models.Model):
+    source_key = models.CharField(max_length=64, unique=True)
+    row_number = models.PositiveIntegerField()
+    present = models.BooleanField(default=True)
+    original = models.JSONField()
+    inventory_item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, null=True)
+    # Only explicit staff decisions live here. The original workbook cells stay intact.
+    review = models.JSONField(default=dict)
+    correction = models.ForeignKey("StockMovement", on_delete=models.PROTECT, null=True, related_name="+")
+
+    def __str__(self):
+        return f"Row {self.row_number} · {self.original['item_no']}"
+
+
+class PurchaseOrder(models.Model):
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True)
+    reference = models.CharField(max_length=180)
+    order_date = models.DateField()
+    marketplace = models.CharField(max_length=100, blank=True)
+    currency = models.CharField("Purchase currency", max_length=3)
+    total_paid_eur = models.DecimalField("Total paid in EUR", max_digits=16, decimal_places=2, null=True)
+    notes = models.TextField(blank=True)
+    history_group = models.CharField(max_length=200, blank=True, editable=False)
+    history_digest = models.CharField(max_length=64, blank=True, editable=False)
+    superseded = models.BooleanField(default=False, editable=False)
+
+    class Meta:
+        ordering = ["-order_date", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["supplier", "reference"], condition=models.Q(history_group=""),
+                                    name="unique_supplier_purchase_reference"),
+            models.UniqueConstraint(fields=["history_group"], condition=~models.Q(history_group="") & models.Q(superseded=False),
+                                    name="unique_current_bought_group"),
+        ]
+
+    def __str__(self):
+        return self.reference
+
+
+class PurchaseOrderLine(models.Model):
+    order = models.ForeignKey(PurchaseOrder, related_name="lines", on_delete=models.CASCADE)
+    inventory_item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, verbose_name="Item No.")
+    quantity = models.PositiveIntegerField("Quantity ordered")
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=8, null=True)
+    notes = models.TextField(blank=True)
+    history_row = models.ForeignKey(BoughtHistoryRow, on_delete=models.PROTECT, null=True, editable=False)
+
+    @property
+    def goods_value(self):
+        return None if self.unit_cost is None else self.unit_cost * self.quantity
+
+    def __str__(self):
+        return f"{self.inventory_item.item_no} × {self.quantity}"
+
+
+class PurchaseReceipt(models.Model):
+    order = models.ForeignKey(PurchaseOrder, related_name="receipts", on_delete=models.PROTECT)
+    received_on = models.DateField()
+    staff = models.ForeignKey(user_models.User, on_delete=models.PROTECT)
+    notes = models.TextField(blank=True)
+    request_key = models.UUIDField(unique=True, editable=False)
+    reversed_at = models.DateTimeField(null=True, editable=False)
+
+    def __str__(self):
+        return f"{self.order} · {self.received_on}"
+
+
+class PurchaseReceiptLine(models.Model):
+    receipt = models.ForeignKey(PurchaseReceipt, related_name="lines", on_delete=models.PROTECT)
+    order_line = models.ForeignKey(PurchaseOrderLine, related_name="deliveries", on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField("Quantity received")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["receipt", "order_line"], name="unique_line_per_delivery"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="receipt_quantity_positive"),
+        ]
 
 
 class StockMovement(models.Model):
@@ -311,6 +406,10 @@ class StockMovement(models.Model):
     staff = models.ForeignKey(user_models.User, on_delete=models.PROTECT, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     reference = models.UUIDField(unique=True)
+
+    effective_date = models.DateField(default=timezone.localdate)
+    receipt_line = models.OneToOneField(PurchaseReceiptLine, on_delete=models.PROTECT, null=True, related_name="movement")
+    reversal_of = models.OneToOneField("self", on_delete=models.PROTECT, null=True, related_name="reversal")
 
     def __str__(self):
         return f"{self.item} ({self.delta:+d})"
@@ -327,7 +426,7 @@ class InventoryMapping(models.Model):
         return TEMPORARY_STOCK
 
     inventory_item = models.ForeignKey(
-        InventoryItem, verbose_name="Item No.", blank=True, null=True,
+        InventoryItem, limit_choices_to={"historical_only": False}, verbose_name="Item No.", blank=True, null=True,
         on_delete=models.PROTECT, related_name="+",
         help_text="Select the item from the Inventory List.",
     )
@@ -592,7 +691,7 @@ class Product(InventoryMapping):
 class BundleComponent(models.Model):
     product = models.ForeignKey(Product, related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
     variant = models.ForeignKey("ProductVariant", related_name="bundle_components", on_delete=models.CASCADE, null=True, blank=True)
-    item = models.ForeignKey(InventoryItem, verbose_name="Item No.", on_delete=models.PROTECT)
+    item = models.ForeignKey(InventoryItem, verbose_name="Item No.", on_delete=models.PROTECT, limit_choices_to={"historical_only": False})
     quantity = models.PositiveIntegerField("Units per bundle", default=1)
 
     class Meta:

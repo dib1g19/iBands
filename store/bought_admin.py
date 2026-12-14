@@ -130,7 +130,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     inlines = [PurchaseLineInline]
     list_display = ["reference", "supplier", "order_date", "currency", "total_paid_eur", "source"]
     list_select_related = ["supplier"]
-    list_filter = [OrderVersionFilter, "supplier", "currency"]
+    list_filter = [OrderVersionFilter, "supplier", "marketplace", "currency"]
     search_fields = ["reference", "supplier__name", "lines__inventory_item__item_no"]
     autocomplete_fields = ["supplier"]
     change_list_template = "admin/bought/orders.html"

@@ -16,7 +16,7 @@ from django.utils.html import format_html
 
 from ibands_site.admin import iBandsModelAdmin
 from store.inventory_import import MAX_FILE_MB, refresh_inventory
-from store.inventory_setup import product_setup
+from store.inventory_setup import product_setup, variant_label
 from store.inventory_navigation import browse_inventory
 from store.inventory_review import listing_review
 from store.models import TEMPORARY_STOCK, BundleComponent, InventorySnapshot, InventoryItem, Product, ProductItem
@@ -194,6 +194,35 @@ def inventory_snapshots(site, request):
     })
 
 
+def attach_linked_products(items, *, show_products=True, show_variants=True):
+    item_ids = [item.pk for item in items]
+    links = defaultdict(dict)
+
+    def add(item_id, product, variant=None):
+        if show_products or variant is not None:
+            choices = links[item_id].setdefault(product, [])
+            if variant is not None and show_variants:
+                choices.append((variant.pk, variant_label(variant)))
+
+    if show_products:
+        for product in Product.objects.filter(inventory_item_id__in=item_ids).only("name", "product_no", "inventory_item_id"):
+            add(product.inventory_item_id, product)
+    variants = (ProductItem.objects.filter(inventory_item_id__in=item_ids).select_related("product", "size")
+                .only("inventory_item_id", "product__name", "product__product_no", "size__name"))
+    for variant in variants.prefetch_related("device_models").order_by("product_id", "pk"):
+        add(variant.inventory_item_id, variant.product, variant)
+    components = (BundleComponent.objects.filter(item_id__in=item_ids)
+                  .select_related("product", "variant__product", "variant__size")
+                  .only("item_id", "product__name", "product__product_no", "variant__product__name",
+                        "variant__product__product_no", "variant__size__name"))
+    for component in components.prefetch_related("variant__device_models").order_by("pk"):
+        product = component.product if component.product_id else component.variant.product
+        add(component.item_id, product, component.variant)
+
+    for item in items:
+        item.linked_products = links[item.pk].items()
+
+
 def inventory_list(site, request, *, review=False):
     if not request.user.has_perms(CATALOG_VIEW_PERMISSIONS):
         raise PermissionDenied
@@ -291,17 +320,7 @@ def inventory_list(site, request, *, review=False):
                     row["suggestion"] = row["candidates"][0]
     else:
         items = list(page)
-        ids = [i.pk for i in items]
-        links = defaultdict(list)
-        for p in Product.objects.filter(inventory_item_id__in=ids):
-            links[p.inventory_item_id].append((p, None))
-        for v in ProductItem.objects.filter(inventory_item_id__in=ids).select_related("product", "size"):
-            links[v.inventory_item_id].append((v.product, v))
-        for component in BundleComponent.objects.filter(item_id__in=ids).select_related("product", "variant__product", "variant__size"):
-            listing = component.product if component.product_id else component.variant.product
-            links[component.item_id].append((listing, component.variant))
-        for item in items:
-            item.listings = links[item.pk]
+        attach_linked_products(items)
         page.object_list = items
     return TemplateResponse(request, "admin/inventory_list.html", {
         "navigation": navigation,
@@ -321,6 +340,17 @@ class InventoryItemAdmin(iBandsModelAdmin):
     readonly_fields = ["item_no", "group_no", "make", "item_type", "color", "size", "excel_balance",
                        "snapshot_date", "temporary_stock"]
     exclude = ["quantity", "active"]
+
+    def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
+        if obj:
+            context["title"] = f"Inventory item · {obj.item_no}"
+            products = self.admin_site.get_model_admin(Product).has_view_permission(request)
+            variants = self.admin_site.get_model_admin(ProductItem).has_view_permission(request)
+            context["show_product_links"] = products
+            context["show_linked_products"] = products or variants
+            if products or variants:
+                attach_linked_products([obj], show_products=products, show_variants=variants)
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     def has_module_permission(self, request):
         # Catalog staff use Inventory List. Item-only staff retain their model list.

@@ -1,7 +1,18 @@
 {% extends "admin/change_form.html" %}
 {% load i18n %}
 
-{% block content_title %}{{ original.item_no }}{% endblock %}
+{% block content_title %}{{ opts.verbose_name|capfirst }}{% endblock %}
+
+{% block form_top %}
+    {{ block.super }}
+    <p class="h5 mb-3">{{ original.item_no }}{% if original.description %} · {{ original.description }}{% endif %}</p>
+    {% if show_linked_products %}
+        <section class="mb-3" aria-labelledby="linked-products-heading">
+            <h4 class="h6" id="linked-products-heading">Linked products and variants</h4>
+            {% include "admin/_inventory_product_links.html" with groups=original.linked_products show_product_links=show_product_links empty_label="No linked products or variants." only %}
+        </section>
+    {% endif %}
+{% endblock %}
 
 {% block breadcrumbs %}
     {% if perms.store.view_product and perms.store.view_productitem %}

@@ -1,8 +1,20 @@
 {% extends "admin/base_site.html" %}
+{% load static %}
+{% block bodyclass %}{{ block.super }} inventory-setup{% endblock %}
+{% block extrastyle %}
+    {{ block.super }}
+    {% if rows and not simple and not preview %}
+        <link rel="stylesheet" href="{% static 'vendor/select2/css/select2.min.css' %}">
+        <style>
+            .inventory-setup .select2-dropdown { min-width: 0; }
+            .inventory-setup .select2-results > .select2-results__options { max-height: min(20rem, 45vh); }
+        </style>
+    {% endif %}
+{% endblock %}
 {% block content_title %}{{ title }} · {{ group }}{% endblock %}
 {% block content %}
 <div class="col-12">
-    <form method="post" class="card card-body">
+    <form method="post" class="card card-body" id="product-setup">
         {% csrf_token %}
         <input type="hidden" name="group" value="{{ group }}">
         <input type="hidden" name="state" value="{{ state }}">
@@ -48,4 +60,17 @@
         </div>
     </form>
 </div>
+{% endblock %}
+{% block extrajs %}
+    {{ block.super }}
+    {% if rows and not simple and not preview %}
+        <script src="{% static 'vendor/select2/js/select2.min.js' %}"></script>
+        <script>
+            jQuery("#product-setup select[multiple]").select2({
+                placeholder: "Search for a model",
+                closeOnSelect: false,
+                width: "100%"
+            });
+        </script>
+    {% endif %}
 {% endblock %}

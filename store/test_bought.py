@@ -140,6 +140,7 @@ class BoughtTests(TestCase):
         self.assertEqual(PurchaseReceipt.objects.count(), 2)
         self.assertEqual(StockMovement.objects.count(), 3)
         imported = PurchaseOrder.objects.get(history_group="Ali Baba 1")
+        self.assertEqual(imported.supplier.name, "Coolyep")
         self.assertEqual(imported.total_paid_eur, Decimal("6.60"))
         self.assertEqual(
             sum(order_costs(list(imported.lines.select_related("history_row")), imported).values()),

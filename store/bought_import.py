@@ -293,10 +293,12 @@ def apply_group(ref, group, staff, signature):
     sample = group[0]
     net = [imported_net(e["row"]) for e in group]
     total = sum(net).quantize(CENT, rounding=ROUND_HALF_UP) if None not in net else None
-    # Number-only Alibaba labels identify an order but do not identify its supplier.
-    name = re.fullmatch(r"ali\s*baba\s+([A-Za-z]+)(?:\s+\d+)?", sample["row"].original["label"] or "", re.I)
-    supplier = Supplier.objects.get_or_create(name=name[1])[0] if name else None
-    label = sample["row"].original["label"] or ""
+    label = (sample["row"].original["label"] or "").strip()
+    named = re.fullmatch(r"ali\s*baba\s+([A-Za-z]+)(?:\s+\d+)?", label, re.I)
+    supplier_name = named[1] if named else None
+    if re.fullmatch(r"ali\s*baba\s+(?:[1-9]|10|11)", label, re.I):
+        supplier_name = "Coolyep"
+    supplier = Supplier.objects.get_or_create(name=supplier_name)[0] if supplier_name else None
     marketplace = (
         "Alibaba"
         if re.match(r"ali\s*baba", label, re.I)

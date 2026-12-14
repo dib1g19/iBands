@@ -194,19 +194,17 @@ def inventory_snapshots(site, request):
     })
 
 
-def attach_linked_products(items, *, show_products=True, show_variants=True):
+def attach_linked_products(items):
     item_ids = [item.pk for item in items]
     links = defaultdict(dict)
 
     def add(item_id, product, variant=None):
-        if show_products or variant is not None:
-            choices = links[item_id].setdefault(product, [])
-            if variant is not None and show_variants:
-                choices.append((variant.pk, variant_label(variant)))
+        choices = links[item_id].setdefault(product, [])
+        if variant is not None:
+            choices.append((variant.pk, variant_label(variant)))
 
-    if show_products:
-        for product in Product.objects.filter(inventory_item_id__in=item_ids).only("name", "product_no", "inventory_item_id"):
-            add(product.inventory_item_id, product)
+    for product in Product.objects.filter(inventory_item_id__in=item_ids).only("name", "product_no", "inventory_item_id"):
+        add(product.inventory_item_id, product)
     variants = (ProductItem.objects.filter(inventory_item_id__in=item_ids).select_related("product", "size")
                 .only("inventory_item_id", "product__name", "product__product_no", "size__name"))
     for variant in variants.prefetch_related("device_models").order_by("product_id", "pk"):
@@ -344,12 +342,6 @@ class InventoryItemAdmin(iBandsModelAdmin):
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
         if obj:
             context["title"] = f"Inventory item · {obj.item_no}"
-            products = self.admin_site.get_model_admin(Product).has_view_permission(request)
-            variants = self.admin_site.get_model_admin(ProductItem).has_view_permission(request)
-            context["show_product_links"] = products
-            context["show_linked_products"] = products or variants
-            if products or variants:
-                attach_linked_products([obj], show_products=products, show_variants=variants)
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def has_module_permission(self, request):

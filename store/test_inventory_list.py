@@ -188,7 +188,7 @@ class InventoryListTests(TestCase):
         page = self.client.get(edit)
         self.assertContains(page, '<h3 class="mb-0">Inventory item</h3>', html=True)
         self.assertContains(page, "BAND · Band")
-        self.assertContains(page, "No linked products or variants.")
+        self.assertNotContains(page, "Linked products and variants")
         self.assertContains(page, f'<a href="{master}">Inventory List</a>', html=True)
         self.assertRedirects(self.client.post(edit, {"description": "Revised"}, follow=True), master)
         lookup = reverse("admin:autocomplete")
@@ -314,12 +314,14 @@ class InventoryListTests(TestCase):
         self.assertContains(page, reverse("admin:store_productitem_change", args=[self.small.pk]))
         self.assertEqual(self.client.get(reverse("admin:store_productitem_changelist")).status_code, 200)
 
-    def test_inventory_row_and_detail_link_the_product_and_each_matching_variant(self):
+    def test_inventory_list_links_the_product_and_each_matching_variant(self):
         item = InventoryItem.objects.create(item_no="PACK")
         Product.objects.filter(pk=self.single.pk).update(inventory_item=item)
         ProductItem.objects.filter(product=self.group).update(inventory_item=item)
         self.small.device_models.add(DeviceModel.objects.create(name="iPhone 17 Pro"),
                                      DeviceModel.objects.create(name="iPhone 18 Pro"))
+        self.small.size = Size.objects.create(name="S/M")
+        self.small.save(update_fields=["size"])
         self.large.size = Size.objects.create(name="Large")
         self.large.save(update_fields=["size"])
         bundle = Product.objects.create(product_no="0030", name="Two-pack")
@@ -327,27 +329,31 @@ class InventoryListTests(TestCase):
         BundleComponent.objects.create(variant=bundle_variant, item=item, quantity=2)
         urls = [
             ("store_product", self.group.pk, "0020 · Band"),
-            ("store_productitem", self.small.pk, "iPhone 17 Pro · iPhone 18 Pro"),
+            ("store_productitem", self.small.pk, "S/M · iPhone 17 Pro · iPhone 18 Pro"),
             ("store_productitem", self.large.pk, "Large"),
             ("store_product", self.single.pk, "0010 · Cable"),
             ("store_product", bundle.pk, "0030 · Two-pack"),
             ("store_productitem", bundle_variant.pk, f"Variant #{bundle_variant.pk}"),
         ]
-        detail = reverse("admin:store_inventoryitem_change", args=[item.pk])
-        for page in [self.client.get(reverse("admin:store_inventory_list"), {"q": "PACK"}), self.client.get(detail)]:
-            for model, pk, label in urls:
-                target = reverse(f"admin:{model}_change", args=[pk])
-                self.assertContains(page, f'<a href="{target}">{label}</a>', html=True, count=1)
+        page = self.client.get(reverse("admin:store_inventory_list"), {"q": "PACK"})
+        detail = self.client.get(reverse("admin:store_inventoryitem_change", args=[item.pk]))
+        for model, pk, label in urls:
+            target = reverse(f"admin:{model}_change", args=[pk])
+            self.assertContains(page, f'<a href="{target}">{label}</a>', html=True, count=1)
+            self.assertNotContains(detail, f'href="{target}"')
 
+    def test_variant_links_to_its_saved_product_when_staff_can_open_it(self):
+        edit = reverse("admin:store_productitem_change", args=[self.small.pk])
+        target = reverse("admin:store_product_change", args=[self.group.pk])
+        link = (f'<a class="ml-2" href="{target}" target="_blank" rel="noopener" '
+                'title="Open product in a new tab">Open product</a>')
+        self.assertContains(self.client.get(edit), link, html=True)
+        self.assertNotContains(self.client.get(reverse("admin:store_productitem_add")), "Open product</a>")
         self.staff.is_superuser = False
         self.staff.save()
-        for allowed, hidden in [("product", "productitem"), ("productitem", "product")]:
-            self.staff.user_permissions.set(Permission.objects.filter(
-                content_type__app_label="store", codename__in=["view_inventoryitem", f"view_{allowed}"]))
-            page = self.client.get(detail)
-            for model, pk, _ in urls:
-                target = reverse(f"admin:{model}_change", args=[pk])
-                if model == f"store_{hidden}":
-                    self.assertNotContains(page, f'href="{target}"')
-                else:
-                    self.assertContains(page, f'href="{target}"')
+        permissions = Permission.objects.filter(content_type__app_label="store")
+        self.staff.user_permissions.set(permissions.filter(codename="view_productitem"))
+        self.assertNotContains(self.client.get(edit), "Open product</a>")
+        for permission in ["view_product", "change_product"]:
+            self.staff.user_permissions.set(permissions.filter(codename__in=["view_productitem", permission]))
+            self.assertContains(self.client.get(edit), link, html=True)

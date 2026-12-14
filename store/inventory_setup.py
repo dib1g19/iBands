@@ -15,9 +15,8 @@ from store.models import DeviceModel, InventoryItem, Product, ProductItem, Size
 
 
 def variant_label(variant):
-    names = [str(d) for d in variant.device_models.all()]
-    if variant.size_id:
-        names.append(str(variant.size))
+    names = [str(variant.size)] if variant.size_id else []
+    names.extend(str(model) for model in variant.device_models.all())
     return " · ".join(names) or f"Variant #{variant.pk}"
 
 

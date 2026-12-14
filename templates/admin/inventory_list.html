@@ -4,6 +4,7 @@
     {% if not review %}<style>
         #inventory-grid { max-height: 65vh; overflow: auto; }
         #inventory-grid table { font-size: .9rem; }
+        #inventory-grid .linked-variants { max-inline-size: 20rem; overflow-wrap: anywhere; }
         #inventory-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--bs-tertiary-bg, #f8f9fa); white-space: nowrap; }
         #inventory-filters select { max-width: min(16rem, 85vw); }
     </style>{% endif %}
@@ -71,7 +72,16 @@
             <td><a href="{% url 'admin:store_inventoryitem_change' item.pk %}">{{ item.item_no }}</a></td>
             <td>{{ item.make }}</td><td>{{ item.item_type }}</td><td>{{ item.color }}</td><td>{{ item.size }}</td>
             <td>{{ item.temporary_stock }}</td>
-            <td>{% include "admin/_inventory_product_links.html" with groups=item.linked_products show_product_links=True empty_label="—" only %}</td>
+            <td>
+                {% for product, variants in item.linked_products %}
+                    <div><a href="{% url 'admin:store_product_change' product.pk %}">{{ product.product_no }} · {{ product.name }}</a></div>
+                    {% if variants %}
+                        <ul class="linked-variants mb-1">
+                            {% for variant_id, label in variants %}<li><a href="{% url 'admin:store_productitem_change' variant_id %}">{{ label }}</a></li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                {% empty %}—{% endfor %}
+            </td>
         </tr>{% empty %}<tr><td colspan="8">No matching inventory items.</td></tr>{% endfor %}</tbody>
     {% endif %}
     </table></div>

@@ -1220,8 +1220,6 @@ class ProductVariant(InventoryMapping):
     )
 
     class Meta:
-        verbose_name = "Product variant"
-        verbose_name_plural = "Product variants"
         indexes = [
             models.Index(fields=["product"]),
             models.Index(fields=["product", "size"]),

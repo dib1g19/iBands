@@ -130,15 +130,14 @@ class BoughtTests(TestCase):
         rows = [
             (DAY, "Ali Baba 1", "WTB", 2, 3, 1.1, 6.6),
             (LATER, "Ali Baba 1", "WTB", 0, 2, 1.1, 0),
-            (DAY, "Connectors", "WTB", 0, -1, None, 0),
             (DAY, "Ali Express", "OLD", None, 4, None, None),
         ]
-        p = refresh_preview(workbook(rows, {"WTB": 4}))
+        p = refresh_preview(workbook(rows, {"WTB": 5}))
         self.assertFalse(StockMovement.objects.exists())
         for _ in range(2):
             post_preview(p.revision, self.staff)
         self.assertEqual(PurchaseReceipt.objects.count(), 2)
-        self.assertEqual(StockMovement.objects.count(), 3)
+        self.assertEqual(StockMovement.objects.count(), 2)
         imported = PurchaseOrder.objects.get(history_group="Ali Baba 1")
         self.assertEqual(imported.supplier.name, "Coolyep")
         self.assertEqual(imported.total_paid_eur, Decimal("6.60"))
@@ -148,21 +147,34 @@ class BoughtTests(TestCase):
         )
         entries, _ = history_plan()
         self.assertTrue(entries[-1]["issues"])
-        self.assertIn(("WTB", 4, 5, -1, 0, 0), reconciliation(p, entries))
-        self.assertIn(("OLD", 4, 0, 0, 0, 4), reconciliation(p, entries))
-        p2 = refresh_preview(workbook(list(reversed(rows)), {"WTB": 4}))
+        self.assertIn(("WTB", 5, 5, 0, 0), reconciliation(p, entries))
+        self.assertIn(("OLD", 4, 0, 0, 4), reconciliation(p, entries))
+        p2 = refresh_preview(workbook(list(reversed(rows)), {"WTB": 5}))
         with self.assertRaises(ValidationError):
             post_preview(p.revision, self.staff)
         post_preview(p2.revision, self.staff)
-        self.assertEqual(StockMovement.objects.count(), 3)
+        self.assertEqual(StockMovement.objects.count(), 2)
         changed = [(DAY, "Ali Baba 1", "WTB", 2, 4, 1.1, 8.8), rows[1], rows[-1]]
         p3 = refresh_preview(workbook(changed, {"WTB": 6}))
         post_preview(p3.revision, self.staff)
         imported.refresh_from_db()
         self.assertTrue(imported.superseded)
-        self.assertEqual(StockMovement.objects.exclude(reversal_of=None).count(), 3)
-        self.assertIn(("WTB", 6, 6, 0, 0, 0), reconciliation(p3, history_plan()[0]))
+        self.assertEqual(StockMovement.objects.exclude(reversal_of=None).count(), 2)
+        self.assertIn(("WTB", 6, 6, 0, 0), reconciliation(p3, history_plan()[0]))
         self.assertEqual(sum(StockMovement.objects.values_list("delta", flat=True)), 6)
+
+    def test_legacy_correction_upload_preserves_preview_and_outgoing_movements(self):
+        rows = [(DAY, "Ali Baba 1", "WTB", 1, 2, 1, 2)]
+        preview = refresh_preview(workbook(rows, {"WTB": 2}))
+        StockMovement.objects.create(
+            item=self.item, kind="correction", delta=3, effective_date=DAY,
+            reference=uuid4(), reason="Free Sample Report", staff=self.staff,
+        )
+        with self.assertRaisesMessage(ValidationError, "Free Sample Report"):
+            refresh_preview(workbook(rows + [(DAY, "Connectors", "WTB", 0, 3, None, 0)], {"WTB": 5}))
+        post_preview(preview.revision, self.staff)
+        self.assertIn(("WTB", 2, 2, 0, 0), reconciliation(preview, history_plan()[0]))
+        self.assertEqual(list(StockMovement.objects.filter(kind="correction").values_list("delta", flat=True)), [3])
 
     def test_admin_pages_and_manual_new_order_flow(self):
         add = reverse("admin:store_purchaseorder_add")

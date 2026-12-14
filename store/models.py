@@ -323,7 +323,6 @@ class BoughtHistoryRow(models.Model):
     inventory_item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, null=True)
     # Only explicit staff decisions live here. The original workbook cells stay intact.
     review = models.JSONField(default=dict)
-    correction = models.ForeignKey("StockMovement", on_delete=models.PROTECT, null=True, related_name="+")
 
     def __str__(self):
         return f"Row {self.row_number} · {self.original['item_no']}"

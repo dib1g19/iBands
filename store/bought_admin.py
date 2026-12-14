@@ -301,17 +301,8 @@ def preview_page(request):
     ready = ready_groups(groups)
     counts = {"posted": 0, "ready": 0, "review": 0}
     for e in entries:
-        row = e["row"]
         if e["issues"]:
             status = "review"
-        elif e["correction"]:
-            m = row.correction if row.correction_id else None
-            matches = m and (m.item_id, m.delta, m.effective_date) == (
-                row.inventory_item_id,
-                e["qty"],
-                e["received"],
-            )
-            status = "posted" if matches or (not e["qty"] and not m) else "ready"
         elif e["ref"] not in ready:
             status = "review"
             e["issues"] = ["Another row in this order needs review before its costs and receipts can be posted."]
@@ -330,13 +321,6 @@ def preview_page(request):
             in " ".join((e["ref"], e["row"].original["item_no"] or "", str(e["row"].row_number))).casefold()
         )
     ]
-    obsolete_corrections = BoughtHistoryRow.objects.filter(present=False, correction__isnull=False).count()
-    correction_ids = {
-        e["row"].pk
-        for e in entries
-        if e["row"].correction_id and (not e["correction"] or e["issues"] or not e["qty"])
-    }
-    obsolete_corrections += len(correction_ids)
     replacing = [ref for ref, sig in current.items() if ready.get(ref) != sig]
     return report_page(
         request,
@@ -347,9 +331,8 @@ def preview_page(request):
         counts=counts,
         total=len(entries),
         replacing=replacing,
-        obsolete_corrections=obsolete_corrections,
         can_post=request.user.has_perm("store.change_boughtpreview")
-        and bool(counts["ready"] or replacing or obsolete_corrections),
+        and bool(counts["ready"] or replacing),
         status=status,
         q=q,
     )
@@ -358,20 +341,12 @@ def preview_page(request):
 class ReviewForm(forms.Form):
     item_no = forms.CharField(label="Confirmed Item No.", max_length=64, required=False)
     retired = forms.BooleanField(label="Use the original code as a retired inventory-only item", required=False)
-    kind = forms.ChoiceField(
-        choices=[
-            ("", "Use source classification"),
-            ("purchase", "Supplier purchase"),
-            ("correction", "Stock correction"),
-        ],
-        required=False,
-    )
     reference = forms.CharField(label="Confirmed supplier order reference", max_length=180, required=False)
     ordered = forms.DateField(
         label="Confirmed order date", required=False, widget=forms.DateInput(attrs={"type": "date"})
     )
     received = forms.DateField(
-        label="Confirmed receive or correction date",
+        label="Confirmed receive date",
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}),
     )
@@ -407,7 +382,7 @@ def save_review(pk, data, user):
         if not item:
             raise ValidationError("Choose an existing Item No. or mark the original as retired.")
     row.inventory_item = item
-    row.review = {k: str(data[k]) for k in ("kind", "reference", "currency", "ordered", "received") if data[k]}
+    row.review = {k: str(data[k]) for k in ("reference", "currency", "ordered", "received") if data[k]}
     if data["item_no"] or data["retired"]:
         row.review["item_confirmed"] = True
     row.save(update_fields=["inventory_item", "review"])

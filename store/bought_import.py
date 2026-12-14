@@ -116,6 +116,10 @@ def read_bought(workbook):
                         for k in ("ordered", "received", "label", "item_no", "unit_cost", "quantity", "notes")
                     ):
                         continue
+                    if str(raw["label"] or "").strip().casefold() in {"connectors", "protector", "stock correction"}:
+                        raise ValidationError(
+                            f"Bought Report row {n} is a stock correction. Upload the workbook with corrections in Free Sample Report."
+                        )
                     fmt = cells[8].number_format or ""
                     raw["currency"] = (
                         "BGN" if "BGN" in fmt else "EUR" if "€" in fmt else "USD" if "$$" in fmt else ""
@@ -209,9 +213,6 @@ def classify(row, dates):
     qty = integer(raw["quantity"])
     ordered = iso_date(edits.get("ordered") or raw["ordered"])
     received = iso_date(edits.get("received") or raw["received"])
-    correction = edits.get("kind") == "correction" or (
-        not edits.get("kind") and label.casefold() in ("connectors", "protector")
-    )
     ref = edits.get("reference") or label
     currency = edits.get("currency") or raw["currency"]
     issues = []
@@ -221,28 +222,25 @@ def classify(row, dates):
         issues.append("Check the original quantity in Excel.")
     if not received or received > timezone.localdate():
         issues.append("Confirm the effective receive date.")
-    if correction and raw["notes"] and not edits.get("kind"):
-        issues.append("Check the adjustment note and confirm Stock correction to use its signed whole quantity.")
-    if not correction:
-        if not ordered or (received and received < ordered):
-            issues.append("Confirm order and receive dates.")
-        if not edits.get("reference") and (
-            not re.fullmatch(r"ali\s*baba\s+(?:[a-z]+\s+)?\d+", label, re.I) or len(dates[label]) != 1
+    if not ordered or (received and received < ordered):
+        issues.append("Confirm order and receive dates.")
+    if not edits.get("reference") and (
+        not re.fullmatch(r"ali\s*baba\s+(?:[a-z]+\s+)?\d+", label, re.I) or len(dates[label]) != 1
+    ):
+        issues.append("Confirm the supplier order reference.")
+    if len(ref) > 180:
+        issues.append("Choose an order reference of 180 characters or fewer.")
+    if qty is not None and qty < 0:
+        issues.append("Purchase quantities cannot be negative. Check the source row in Excel.")
+    if currency not in ("USD", "BGN", "EUR"):
+        issues.append("Confirm the purchase currency.")
+    for k in ("unit_cost", "factor", "net_eur"):
+        value = number(raw[k])
+        if raw[k] is not None and (
+            value is None or value < 0 or value >= 10 ** (10 if k == "unit_cost" else 14)
         ):
-            issues.append("Confirm the supplier order reference.")
-        if len(ref) > 180:
-            issues.append("Choose an order reference of 180 characters or fewer.")
-        if qty is not None and qty < 0:
-            issues.append("Confirm whether this is a stock correction.")
-        if currency not in ("USD", "BGN", "EUR"):
-            issues.append("Confirm the purchase currency.")
-        for k in ("unit_cost", "factor", "net_eur"):
-            value = number(raw[k])
-            if raw[k] is not None and (
-                value is None or value < 0 or value >= 10 ** (10 if k == "unit_cost" else 14)
-            ):
-                issues.append("Check the original cost figures in Excel.")
-                break
+            issues.append("Check the original cost figures in Excel.")
+            break
     return dict(
         row=row,
         qty=qty,
@@ -250,7 +248,6 @@ def classify(row, dates):
         received=received,
         ref=ref,
         currency=currency,
-        correction=correction,
         issues=issues,
     )
 
@@ -258,7 +255,7 @@ def classify(row, dates):
 def history_plan():
     rows = list(
         BoughtHistoryRow.objects.filter(present=True)
-        .select_related("inventory_item", "correction")
+        .select_related("inventory_item")
         .order_by("row_number")
     )
     dates = defaultdict(set)
@@ -267,7 +264,7 @@ def history_plan():
     entries = [classify(row, dates) for row in rows]
     groups = defaultdict(list)
     for e in entries:
-        if e["ref"] and not e["correction"]:
+        if e["ref"]:
             groups[e["ref"]].append(e)
     for ref, group in groups.items():
         if len({(e["ordered"], e["currency"]) for e in group}) != 1:
@@ -345,7 +342,7 @@ def post_preview(revision, staff):
     preview = BoughtPreview.objects.get(pk=1)
     if str(preview.revision) != str(revision):
         raise ValidationError("The preview changed. Check the latest rows before posting.")
-    entries, groups = history_plan()
+    _, groups = history_plan()
     current = {
         o.history_group: o for o in PurchaseOrder.objects.filter(superseded=False).exclude(history_group="")
     }
@@ -361,37 +358,11 @@ def post_preview(revision, staff):
     for ref, signature in ready.items():
         if ref not in current or current[ref].history_digest != signature:
             apply_group(ref, groups[ref], staff, signature)
-    adjustments = {e["row"].pk: e for e in entries if e["correction"] and not e["issues"] and e["qty"]}
-    for row in BoughtHistoryRow.objects.exclude(correction=None).select_related("correction"):
-        e = adjustments.get(row.pk)
-        old = row.correction
-        if e and (e["row"].inventory_item_id, e["qty"], e["received"]) == (
-            old.item_id,
-            old.delta,
-            old.effective_date,
-        ):
-            del adjustments[row.pk]
-        else:
-            reverse_movements([old], staff, None, "Replaced Excel stock correction")
-            row.correction = None
-            row.save(update_fields=["correction"])
-    for e in adjustments.values():
-        row = e["row"]
-        row.correction = StockMovement.objects.create(
-            item_id=row.inventory_item_id,
-            delta=e["qty"],
-            kind="correction",
-            effective_date=e["received"],
-            staff=staff,
-            reference=uuid4(),
-            reason=f"Excel row {row.row_number} · {row.original['label'] or 'Correction'}"[:240],
-        )
-        row.save(update_fields=["correction"])
     return len(ready)
 
 
 def reconciliation(preview, entries):
-    totals = defaultdict(lambda: [0, 0, 0, 0])
+    totals = defaultdict(lambda: [0, 0, 0])
     # Workbook BOUGHT follows the original code. Explicit aliases redirect its quantity to the confirmed item.
     for code, quantity in preview.inventory_bought.items():
         totals[code][0] = quantity
@@ -410,9 +381,5 @@ def reconciliation(preview, entries):
         .annotate(total=Sum("quantity"))
     )
     for code, group, q in posted:
-        totals[code.upper()][1 if group else 3] += q
-    for code, q in BoughtHistoryRow.objects.exclude(correction=None).values_list(
-        "correction__item__item_no", "correction__delta"
-    ):
-        totals[code.upper()][2] += q
-    return [(code, *v, v[0] - v[1] - v[2]) for code, v in sorted(totals.items())]
+        totals[code.upper()][1 if group else 2] += q
+    return [(code, *v, v[0] - v[1]) for code, v in sorted(totals.items())]

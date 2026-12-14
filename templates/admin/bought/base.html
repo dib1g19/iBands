@@ -1,10 +1,5 @@
-{% extends "admin/base_site.html" %}
-{% block content_title %}{{ title }}{% endblock %}
-{% block content %}
-<div class="col-12">
-    <nav class="mb-3"><a href="{% url 'admin:store_purchaseorder_changelist' %}">Bought Report</a>
-    {% if perms.store.view_boughtpreview %} · <a href="{% url 'admin:bought_preview' %}">Excel history</a> · <a href="{% url 'admin:bought_reconcile' %}">Reconcile by Item No.</a>{% endif %}
-    {% if perms.store.view_stockmovement %} · <a href="{% url 'admin:bought_movements' %}">Stock history</a>{% endif %}</nav>
-    {% block report %}{% endblock %}
-    {% if page.has_other_pages %}<nav>{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}</nav>{% endif %}
-</div>{% endblock %}
+{% extends "admin/reports/base.html" %}
+{% block report_nav %}
+<nav class="mb-3"><a href="{% url 'admin:store_purchaseorder_changelist' %}">Bought Report</a>
+{% if perms.store.view_boughtpreview %} · <a href="{% url 'admin:bought_preview' %}">Excel history</a> · <a href="{% url 'admin:bought_reconcile' %}">Reconcile by Item No.</a>{% endif %}</nav>
+{% endblock %}

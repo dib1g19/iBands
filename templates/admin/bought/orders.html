@@ -4,7 +4,20 @@
     <p>Excel is the entry point until Sales moves over. Staff-entered orders here are for testing.</p>
     {% if perms.store.view_boughtpreview %}<a class="btn btn-outline-primary" href="{% url 'admin:bought_preview' %}">Excel history</a>
     <a class="btn btn-outline-primary" href="{% url 'admin:bought_reconcile' %}">Reconcile by Item No.</a>{% endif %}
-    {% if perms.store.view_stockmovement %}<a class="btn btn-outline-primary" href="{% url 'admin:bought_movements' %}">Stock history</a>{% endif %}
 </div>
+{{ block.super }}
+{% endblock %}
+{% block pagination %}
+{% if cl.aliexpress_count and not cl.multi_page %}
+    {% if cl.result_count %}<div class="col" role="status">{{ cl.result_count }} other purchase order{{ cl.result_count|pluralize }}</div>{% endif %}
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+{% block result_list %}
+{% if cl.aliexpress_count %}
+    <a class="list-group-item list-group-item-action mb-2" href="{{ cl.aliexpress_url }}">AliExpress purchases ({{ cl.aliexpress_count }})</a>
+{% elif cl.orders_url %}
+    <p><a href="{{ cl.orders_url }}">Back to purchase orders</a></p>
+    <h2 class="h5">AliExpress purchases</h2>
+{% endif %}
 {{ block.super }}
 {% endblock %}

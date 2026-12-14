@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -30,9 +31,9 @@ from store.models import (
     InventoryItem,
     PurchaseOrder,
     PurchaseOrderLine,
-    StockMovement,
     Supplier,
 )
+from store.stock_admin import CorrectionForm, legacy_movement_page
 
 
 def require(user, perm):
@@ -123,6 +124,19 @@ class OrderVersionFilter(admin.SimpleListFilter):
             yield {**choice, "display": "Current orders" if index == 0 else choice["display"]}
 
 
+class PurchaseOrderList(ChangeList):
+    def get_results(self, request):
+        marketplace = self.params.get("marketplace__iexact") or self.params.get("marketplace")
+        if marketplace and marketplace.casefold() == "aliexpress":
+            self.orders_url = self.get_query_string(remove=["marketplace"])
+        elif not marketplace and not self.query and not self.is_popup:
+            group = {"marketplace__iexact": "AliExpress"}
+            self.aliexpress_count = self.queryset.filter(**group).count()
+            self.aliexpress_url = self.get_query_string(group)
+            self.queryset = self.queryset.exclude(**group)
+        super().get_results(request)
+
+
 @admin.register(PurchaseOrder)
 class PurchaseOrderAdmin(admin.ModelAdmin):
     form = PurchaseForm
@@ -130,7 +144,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     inlines = [PurchaseLineInline]
     list_display = ["reference", "supplier", "order_date", "currency", "total_paid_eur", "source"]
     list_select_related = ["supplier"]
-    list_filter = [OrderVersionFilter, "supplier", "marketplace", "currency"]
+    list_filter = [OrderVersionFilter, "supplier", "currency"]
     search_fields = ["reference", "supplier__name", "lines__inventory_item__item_no"]
     autocomplete_fields = ["supplier"]
     change_list_template = "admin/bought/orders.html"
@@ -164,6 +178,9 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             PurchaseOrder.objects.select_for_update().filter(pk=object_id).first()
         return super()._changeform_view(request, object_id, form_url, extra_context)
 
+    def get_changelist(self, request, **kwargs):
+        return PurchaseOrderList
+
     def changelist_view(self, request, extra_context=None):
         return super().changelist_view(request, {"title": "Bought Report", **(extra_context or {})})
 
@@ -183,7 +200,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             ("history-preview/", preview_page, "bought_preview"),
             ("history-preview/<int:pk>/", review_row, "bought_review"),
             ("reconciliation/", reconcile_page, "bought_reconcile"),
-            ("movements/", movement_page, "bought_movements"),
+            ("movements/", legacy_movement_page, "bought_movements"),
             ("<int:pk>/receive/", receive_page, "bought_receive"),
             ("<int:pk>/delivery/<int:receipt_id>/", receipt_page, "bought_receipt"),
         ]
@@ -234,17 +251,6 @@ def receive_page(request, pk):
     return report_page(request, "receive", "Receive delivery", order=order, form=form, rows=rows)
 
 
-class CorrectionForm(forms.Form):
-    effective_date = forms.DateField(initial=timezone.localdate, widget=forms.DateInput(attrs={"type": "date"}))
-    reason = forms.CharField(max_length=240)
-
-    def clean_effective_date(self):
-        value = self.cleaned_data["effective_date"]
-        if value > timezone.localdate():
-            raise ValidationError("Use today or an earlier date.")
-        return value
-
-
 def receipt_page(request, pk, receipt_id):
     require(request.user, "view_purchaseorder")
     order = get_object_or_404(PurchaseOrder, pk=pk)
@@ -263,57 +269,6 @@ def receipt_page(request, pk, receipt_id):
                 return redirect("admin:bought_receipt", pk, receipt_id)
     lines = receipt.lines.select_related("order_line__inventory_item").order_by("pk")
     return report_page(request, "receipt", "Delivery", order=order, receipt=receipt, lines=lines, form=form)
-
-
-class MovementForm(CorrectionForm):
-    item_no = forms.CharField(max_length=64)
-    quantity_change = forms.IntegerField(min_value=-2147483647, max_value=2147483647)
-    key = forms.UUIDField(widget=forms.HiddenInput, initial=uuid4)
-
-    def clean_quantity_change(self):
-        value = self.cleaned_data["quantity_change"]
-        if not value:
-            raise ValidationError("Enter a positive or negative change.")
-        return value
-
-
-def movement_page(request):
-    require(request.user, "view_stockmovement")
-    form = MovementForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST":
-        require(request.user, "add_stockmovement")
-        if form.is_valid():
-            data = form.cleaned_data
-            item = InventoryItem.objects.filter(item_no__iexact=data["item_no"]).first()
-            if item is None:
-                form.add_error("item_no", "Item No. is missing from Inventory List.")
-            else:
-                values = dict(
-                    item=item,
-                    delta=data["quantity_change"],
-                    reason=data["reason"],
-                    kind="correction",
-                    effective_date=data["effective_date"],
-                    staff=request.user,
-                )
-                m, created = StockMovement.objects.get_or_create(reference=data["key"], defaults=values)
-                if created or all(getattr(m, k) == v for k, v in values.items()):
-                    return redirect("admin:bought_movements")
-                form.add_error(None, "This form was already saved with different details.")
-    rows = StockMovement.objects.select_related("item", "staff", "receipt_line__receipt").order_by(
-        "-effective_date", "-pk"
-    )
-    q = request.GET.get("q", "").strip()
-    if q:
-        rows = rows.filter(item__item_no__icontains=q)
-    return report_page(
-        request,
-        "movements",
-        "Stock history",
-        form=form,
-        page=Paginator(rows, 75).get_page(request.GET.get("page")),
-        q=q,
-    )
 
 
 def preview_page(request):

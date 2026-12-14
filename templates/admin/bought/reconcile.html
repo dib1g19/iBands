@@ -1,6 +1,6 @@
 {% extends "admin/bought/base.html" %}
 {% block report %}
-<p>{{ differences }} Item Nos have a difference. Excel quantities follow confirmed mappings. For codes absent from Inventory List, Excel quantity comes from the source purchase rows. Staff test receipts are shown separately.</p>
+<p>{{ differences }} Item Nos have a difference. Excel quantities follow confirmed mappings. For codes absent from Inventory List, Excel quantity comes from the source purchase rows. Staff test receipts are shown separately. {% if perms.store.view_stockmovement %}<a href="{% url 'admin-stock-history' %}">View stock history</a>{% endif %}</p>
 <form method="get"><label>Item No. <input name="q" value="{{ q }}"></label> <label><input type="checkbox" name="all" value="1" {% if show_all %}checked{% endif %}> Include reconciled</label> <button>Filter</button></form>
 <table class="table table-sm"><thead><tr><th>Item No.</th><th>Excel bought</th><th>Website receipts from Excel</th><th>Excel corrections</th><th>Staff receipts</th><th>Unresolved difference</th></tr></thead><tbody>
 {% for code,excel,received,corrected,manual,diff in page %}<tr><td>{{ code }}</td><td>{{ excel }}</td><td>{{ received }}</td><td>{{ corrected }}</td><td>{{ manual }}</td><td>{{ diff }}</td></tr>{% empty %}<tr><td colspan="6">No matching differences.</td></tr>{% endfor %}</tbody></table>

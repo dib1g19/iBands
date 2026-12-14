@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="col-12">
+    {% block report_nav %}{% endblock %}
+    {% block report %}{% endblock %}
+    {% if page.has_other_pages %}<nav>{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}</nav>{% endif %}
+</div>{% endblock %}

@@ -201,7 +201,6 @@ class BoughtTests(TestCase):
             "store_purchaseorder_changelist",
             "bought_preview",
             "bought_reconcile",
-            "bought_movements",
         ]:
             self.assertEqual(self.client.get(reverse("admin:" + urlname)).status_code, 200)
         ordinary = get_user_model().objects.create_user(
@@ -231,7 +230,7 @@ class BoughtTests(TestCase):
         self.assertContains(self.client.get(reverse("admin:bought_preview")), "1 posted")
 
     def test_signed_correction_is_once_and_requires_a_reason(self):
-        url = reverse("admin:bought_movements")
+        url = reverse("admin-outgoing")
         data = {"key": str(uuid4()), "effective_date": DAY, "item_no": "wtb", "quantity_change": -2, "reason": ""}
         self.assertContains(self.client.post(url, data), "required")
         data["reason"] = "Previously unrecorded stock use"
@@ -239,6 +238,62 @@ class BoughtTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 302)
         self.assertEqual(list(StockMovement.objects.values_list("delta", flat=True)), [-2])
         self.assertContains(self.client.get(url), "Previously unrecorded stock use")
+
+    def test_outgoing_owns_corrections_and_stock_history_keeps_receipts(self):
+        receive(self.order.pk, DAY, self.staff, "", uuid4(), {self.line.pk: 1})
+        history = reverse("admin-stock-history")
+        outgoing = reverse("admin-outgoing")
+        legacy = reverse("admin:bought_movements")
+        self.assertRedirects(self.client.get(legacy, {"q": "WTB"}), history + "?q=WTB", status_code=307)
+        data = {
+            "key": str(uuid4()),
+            "effective_date": DAY,
+            "item_no": "WTB",
+            "quantity_change": 2,
+            "reason": "Recount",
+        }
+        self.assertRedirects(
+            self.client.post(legacy, data), outgoing, status_code=307, fetch_redirect_response=False
+        )
+        self.assertEqual(self.client.post(history, data).status_code, 405)
+        self.assertFalse(StockMovement.objects.filter(kind="correction").exists())
+        self.assertRedirects(self.client.post(outgoing, data), outgoing)
+        self.assertNotContains(self.client.get(outgoing), "Delivery · Test order")
+        self.assertContains(self.client.get(history), "Delivery · Test order")
+        self.assertContains(self.client.get(history), "Recount")
+        self.assertNotContains(self.client.get(history), "Record a stock correction")
+        reader = get_user_model().objects.create_user(
+            username="ledger", email="ledger@example.invalid", is_staff=True
+        )
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(outgoing).status_code, 403)
+        reader.user_permissions.add(Permission.objects.get(codename="view_stockmovement"))
+        page = self.client.get(outgoing)
+        self.assertContains(page, 'href="' + outgoing + '"')
+        self.assertNotContains(page, "Record a stock correction")
+        self.assertEqual(self.client.post(outgoing, data).status_code, 403)
+
+    def test_aliexpress_orders_share_one_group_in_the_list(self):
+        url = reverse("admin:store_purchaseorder_changelist")
+        purchases = [
+            PurchaseOrder.objects.create(reference=ref, order_date=DAY, marketplace=market, currency=currency)
+            for ref, market, currency in [
+                ("Marketplace order A", "AliExpress", "USD"),
+                ("Marketplace order B", "aliexpress", "EUR"),
+            ]
+        ]
+        page = self.client.get(url)
+        self.assertContains(page, "AliExpress purchases (2)")
+        self.assertContains(page, self.order.reference)
+        self.assertNotContains(page, purchases[0].reference)
+        group = self.client.get(url + page.context["cl"].aliexpress_url)
+        self.assertEqual(set(group.context["cl"].result_list), set(purchases))
+        self.assertContains(group, "Back to purchase orders")
+        self.assertContains(self.client.get(url, {"q": purchases[0].reference}), purchases[0].reference)
+        limited = self.client.get(url, {"currency": "EUR"})
+        self.assertContains(limited, "AliExpress purchases (1)")
+        narrowed_group = self.client.get(url + limited.context["cl"].aliexpress_url)
+        self.assertEqual(list(narrowed_group.context["cl"].result_list), [purchases[1]])
 
     def test_changed_excel_review_does_not_duplicate_posted_order_or_merge_marketplace_rows(self):
         p = refresh_preview(

@@ -8,6 +8,7 @@ from store.sitemaps import ProductSitemap, CategorySitemap, StaticViewSitemap
 from django.views.generic import TemplateView
 from store.views import custom_server_error
 from store.admin_views import legacy_catalog_model_url, undo_admin_change
+from store.stock_admin import outgoing, stock_history
 
 
 sitemaps = {
@@ -17,6 +18,8 @@ sitemaps = {
 }
 
 urlpatterns = [
+    path("admin/reports/outgoing/", admin.site.admin_view(outgoing), name="admin-outgoing"),
+    path("admin/reports/stock-history/", admin.site.admin_view(stock_history), name="admin-stock-history"),
     re_path(r"^admin/store/(?P<old_model>physicalitem|productitem)/.*$", legacy_catalog_model_url),
     path("admin/undo/<int:entry_id>/", admin.site.admin_view(undo_admin_change), name="admin-undo"),
     path("admin/", admin.site.urls),

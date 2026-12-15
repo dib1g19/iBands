@@ -1,6 +1,70 @@
 {% extends "admin/bought/base.html" %}
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    .excel-row-review { max-width: 76rem; }
+    .excel-row-review .row-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+    .excel-row-review .row-panel { padding: 1rem 1.15rem; border: 1px solid rgba(128, 128, 128, .35); border-radius: .4rem; }
+    .excel-row-review h2 { font-size: 1.05rem; font-weight: 600; margin-bottom: .75rem; }
+    .excel-row-review dl { margin: 0; }
+    .excel-row-review dl > div { display: grid; grid-template-columns: minmax(6.5rem, 2fr) minmax(0, 3fr); gap: .75rem; padding: .4rem 0; }
+    .excel-row-review dl > div + div { border-top: 1px solid rgba(128, 128, 128, .18); }
+    .excel-row-review dt { font-weight: 500; }
+    .excel-row-review dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .excel-row-review .costs dd { text-align: right; }
+    .excel-row-review .row-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .excel-row-review .note-line > div { grid-template-columns: 7rem minmax(0, 1fr); }
+    .excel-row-review .review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem 1rem; }
+    .excel-row-review .review-fields label { display: block; }
+    .excel-row-review .review-fields input:not([type=checkbox]), .excel-row-review select { width: 100%; }
+</style>
+{% endblock %}
 {% block report %}
-<h2 class="h5">Excel row {{ row.row_number }}</h2>
-<dl>{% for field,value in original_cells %}<dt class="d-inline">{{ field }}</dt> <dd class="d-inline mr-3">{{ value|default_if_none:"—" }}</dd>{% endfor %}</dl>
-{% if perms.store.change_boughtpreview %}<form method="post">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary">Save review</button></form>{% endif %}
+<div class="excel-row-review">
+    <div class="row-sections">
+        <section class="row-panel">
+            <h2>Purchase</h2>
+            <dl>
+                <div><dt>Order type</dt><dd>{{ cells.label|default_if_none:"—" }}</dd></div>
+                <div><dt>Order date</dt><dd>{{ cells.ordered|default_if_none:"—" }}</dd></div>
+                <div><dt>Receive date</dt><dd>{{ cells.received|default_if_none:"—" }}</dd></div>
+            </dl>
+        </section>
+        <section class="row-panel">
+            <h2>Inventory item</h2>
+            <dl>
+                <div><dt>Item No.</dt><dd><strong>{{ cells.item_no|default_if_none:"—" }}</strong></dd></div>
+                <div><dt>Make</dt><dd>{{ cells.make|default_if_none:"—" }}</dd></div>
+                <div><dt>Type</dt><dd>{{ cells.type|default_if_none:"—" }}</dd></div>
+                <div><dt>Color</dt><dd>{{ cells.color|default_if_none:"—" }}</dd></div>
+                <div><dt>Size</dt><dd>{{ cells.size|default_if_none:"—" }}</dd></div>
+            </dl>
+        </section>
+        <section class="row-panel costs">
+            <h2>Quantity and cost</h2>
+            <dl>
+                <div><dt>Unit cost</dt><dd>{{ unit_cost }}{% if cells.unit_cost != None %} {{ currency }}{% endif %}</dd></div>
+                <div><dt>Quantity</dt><dd>{{ cells.quantity|default_if_none:"—" }}</dd></div>
+                <div><dt>Total cost</dt><dd>{% if cells.total != None %}{{ cells.total|floatformat:"2u" }} {{ currency }}{% else %}Unknown{% endif %}</dd></div>
+                <div><dt>Conversion factor</dt><dd title="{{ cells.factor|default_if_none:'' }}">{{ conversion_factor }}</dd></div>
+                <div><dt>Net cost</dt><dd><strong>{% if net_eur != None %}{{ net_eur|floatformat:"2u" }} EUR{% else %}Unknown{% endif %}</strong></dd></div>
+            </dl>
+        </section>
+    </div>
+    <dl class="row-panel note-line mt-3"><div><dt>Line notes</dt><dd class="row-note">{{ cells.notes|default:"—" }}</dd></div></dl>
+    {% if perms.store.change_boughtpreview %}
+    <section class="row-panel mt-3">
+        <h2>Review mapping</h2>
+        <form method="post">
+            {% csrf_token %}{{ form.revision }}{{ form.revision.errors }}{{ form.non_field_errors }}
+            <div class="review-fields">
+                {% for field in form.visible_fields %}
+                    <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+                {% endfor %}
+            </div>
+            <button class="btn btn-primary mt-3">Save review</button>
+        </form>
+    </section>
+    {% endif %}
+</div>
 {% endblock %}

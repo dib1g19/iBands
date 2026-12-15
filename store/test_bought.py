@@ -176,6 +176,106 @@ class BoughtTests(TestCase):
         self.assertIn(("WTB", 2, 2, 0, 0), reconciliation(preview, history_plan()[0]))
         self.assertEqual(list(StockMovement.objects.filter(kind="correction").values_list("delta", flat=True)), [3])
 
+    def test_corrected_cost_keeps_confirmed_order_and_receipt_and_requires_posting(self):
+        source = [(DAY, "Ali Express", "WTB", 5.52, 5, None, 0)]
+        p = refresh_preview(workbook(source, {"WTB": 5}))
+        row = BoughtHistoryRow.objects.get()
+        review_url = reverse("admin:bought_review", args=[row.pk])
+        self.assertContains(self.client.get(review_url), "Unknown")
+        self.client.post(review_url, {"reference": "Invoice A", "revision": p.revision})
+        p.refresh_from_db()
+        post_preview(p.revision, self.staff)
+        order = PurchaseOrder.objects.get(reference="Invoice A")
+        line = order.lines.get()
+        receipt = order.receipts.get()
+        movement = StockMovement.objects.get()
+        corrected = [(DAY, "Ali Express", "WTB", 5.52, 5, 1.008211828163582, 27.826646457314858)]
+        p = refresh_preview(workbook(corrected, {"WTB": 5}))
+        staged = BoughtHistoryRow.objects.get(present=True)
+        self.assertEqual(staged.review["reference"], "Invoice A")
+        self.assertIsNone(order.total_paid_eur)
+        page = self.client.get(reverse("admin:bought_review", args=[staged.pk]))
+        for value in ("27.83 EUR", "27.60 USD", "1.008212", "5.52 USD", "Inventory item"):
+            self.assertContains(page, value)
+        self.assertNotContains(page, "27.826646457314858")
+        preview = self.client.get(reverse("admin:bought_preview"))
+        self.assertContains(preview, "1 ready")
+        for _ in range(2):
+            post_preview(p.revision, self.staff)
+        order.refresh_from_db()
+        self.assertFalse(order.superseded)
+        self.assertEqual(order.total_paid_eur, Decimal("27.83"))
+        self.assertEqual(order.lines.get().pk, line.pk)
+        self.assertEqual(order.lines.get().history_row_id, staged.pk)
+        self.assertEqual(order.receipts.get().pk, receipt.pk)
+        self.assertEqual(StockMovement.objects.get().pk, movement.pk)
+        self.assertEqual(order.receipts.get().lines.get().order_line_id, line.pk)
+        self.assertContains(self.client.get(reverse("admin:store_purchaseorder_change", args=[order.pk])), "27.83")
+
+    def test_pending_added_line_preserves_old_order_when_an_independent_order_posts(self):
+        first = (DAY, "Ali Baba 1", "WTB", 1, 5, 1, 5)
+        p = refresh_preview(workbook([first], {"WTB": 5}))
+        post_preview(p.revision, self.staff)
+        movement = StockMovement.objects.get()
+        p = refresh_preview(workbook([first, (DAY, "Ali Baba 1", "UNKNOWN", 1, 3, 1, 3),
+                                      (DAY, "Ali Baba 2", "WTB", 1, 1, 1, 1)], {"WTB": 6}))
+        post_preview(p.revision, self.staff)
+        self.assertTrue(PurchaseOrder.objects.filter(reference="Ali Baba 1", superseded=False).exists())
+        self.assertTrue(PurchaseOrder.objects.filter(reference="Ali Baba 2", superseded=False).exists())
+        self.assertEqual(list(StockMovement.objects.order_by("pk").values_list("delta", flat=True)), [5, 1])
+        self.assertFalse(StockMovement.objects.filter(reversal_of=movement).exists())
+
+    def test_same_reference_from_different_suppliers_stays_in_review(self):
+        p = refresh_preview(workbook([(DAY, "Ali Baba 1", "WTB", 1, 1, 1, 1),
+                                      (DAY, "Ali Baba Abel 2", "WTB", 2, 1, 1, 2)], {"WTB": 2}))
+        for row in BoughtHistoryRow.objects.all():
+            row.review = {"reference": "Invoice 100"}
+            row.save(update_fields=["review"])
+        self.assertEqual(post_preview(p.revision, self.staff), 0)
+        self.assertEqual(StockMovement.objects.count(), 0)
+        self.assertContains(self.client.get(reverse("admin:bought_preview")), "Different suppliers")
+
+    def test_ambiguous_cost_edit_waits_for_review_without_duplicating_receipts(self):
+        a = (DAY, "Ali Express", "WTB", 2, 1, 1, 2)
+        b = (DAY, "Ali Express", "WTB", 3, 1, 1, 3)
+        p = refresh_preview(workbook([a, b], {"WTB": 2}))
+        rows = BoughtHistoryRow.objects.order_by("row_number")
+        for row, ref in zip(rows, ["Invoice A", "Invoice B"]):
+            row.review = {"reference": ref}
+            row.save(update_fields=["review"])
+        post_preview(p.revision, self.staff)
+        receipts = list(PurchaseReceipt.objects.order_by("pk").values_list("pk", flat=True))
+        p = refresh_preview(workbook([(DAY, "Ali Express", "WTB", 4, 1, 1, 4), b], {"WTB": 2}))
+        changed = BoughtHistoryRow.objects.get(present=True, original__unit_cost="4")
+        self.assertNotIn("reference", changed.review)
+        post_preview(p.revision, self.staff)
+        self.assertEqual(PurchaseOrder.objects.filter(superseded=True).count(), 0)
+        changed.review = {"reference": "Invoice A"}
+        changed.save(update_fields=["review"])
+        post_preview(p.revision, self.staff)
+        self.assertEqual(PurchaseOrder.objects.get(reference="Invoice A").total_paid_eur, Decimal("4.00"))
+        self.assertEqual(list(PurchaseReceipt.objects.order_by("pk").values_list("pk", flat=True)), receipts)
+        self.assertEqual(StockMovement.objects.count(), 2)
+
+    def test_order_notes_and_archived_links(self):
+        url = reverse("admin:store_purchaseorder_changelist")
+        self.assertContains(self.client.get(url), "10.00 USD")
+        edit = reverse("admin:store_purchaseorder_change", args=[self.order.pk])
+        self.assertContains(self.client.get(edit), "Order notes (optional)")
+        receive(self.order.pk, DAY, self.staff, "", uuid4(), {self.line.pk: 1})
+        self.assertNotContains(self.client.get(edit), "Order notes (optional)")
+        self.order.notes = "Ship separately"
+        self.order.save(update_fields=["notes"])
+        self.assertContains(self.client.get(edit), "Ship separately")
+        old = PurchaseOrder.objects.create(reference="Imported", history_group="Imported", order_date=DAY,
+                                           currency="BGN", superseded=True)
+        current = PurchaseOrder.objects.create(reference="Imported", history_group="Imported", order_date=DAY,
+                                               currency="BGN")
+        self.assertRedirects(self.client.get(reverse("admin:store_purchaseorder_change", args=[old.pk])),
+                             reverse("admin:store_purchaseorder_change", args=[current.pk]))
+        self.assertRedirects(self.client.get(url, {"version": "replaced"}), url)
+        self.assertNotContains(self.client.get(url), "Order version")
+
     def test_admin_pages_and_manual_new_order_flow(self):
         add = reverse("admin:store_purchaseorder_add")
         response = self.client.post(
@@ -335,7 +435,6 @@ class BoughtTests(TestCase):
             ({"supplier__id__exact": supplier.pk}, [latest, first]),
             ({"currency": "EUR"}, [latest]),
             ({"marketplace__iexact": "AliExpress"}, [self.order]),
-            ({"version": "replaced"}, [replaced]),
         ]:
             with self.subTest(filters=filters):
                 filtered = self.client.get(url, filters)

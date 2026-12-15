@@ -5,10 +5,11 @@
 {% if preview %}<p>{{ preview.filename }} · {{ preview.refreshed_at }} · {{ total }} source rows · {{ counts.posted }} posted · {{ counts.ready }} ready · {{ counts.review }} awaiting review</p>
 {% if can_post %}
 <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="revision" value="{{ preview.revision }}">
-{% if replacing %}<p>The next posting reverses these earlier Excel orders and posts their current reviewed rows when ready: {{ replacing|join:", " }}.</p>{% endif %}
+{% if updating %}<p>Posting updates these orders: {{ updating|join:", " }}. Cost edits keep the original receipts.</p>{% endif %}
+{% if removing %}<p>These orders are absent from this workbook. Posting reverses their receipts: {{ removing|join:", " }}.</p>{% endif %}
 <button class="btn btn-primary" name="action" value="post">Post reviewed Excel history</button></form>{% endif %}
 <form method="get" class="mb-2"><label>Item, order or row <input name="q" value="{{ q }}"></label>
 <select name="status" aria-label="Row status"><option value="">All statuses</option><option value="review" {% if status == "review" %}selected{% endif %}>Awaiting review</option><option value="ready" {% if status == "ready" %}selected{% endif %}>Ready to post</option><option value="posted" {% if status == "posted" %}selected{% endif %}>Posted</option></select> <button>Filter</button></form>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Excel row</th><th>Supplier order</th><th>Order date</th><th>Received</th><th>Original Item No.</th><th>Inventory Item</th><th>Qty</th><th>Excel NET COST (EUR)</th><th>Status</th></tr></thead><tbody>
-{% for e in page %}<tr><td><a href="{% url 'admin:bought_review' e.row.pk %}">{{ e.row.row_number }}</a></td><td>{{ e.ref }}</td><td>{{ e.ordered|date:"Y-m-d" }}</td><td>{{ e.received|date:"Y-m-d" }}</td><td>{{ e.row.original.item_no }}</td><td>{{ e.row.inventory_item.item_no|default:"—" }}</td><td>{{ e.qty|default_if_none:"—" }}</td><td>{{ e.row.original.net_eur|default_if_none:"Unknown" }}</td><td>{{ e.status|capfirst }}{% if e.issues %} · {{ e.issues|join:" " }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% for e in page %}<tr><td><a href="{% url 'admin:bought_review' e.row.pk %}">{{ e.row.row_number }}</a></td><td>{{ e.ref }}</td><td>{{ e.ordered|date:"Y-m-d" }}</td><td>{{ e.received|date:"Y-m-d" }}</td><td>{{ e.row.original.item_no }}</td><td>{{ e.row.inventory_item.item_no|default:"—" }}</td><td>{{ e.qty|default_if_none:"—" }}</td><td>{% if e.net_eur != None %}{{ e.net_eur|floatformat:"2u" }}{% else %}Unknown{% endif %}</td><td>{{ e.status|capfirst }}{% if e.issues %} · {{ e.issues|join:" " }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}{% endblock %}

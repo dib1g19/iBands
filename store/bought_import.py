@@ -93,6 +93,10 @@ def integer(value):
     return int(d) if d is not None and d == d.to_integral_value() and abs(d) <= 2147483647 else None
 
 
+def purchase_identity(raw):
+    return tuple(raw[key] for key in ("label", "ordered", "received", "item_no", "quantity", "notes"))
+
+
 def read_bought(workbook):
     size = workbook.size if hasattr(workbook, "size") else Path(workbook).stat().st_size
     if size > MAX_FILE_MB * 1024**2:
@@ -175,15 +179,29 @@ def refresh_preview(workbook):
             for n, pk in InventoryItem.objects.filter(historical_only=False).values_list("item_no", "pk")
         }
         existing = {r.source_key: r for r in BoughtHistoryRow.objects.all()}
+        previous = defaultdict(list)
+        for old in existing.values():
+            if old.present:
+                previous[purchase_identity(old.original)].append(old)
+        occurrences = Counter(purchase_identity(raw) for _, _, raw in records)
         inserts, updates = [], []
         for key, n, raw in records:
             row = existing.pop(key, None)
             code = (raw["item_no"] or "").strip().upper()
             item_id = items.get(code) if code in inventory else None
             if row is None:
-                inserts.append(
-                    BoughtHistoryRow(source_key=key, row_number=n, original=raw, inventory_item_id=item_id)
-                )
+                row = BoughtHistoryRow(source_key=key, row_number=n, original=raw, inventory_item_id=item_id)
+                identity = purchase_identity(raw)
+                candidates = previous[identity]
+                # Carry a confirmed reference through a price edit only for an unambiguous purchase.
+                if occurrences[identity] == len(candidates) == 1:
+                    old = candidates[0]
+                    row.review = old.review.copy()
+                    if old.original["currency"] != raw["currency"]:
+                        row.review.pop("currency", None)
+                    if row.review.get("item_confirmed"):
+                        row.inventory_item_id = old.inventory_item_id
+                inserts.append(row)
             else:
                 if row.review.get("item_confirmed"):
                     item_id = row.inventory_item_id
@@ -267,15 +285,47 @@ def history_plan():
         if e["ref"]:
             groups[e["ref"]].append(e)
     for ref, group in groups.items():
+        labels = {(e["row"].original["label"] or "").strip() for e in group}
+        if len({(supplier_details(label)[0] or label).casefold() for label in labels}) > 1:
+            for e in group:
+                e["issues"].append("Different suppliers use this reference. Give each purchase a distinct reference.")
         if len({(e["ordered"], e["currency"]) for e in group}) != 1:
             for e in group:
                 e["issues"].append("Confirm distinct order references for different dates or currencies.")
         if not any(e["issues"] for e in group):
-            amounts = [imported_net(e["row"]) for e in group]
-            if None not in amounts and sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP) >= 10**14:
+            total = euro_total(group)
+            if total is not None and total >= 10**14:
                 for e in group:
                     e["issues"].append("Check the euro total for this order in Excel.")
+    protect_pending_purchases(entries, groups)
     return entries, groups
+
+
+def protect_pending_purchases(entries, groups):
+    pending_labels = {e["row"].original["label"] for e in entries if e["issues"]}
+    if not pending_labels:
+        return
+    # A reclassified or edited row can lose its old reference. Do not post half an order.
+    ready = ready_groups(groups)
+    posted = dict(PurchaseOrder.objects.filter(superseded=False).exclude(history_group="").values_list(
+        "history_group", "history_digest"
+    ))
+    changed = [ref for ref, sig in posted.items() if ready.get(ref) != sig]
+    old_lines = PurchaseOrderLine.objects.filter(order__superseded=False, order__history_group__in=changed)
+    old_sources = list(old_lines.values_list(
+        "order__history_group", "history_row_id", "history_row__original__label", "history_row__present"
+    ))
+    held_refs = {ref for ref, _, label, present in old_sources
+                 if ref not in ready or (not present and label in pending_labels)}
+    held_rows = {pk for ref, pk, _, _ in old_sources if ref in held_refs}
+    missing_labels = {label for ref, _, label, present in old_sources if ref in held_refs and not present}
+    for ref, sig in ready.items():
+        group = groups[ref]
+        if sig != posted.get(ref) and (ref in held_refs or any(
+            e["row"].pk in held_rows or e["row"].original["label"] in missing_labels for e in group
+        )):
+            for e in group:
+                e["issues"].append("Resolve the pending rows for the earlier purchase before posting this change.")
 
 
 def group_digest(group):
@@ -286,11 +336,8 @@ def ready_groups(groups):
     return {ref: group_digest(group) for ref, group in groups.items() if not any(e["issues"] for e in group)}
 
 
-def apply_group(ref, group, staff, signature):
-    sample = group[0]
-    net = [imported_net(e["row"]) for e in group]
-    total = sum(net).quantize(CENT, rounding=ROUND_HALF_UP) if None not in net else None
-    label = (sample["row"].original["label"] or "").strip()
+def supplier_details(label):
+    label = (label or "").strip()
     named = re.fullmatch(r"ali\s*baba\s+([A-Za-z]+)(?:\s+\d+)?", label, re.I)
     supplier_name = named[1] if named else None
     if re.fullmatch(r"ali\s*baba\s+(?:[1-9]|10|11)", label, re.I):
@@ -298,6 +345,17 @@ def apply_group(ref, group, staff, signature):
     marketplace = "Alibaba" if re.match(r"ali\s*baba", label, re.I) else ""
     if re.fullmatch(r"ali\s*express", label, re.I):
         supplier_name = marketplace = "AliExpress"
+    return supplier_name or "", marketplace
+
+
+def euro_total(group):
+    amounts = [imported_net(e["row"]) for e in group]
+    return sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP) if None not in amounts else None
+
+
+def apply_group(ref, group, staff, signature):
+    sample = group[0]
+    supplier_name, marketplace = supplier_details(sample["row"].original["label"])
     supplier = Supplier.objects.get_or_create(name=supplier_name)[0] if supplier_name else None
     order = PurchaseOrder.objects.create(
         reference=ref,
@@ -305,7 +363,7 @@ def apply_group(ref, group, staff, signature):
         order_date=sample["ordered"],
         marketplace=marketplace,
         currency=sample["currency"],
-        total_paid_eur=total,
+        total_paid_eur=euro_total(group),
         history_group=ref,
         history_digest=signature,
     )
@@ -332,28 +390,73 @@ def apply_group(ref, group, staff, signature):
     return order
 
 
+def update_received_order(order, group, signature):
+    """Keep the original receipts and line IDs when the physical delivery is identical."""
+    first = group[0]
+    if order.order_date != first["ordered"]:
+        return False
+    deliveries = defaultdict(list)
+    for pk, day, qty in PurchaseReceiptLine.objects.filter(receipt__order=order, receipt__reversed_at=None).values_list(
+        "order_line_id", "receipt__received_on", "quantity"
+    ):
+        deliveries[pk].append((day, qty))
+    lines = list(order.lines.select_related("history_row").order_by("history_row__row_number", "pk"))
+    if len(lines) != len(group):
+        return False
+    by_delivery = defaultdict(dict)
+    for line in lines:
+        supplier = supplier_details(line.history_row.original["label"])
+        key = (supplier, line.inventory_item_id, line.quantity, tuple(deliveries[line.pk]))
+        by_delivery[key][line.history_row_id] = line
+    existing_rows = {line.history_row_id for line in lines}
+    for entry in sorted(group, key=lambda e: e["row"].pk not in existing_rows):
+        row, qty = entry["row"], entry["qty"]
+        receipt = ((entry["received"], qty),) if qty else ()
+        key = (supplier_details(row.original["label"]), row.inventory_item_id, qty, receipt)
+        if not by_delivery[key]:
+            return False
+        matches = by_delivery[key]
+        line = matches.pop(row.pk) if row.pk in matches else matches.popitem()[1]
+        line.history_row = row
+        line.unit_cost = number(row.original["unit_cost"])
+        line.notes = row.original["notes"] or ""
+    PurchaseOrderLine.objects.bulk_update(lines, ["history_row", "unit_cost", "notes"], batch_size=250)
+    order.currency = first["currency"]
+    order.total_paid_eur = euro_total(group)
+    order.history_digest = signature
+    order.save(update_fields=["currency", "total_paid_eur", "history_digest"])
+    return True
+
+
+def retire_imported_order(order, staff):
+    movements = StockMovement.objects.filter(receipt_line__receipt__order=order)
+    reverse_movements(movements, staff, None, "Replaced by reviewed Excel purchase history")
+    order.receipts.update(reversed_at=timezone.now())
+    order.superseded = True
+    order.save(update_fields=["superseded"])
+
+
 @transaction.atomic
 def post_preview(revision, staff):
     lock_history()
     preview = BoughtPreview.objects.get(pk=1)
     if str(preview.revision) != str(revision):
         raise ValidationError("The preview changed. Check the latest rows before posting.")
-    _, groups = history_plan()
+    entries, groups = history_plan()
     current = {
         o.history_group: o for o in PurchaseOrder.objects.filter(superseded=False).exclude(history_group="")
     }
     ready = ready_groups(groups)
-    for ref, order in current.items():
-        if ready.get(ref) == order.history_digest:
-            continue
-        reason = "Replaced by reviewed Excel purchase history"
-        reverse_movements(StockMovement.objects.filter(receipt_line__receipt__order=order), staff, None, reason)
-        order.receipts.update(reversed_at=timezone.now())
-        order.superseded = True
-        order.save(update_fields=["superseded"])
     for ref, signature in ready.items():
-        if ref not in current or current[ref].history_digest != signature:
-            apply_group(ref, groups[ref], staff, signature)
+        order = current.get(ref)
+        if order:
+            if order.history_digest == signature or update_received_order(order, groups[ref], signature):
+                continue
+            retire_imported_order(order, staff)
+        apply_group(ref, groups[ref], staff, signature)
+    if all(e["ref"] in ready for e in entries):
+        for ref in current.keys() - groups.keys():
+            retire_imported_order(current[ref], staff)
     return len(ready)
 
 

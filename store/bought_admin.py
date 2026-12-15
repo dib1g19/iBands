@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
 from django import forms
@@ -7,20 +7,26 @@ from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Max, Prefetch, Q
 from django.forms.models import BaseInlineFormSet
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 
-from store.bought import order_costs, receive, received_quantities, reverse_receipt
+from store.bought import (
+    CENT,
+    imported_net,
+    order_costs,
+    receive,
+    received_quantities,
+    reverse_receipt,
+)
 from store.bought_import import (
-    FIELDS,
-    HEADERS,
     history_plan,
     integer,
     lock_history,
+    number,
     post_preview,
     ready_groups,
     reconciliation,
@@ -63,6 +69,7 @@ class PurchaseForm(forms.ModelForm):
     class Meta:
         model = PurchaseOrder
         fields = ["supplier", "reference", "order_date", "marketplace", "currency", "total_paid_eur", "notes"]
+        labels = {"notes": "Order notes (optional)"}
 
     def clean_currency(self):
         value = self.cleaned_data["currency"].upper()
@@ -108,30 +115,18 @@ class PurchaseLineInline(admin.TabularInline):
     autocomplete_fields = ["inventory_item"]
 
 
-class OrderVersionFilter(admin.SimpleListFilter):
-    title = "Order version"
-    parameter_name = "version"
-
-    def lookups(self, request, model_admin):
-        return [("replaced", "Replaced Excel orders"), ("all", "Include replaced orders")]
-
-    def queryset(self, request, queryset):
-        if self.value() == "all":
-            return queryset
-        return queryset.filter(superseded=self.value() == "replaced")
-
-    def choices(self, changelist):
-        for index, choice in enumerate(super().choices(changelist)):
-            yield {**choice, "display": "Current orders" if index == 0 else choice["display"]}
-
-
 class PurchaseOrderList(ChangeList):
     def get_results(self, request):
+        self.queryset = self.queryset.filter(superseded=False)
         if not self.is_popup and not self.query and not self.get_filters_params():
             aliexpress = {"supplier__name__iexact": "AliExpress"}
             self.aliexpress_count = self.queryset.filter(**aliexpress).count()
             self.queryset = self.queryset.exclude(**aliexpress)
         super().get_results(request)
+        self.result_list = self.result_list.prefetch_related(
+            Prefetch("lines", queryset=PurchaseOrderLine.objects.only("order_id", "quantity", "unit_cost"),
+                     to_attr="goods_lines")
+        )
 
 
 @admin.register(PurchaseOrder)
@@ -139,9 +134,10 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     form = PurchaseForm
     fields = PurchaseForm.Meta.fields
     inlines = [PurchaseLineInline]
-    list_display = ["reference", "supplier", "order_date", "currency", "total_paid_eur", "source"]
+    list_display = ["reference", "supplier", "order_date", "goods_total", "total_paid_eur", "source"]
     list_select_related = ["supplier"]
-    list_filter = [OrderVersionFilter, "supplier", "currency"]
+    list_filter = ["supplier", "currency"]
+    show_full_result_count = False
     search_fields = ["reference", "supplier__name", "lines__inventory_item__item_no"]
     autocomplete_fields = ["supplier"]
     change_list_template = "admin/bought/orders.html"
@@ -149,7 +145,21 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
 
     @admin.display(description="Source")
     def source(self, obj):
-        return "Replaced Excel order" if obj.superseded else "Excel" if obj.history_group else "Staff entry"
+        return "Excel" if obj.history_group else "Staff entry"
+
+    @admin.display(description="Goods total")
+    def goods_total(self, obj):
+        amounts = [line.goods_value for line in obj.goods_lines]
+        if not amounts or None in amounts:
+            return "Unknown"
+        total = sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP)
+        return f"{total:,.2f} {obj.currency}"
+
+    def get_fields(self, request, obj=None):
+        fields = super().get_fields(request, obj)
+        if obj and not obj.notes and not self.has_change_permission(request, obj):
+            return [field for field in fields if field != "notes"]
+        return fields
 
     def get_inline_instances(self, request, obj=None):
         if obj and (obj.history_group or obj.receipts.exists()):
@@ -179,10 +189,18 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         return PurchaseOrderList
 
     def changelist_view(self, request, extra_context=None):
+        if "version" in request.GET:
+            query = request.GET.copy()
+            del query["version"]
+            return redirect(reverse("admin:store_purchaseorder_changelist", query=query))
         return super().changelist_view(request, {"title": "Bought Report", **(extra_context or {})})
 
     def render_change_form(self, request, context, add=False, change=False, form_url="", obj=None):
         if obj:
+            if obj.superseded and obj.history_group and request.method in ("GET", "HEAD"):
+                current = PurchaseOrder.objects.filter(history_group=obj.history_group, superseded=False).first()
+                if current:
+                    return redirect("admin:store_purchaseorder_change", current.pk)
             lines = list(obj.lines.select_related("inventory_item", "history_row").order_by("pk"))
             received = received_quantities(obj)
             costs = order_costs(lines, obj)
@@ -337,18 +355,23 @@ def preview_page(request):
             in " ".join((e["ref"], e["row"].original["item_no"] or "", str(e["row"].row_number))).casefold()
         )
     ]
-    replacing = [ref for ref, sig in current.items() if ready.get(ref) != sig]
+    page = Paginator(shown, 60).get_page(request.GET.get("page"))
+    for entry in page:
+        entry["net_eur"] = imported_net(entry["row"])
+    updating = [ref for ref, sig in current.items() if ref in ready and ready[ref] != sig]
+    removing = [ref for ref in current if ref not in groups] if not counts["review"] else []
     return report_page(
         request,
         "preview",
         "Bought Report · Excel history",
         preview=preview,
-        page=Paginator(shown, 60).get_page(request.GET.get("page")),
+        page=page,
         counts=counts,
         total=len(entries),
-        replacing=replacing,
+        updating=updating,
+        removing=removing,
         can_post=request.user.has_perm("store.change_boughtpreview")
-        and bool(counts["ready"] or replacing),
+        and bool(counts["ready"] or removing),
         status=status,
         q=q,
     )
@@ -406,6 +429,13 @@ def save_review(pk, data, user):
     preview.save(update_fields=["revision"])
 
 
+def display_number(raw, places):
+    value = number(raw)
+    if value is None or value.adjusted() > 14:
+        return raw if raw is not None else "Unknown"
+    return f"{value:.{places}f}".rstrip("0").rstrip(".")
+
+
 def review_row(request, pk):
     require(request.user, "view_boughtpreview")
     row = get_object_or_404(BoughtHistoryRow.objects.select_related("inventory_item"), pk=pk, present=True)
@@ -430,10 +460,14 @@ def review_row(request, pk):
     return report_page(
         request,
         "review",
-        "Review Excel row",
+        f"Excel row {row.row_number}",
         row=row,
         form=form,
-        original_cells=[(label, row.original[key]) for label, key in zip(HEADERS, FIELDS)],
+        cells=row.original,
+        currency=row.review.get("currency") or row.original["currency"],
+        unit_cost=display_number(row.original["unit_cost"], 8),
+        conversion_factor=display_number(row.original["factor"], 6),
+        net_eur=imported_net(row),
     )
 
 

@@ -1,6 +1,6 @@
 """Supplier deliveries are recorded in the ledger. Checkout is still on temporary stock."""
 
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
@@ -131,9 +131,13 @@ def reverse_receipt(order_id, receipt_id, staff, reason, date):
 
 def imported_net(row):
     raw = row.original
-    if raw["unit_cost"] is None or (raw["factor"] is None and Decimal(raw["unit_cost"]) != 0):
+    try:
+        if raw["unit_cost"] is None or (raw["factor"] is None and Decimal(raw["unit_cost"]) != 0):
+            return None
+        amount = Decimal(raw["net_eur"]) if raw["net_eur"] is not None else None
+        return amount if amount is not None and amount.is_finite() else None
+    except InvalidOperation:
         return None
-    return Decimal(raw["net_eur"]) if raw["net_eur"] is not None else None
 
 
 def order_costs(lines, order):

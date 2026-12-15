@@ -7,6 +7,7 @@ from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Count
 from django.forms.models import BaseInlineFormSet
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -126,15 +127,24 @@ class OrderVersionFilter(admin.SimpleListFilter):
 
 class PurchaseOrderList(ChangeList):
     def get_results(self, request):
-        marketplace = self.params.get("marketplace__iexact") or self.params.get("marketplace")
-        if marketplace and marketplace.casefold() == "aliexpress":
-            self.orders_url = self.get_query_string(remove=["marketplace"])
-        elif not marketplace and not self.query and not self.is_popup:
-            group = {"marketplace__iexact": "AliExpress"}
-            self.aliexpress_count = self.queryset.filter(**group).count()
-            self.aliexpress_url = self.get_query_string(group)
-            self.queryset = self.queryset.exclude(**group)
         super().get_results(request)
+        if self.is_popup:
+            return
+        if self.query or any(key.split("__")[0] in {"supplier", "marketplace"} for key in self.params):
+            self.groups_url = self.get_query_string(remove=["supplier", "marketplace", "q", "o"])
+            return
+        groups = self.queryset.values("supplier_id", "supplier__name").annotate(
+            order_count=Count("pk")
+        ).order_by("supplier__name")
+        self.supplier_groups = []
+        for group in groups:
+            supplier_id = group["supplier_id"]
+            lookup = {"supplier__id__exact": supplier_id} if supplier_id else {"supplier__isnull": "True"}
+            self.supplier_groups.append({
+                "name": group["supplier__name"] or "Unassigned supplier",
+                "count": group["order_count"],
+                "url": self.get_query_string(lookup),
+            })
 
 
 @admin.register(PurchaseOrder)

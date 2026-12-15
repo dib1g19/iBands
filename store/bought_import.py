@@ -295,14 +295,10 @@ def apply_group(ref, group, staff, signature):
     supplier_name = named[1] if named else None
     if re.fullmatch(r"ali\s*baba\s+(?:[1-9]|10|11)", label, re.I):
         supplier_name = "Coolyep"
+    marketplace = "Alibaba" if re.match(r"ali\s*baba", label, re.I) else ""
+    if re.fullmatch(r"ali\s*express", label, re.I):
+        supplier_name = marketplace = "AliExpress"
     supplier = Supplier.objects.get_or_create(name=supplier_name)[0] if supplier_name else None
-    marketplace = (
-        "Alibaba"
-        if re.match(r"ali\s*baba", label, re.I)
-        else "AliExpress"
-        if label.casefold() == "ali express"
-        else ""
-    )
     order = PurchaseOrder.objects.create(
         reference=ref,
         supplier=supplier,

@@ -33,7 +33,7 @@ MENU_SECTIONS = [
     {
         "name": "Reports",
         "icon": "fas fa-book",
-        "items": ["store.purchaseorder", "outgoing", "store.supplier"],
+        "items": ["store.purchaseorder", "store.supplier"],
     },
     {
         "name": "Options",

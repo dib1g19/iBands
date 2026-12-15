@@ -236,6 +236,8 @@ class BoughtTests(TestCase):
         p.refresh_from_db()
         post_preview(p.revision, self.staff)
         order = PurchaseOrder.objects.get(history_group="Verified supplier invoice")
+        self.assertEqual(order.supplier.name, "AliExpress")
+        self.assertEqual(order.marketplace, "AliExpress")
         self.assertIsNone(order.total_paid_eur)
         self.assertIsNone(order.lines.get().unit_cost)
         self.assertTrue(order.lines.get().inventory_item.historical_only)
@@ -281,31 +283,51 @@ class BoughtTests(TestCase):
         self.assertEqual(self.client.get(outgoing).status_code, 403)
         reader.user_permissions.add(Permission.objects.get(codename="view_stockmovement"))
         page = self.client.get(outgoing)
-        self.assertContains(page, 'href="' + outgoing + '"')
+        self.assertNotContains(page, 'href="' + outgoing + '"')
         self.assertNotContains(page, "Record a stock correction")
         self.assertEqual(self.client.post(outgoing, data).status_code, 403)
+        reader.user_permissions.add(Permission.objects.get(codename="view_boughtpreview"))
+        reconcile = self.client.get(reverse("admin:bought_reconcile"), {"q": "WTB"})
+        self.assertContains(reconcile, f'href="{outgoing}?q=WTB"')
+        self.assertContains(reconcile, f'href="{history}?q=WTB"')
 
-    def test_aliexpress_orders_share_one_group_in_the_list(self):
+    def test_bought_groups_by_supplier_and_opens_individual_filtered_orders(self):
         url = reverse("admin:store_purchaseorder_changelist")
+        supplier = Supplier.objects.create(name="AliExpress")
         purchases = [
-            PurchaseOrder.objects.create(reference=ref, order_date=DAY, marketplace=market, currency=currency)
-            for ref, market, currency in [
-                ("Marketplace order A", "AliExpress", "USD"),
-                ("Marketplace order B", "aliexpress", "EUR"),
+            PurchaseOrder.objects.create(
+                reference=ref, order_date=DAY, supplier=seller, marketplace="AliExpress", currency=currency
+            )
+            for ref, seller, currency in [
+                ("Marketplace order A", supplier, "USD"),
+                ("Marketplace order B", supplier, "EUR"),
+                ("Known seller order", self.supplier, "USD"),
+                ("Unknown seller order", None, "USD"),
             ]
         ]
         page = self.client.get(url)
-        self.assertContains(page, "AliExpress purchases (2)")
-        self.assertContains(page, self.order.reference)
-        self.assertNotContains(page, purchases[0].reference)
-        group = self.client.get(url + page.context["cl"].aliexpress_url)
-        self.assertEqual(set(group.context["cl"].result_list), set(purchases))
-        self.assertContains(group, "Back to purchase orders")
+        groups = {g["name"]: g for g in page.context["cl"].supplier_groups}
+        self.assertEqual({name: g["count"] for name, g in groups.items()}, {
+            "AliExpress": 2, self.supplier.name: 2, "Unassigned supplier": 1,
+        })
+        self.assertNotContains(page, self.order.reference)
+        self.assertContains(page, f'href="{groups["AliExpress"]["url"]}"')
+        self.assertNotContains(page, f'href="{reverse("admin-outgoing")}"')
+        group = self.client.get(url + groups["AliExpress"]["url"])
+        self.assertEqual(set(group.context["cl"].result_list), set(purchases[:2]))
+        self.assertContains(group, purchases[0].reference)
+        self.assertContains(group, "Back to supplier groups")
+        unassigned = self.client.get(url + groups["Unassigned supplier"]["url"])
+        self.assertEqual(list(unassigned.context["cl"].result_list), [purchases[3]])
         self.assertContains(self.client.get(url, {"q": purchases[0].reference}), purchases[0].reference)
+        bookmark = self.client.get(url, {"marketplace__iexact": "AliExpress"})
+        self.assertEqual(set(bookmark.context["cl"].result_list), set(purchases))
         limited = self.client.get(url, {"currency": "EUR"})
-        self.assertContains(limited, "AliExpress purchases (1)")
-        narrowed_group = self.client.get(url + limited.context["cl"].aliexpress_url)
+        [euro_group] = limited.context["cl"].supplier_groups
+        self.assertEqual(euro_group["count"], 1)
+        narrowed_group = self.client.get(url + euro_group["url"])
         self.assertEqual(list(narrowed_group.context["cl"].result_list), [purchases[1]])
+        self.assertContains(self.client.get(url, {"version": "replaced"}), "No purchase orders match")
 
     def test_changed_excel_review_does_not_duplicate_posted_order_or_merge_marketplace_rows(self):
         p = refresh_preview(

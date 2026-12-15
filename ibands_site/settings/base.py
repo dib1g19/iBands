@@ -229,10 +229,6 @@ JAZZMIN_SETTINGS = {
             "name": "Inventory List", "url": "admin:store_inventory_list", "icon": "fas fa-boxes",
             "permissions": ["store.view_product", "store.view_productvariant"],
         }],
-        "reports": [{
-            "name": "Outgoing", "url": "admin-outgoing", "icon": "fas fa-arrow-right",
-            "permissions": ["store.view_stockmovement"],
-        }],
     },
     "icons": {
         "store.Product": "fas fa-box",

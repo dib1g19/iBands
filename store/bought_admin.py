@@ -7,7 +7,7 @@ from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Max, Q
 from django.forms.models import BaseInlineFormSet
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -127,24 +127,11 @@ class OrderVersionFilter(admin.SimpleListFilter):
 
 class PurchaseOrderList(ChangeList):
     def get_results(self, request):
+        if not self.is_popup and not self.query and not self.get_filters_params():
+            aliexpress = {"supplier__name__iexact": "AliExpress"}
+            self.aliexpress_count = self.queryset.filter(**aliexpress).count()
+            self.queryset = self.queryset.exclude(**aliexpress)
         super().get_results(request)
-        if self.is_popup:
-            return
-        if self.query or any(key.split("__")[0] in {"supplier", "marketplace"} for key in self.params):
-            self.groups_url = self.get_query_string(remove=["supplier", "marketplace", "q", "o"])
-            return
-        groups = self.queryset.values("supplier_id", "supplier__name").annotate(
-            order_count=Count("pk")
-        ).order_by("supplier__name")
-        self.supplier_groups = []
-        for group in groups:
-            supplier_id = group["supplier_id"]
-            lookup = {"supplier__id__exact": supplier_id} if supplier_id else {"supplier__isnull": "True"}
-            self.supplier_groups.append({
-                "name": group["supplier__name"] or "Unassigned supplier",
-                "count": group["order_count"],
-                "url": self.get_query_string(lookup),
-            })
 
 
 @admin.register(PurchaseOrder)
@@ -207,6 +194,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         custom = [
+            ("aliexpress-items/", self.aliexpress_items, "bought_aliexpress_items"),
             ("history-preview/", preview_page, "bought_preview"),
             ("history-preview/<int:pk>/", review_row, "bought_review"),
             ("reconciliation/", reconcile_page, "bought_reconcile"),
@@ -217,6 +205,24 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         return [
             path(route, self.admin_site.admin_view(view), name=name) for route, view, name in custom
         ] + super().get_urls()
+
+    def aliexpress_items(self, request):
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        orders = self.get_queryset(request).filter(superseded=False, supplier__name__iexact="AliExpress")
+        lines = PurchaseOrderLine.objects.filter(order__in=orders).select_related("inventory_item", "order")
+        q = request.GET.get("q", "").strip()
+        if q:
+            lines = lines.filter(
+                Q(inventory_item__item_no__icontains=q) | Q(inventory_item__description__icontains=q)
+            )
+        lines = lines.annotate(
+            last_received=Max("deliveries__receipt__received_on", filter=Q(deliveries__receipt__reversed_at=None))
+        ).order_by("-order__order_date", "-order_id", "pk")
+        return report_page(
+            request, "aliexpress_items", "AliExpress purchases",
+            q=q, page=Paginator(lines, 60).get_page(request.GET.get("page")),
+        )
 
 
 class ReceiveForm(forms.Form):

@@ -9,22 +9,13 @@
 {{ block.super }}
 {% endblock %}
 {% block pagination %}
-{% if cl.supplier_groups == None %}{{ block.super }}{% endif %}
+{% if cl.aliexpress_count and not cl.multi_page %}
+    {% if cl.result_count %}<div class="col" role="status">{{ cl.result_count }} other purchase order{{ cl.result_count|pluralize }}</div>{% endif %}
+{% else %}{{ block.super }}{% endif %}
 {% endblock %}
 {% block result_list %}
-{% if cl.supplier_groups != None %}
-    <table class="table table-striped">
-        <thead><tr><th>Supplier</th><th>Purchase orders</th></tr></thead>
-        <tbody>
-        {% for group in cl.supplier_groups %}
-            <tr><th scope="row"><a href="{{ group.url }}">{{ group.name }}</a></th><td>{{ group.count }}</td></tr>
-        {% empty %}
-            <tr><td colspan="2">No purchase orders match these filters.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
-{% else %}
-    {% if cl.groups_url %}<p><a href="{{ cl.groups_url }}">Back to supplier groups</a></p>{% endif %}
-    {{ block.super }}
+{% if cl.aliexpress_count %}
+    <a class="list-group-item list-group-item-action mb-2" href="{% url 'admin:bought_aliexpress_items' %}">AliExpress purchases ({{ cl.aliexpress_count }})</a>
 {% endif %}
+{{ block.super }}
 {% endblock %}

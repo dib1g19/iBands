@@ -1,0 +1,28 @@
+{% extends "admin/bought/base.html" %}
+{% block report %}
+<form method="get" class="mb-3">
+    <label>Item No. or description <input name="q" value="{{ q }}"></label>
+    <button class="btn btn-outline-primary">Search</button>
+</form>
+<div class="table-responsive">
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Item No.</th><th>Description</th><th>Quantity ordered</th><th>Unit cost</th><th>Order date</th><th>Last received</th><th>Order total (EUR)</th><th>Order</th></tr></thead>
+        <tbody>
+        {% for line in page %}
+            <tr>
+                <td>{{ line.inventory_item.item_no }}</td>
+                <td>{{ line.inventory_item.description }}</td>
+                <td>{{ line.quantity }}</td>
+                <td>{% if line.unit_cost != None %}{{ line.unit_cost|floatformat:"-8" }} {{ line.order.currency }}{% else %}Unknown{% endif %}</td>
+                <td>{{ line.order.order_date|date:"Y-m-d" }}</td>
+                <td>{{ line.last_received|date:"Y-m-d"|default:"—" }}</td>
+                <td>{{ line.order.total_paid_eur|default_if_none:"Unknown" }}</td>
+                <td><a href="{% url 'admin:store_purchaseorder_change' line.order_id %}">{{ line.order.reference }}</a></td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="8">No matching purchases.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

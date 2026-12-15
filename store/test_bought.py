@@ -291,43 +291,62 @@ class BoughtTests(TestCase):
         self.assertContains(reconcile, f'href="{outgoing}?q=WTB"')
         self.assertContains(reconcile, f'href="{history}?q=WTB"')
 
-    def test_bought_groups_by_supplier_and_opens_individual_filtered_orders(self):
+    def test_bought_lists_orders_and_opens_aliexpress_items_directly(self):
         url = reverse("admin:store_purchaseorder_changelist")
+        items_url = reverse("admin:bought_aliexpress_items")
         supplier = Supplier.objects.create(name="AliExpress")
-        purchases = [
-            PurchaseOrder.objects.create(
-                reference=ref, order_date=DAY, supplier=seller, marketplace="AliExpress", currency=currency
-            )
-            for ref, seller, currency in [
-                ("Marketplace order A", supplier, "USD"),
-                ("Marketplace order B", supplier, "EUR"),
-                ("Known seller order", self.supplier, "USD"),
-                ("Unknown seller order", None, "USD"),
-            ]
-        ]
-        page = self.client.get(url)
-        groups = {g["name"]: g for g in page.context["cl"].supplier_groups}
-        self.assertEqual({name: g["count"] for name, g in groups.items()}, {
-            "AliExpress": 2, self.supplier.name: 2, "Unassigned supplier": 1,
-        })
-        self.assertNotContains(page, self.order.reference)
-        self.assertContains(page, f'href="{groups["AliExpress"]["url"]}"')
-        self.assertNotContains(page, f'href="{reverse("admin-outgoing")}"')
-        group = self.client.get(url + groups["AliExpress"]["url"])
-        self.assertEqual(set(group.context["cl"].result_list), set(purchases[:2]))
-        self.assertContains(group, purchases[0].reference)
-        self.assertContains(group, "Back to supplier groups")
-        unassigned = self.client.get(url + groups["Unassigned supplier"]["url"])
-        self.assertEqual(list(unassigned.context["cl"].result_list), [purchases[3]])
-        self.assertContains(self.client.get(url, {"q": purchases[0].reference}), purchases[0].reference)
-        bookmark = self.client.get(url, {"marketplace__iexact": "AliExpress"})
-        self.assertEqual(set(bookmark.context["cl"].result_list), set(purchases))
-        limited = self.client.get(url, {"currency": "EUR"})
-        [euro_group] = limited.context["cl"].supplier_groups
-        self.assertEqual(euro_group["count"], 1)
-        narrowed_group = self.client.get(url + euro_group["url"])
-        self.assertEqual(list(narrowed_group.context["cl"].result_list), [purchases[1]])
-        self.assertContains(self.client.get(url, {"version": "replaced"}), "No purchase orders match")
+        watch = InventoryItem.objects.create(item_no="PRX", description="Silver connector")
+        first = PurchaseOrder.objects.create(reference="Invoice A", order_date=DAY, supplier=supplier, currency="USD")
+        watch_line = first.lines.create(inventory_item=watch, quantity=2, unit_cost=0)
+        first.lines.create(inventory_item=self.item, quantity=1, unit_cost=1)
+        receive(first.pk, DAY, self.staff, "", uuid4(), {watch_line.pk: 1})
+        duplicate = receive(first.pk, LATER, self.staff, "", uuid4(), {watch_line.pk: 1})
+        reverse_receipt(first.pk, duplicate.pk, self.staff, "Duplicate delivery", LATER)
+        latest = PurchaseOrder.objects.create(reference="Invoice B", order_date=LATER, supplier=supplier, currency="EUR")
+        latest.lines.create(inventory_item=watch, quantity=3, unit_cost=None)
+        replaced = PurchaseOrder.objects.create(
+            reference="Old order", order_date=LATER, supplier=supplier, currency="USD", superseded=True
+        )
+        replaced.lines.create(inventory_item=watch, quantity=12, unit_cost=2)
+        self.order.marketplace = "AliExpress"
+        self.order.save(update_fields=["marketplace"])
+
+        home = self.client.get(url)
+        self.assertContains(home, "AliExpress purchases (2)")
+        self.assertContains(home, f'href="{items_url}"')
+        self.assertContains(home, self.order.reference)
+        self.assertNotContains(home, first.reference)
+        self.assertEqual(list(home.context["cl"].result_list), [self.order])
+        items = self.client.get(items_url)
+        self.assertEqual([line.order_id for line in items.context["page"]], [latest.pk, first.pk, first.pk])
+        self.assertEqual([line.last_received for line in items.context["page"]], [None, DAY, None])
+        self.assertContains(items, "Silver connector")
+        self.assertContains(items, "0 USD")
+        self.assertContains(items, "Unknown")
+        self.assertContains(items, f'href="{reverse("admin:store_purchaseorder_change", args=[latest.pk])}"')
+        self.assertNotContains(items, replaced.reference)
+        self.assertNotContains(items, self.order.reference)
+        self.assertEqual(self.client.get(items_url, {"q": "silver"}).context["page"].paginator.count, 2)
+        self.assertEqual(self.client.get(items_url, {"q": "wtb"}).context["page"].paginator.count, 1)
+        self.assertContains(self.client.get(items_url, {"q": "absent"}), "No matching purchases.")
+
+        for filters, expected in [
+            ({"q": '"Invoice A"'}, [first]),
+            ({"supplier__id__exact": supplier.pk}, [latest, first]),
+            ({"currency": "EUR"}, [latest]),
+            ({"marketplace__iexact": "AliExpress"}, [self.order]),
+            ({"version": "replaced"}, [replaced]),
+        ]:
+            with self.subTest(filters=filters):
+                filtered = self.client.get(url, filters)
+                self.assertEqual(list(filtered.context["cl"].result_list), expected)
+                self.assertNotContains(filtered, f'href="{items_url}"')
+
+        reader = get_user_model().objects.create_user(username="buyer", email="buyer@example.invalid", is_staff=True)
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(items_url).status_code, 403)
+        reader.user_permissions.add(Permission.objects.get(codename="view_purchaseorder"))
+        self.assertContains(self.client.get(items_url), "Silver connector")
 
     def test_changed_excel_review_does_not_duplicate_posted_order_or_merge_marketplace_rows(self):
         p = refresh_preview(

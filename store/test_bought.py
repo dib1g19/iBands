@@ -282,6 +282,21 @@ class BoughtTests(TestCase):
         self.assertRedirects(self.client.get(url, {"version": "replaced"}), url)
         self.assertNotContains(self.client.get(url), "Order version")
 
+    def test_list_goods_total_uses_all_order_lines_even_when_searching_by_item(self):
+        url = reverse("admin:store_purchaseorder_changelist")
+        other = InventoryItem.objects.create(item_no="PRX")
+        self.order.lines.create(inventory_item=self.item, quantity=2, unit_cost=Decimal("0.50"))
+        other_line = self.order.lines.create(inventory_item=other, quantity=1, unit_cost=Decimal("1.005"))
+        self.assertContains(self.client.get(url, {"q": "WTB"}), "12.01 USD", count=1)
+
+        other_line.unit_cost = None
+        other_line.save(update_fields=["unit_cost"])
+        self.assertContains(self.client.get(url, {"q": "WTB"}), "Unknown")
+        self.order.lines.update(unit_cost=0)
+        self.assertContains(self.client.get(url), "0.00 USD")
+        self.order.lines.all().delete()
+        self.assertContains(self.client.get(url), "Unknown")
+
     def test_admin_pages_and_manual_new_order_flow(self):
         add = reverse("admin:store_purchaseorder_add")
         response = self.client.post(

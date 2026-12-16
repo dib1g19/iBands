@@ -18,8 +18,17 @@ from store.models import (
 CENT = Decimal("0.01")
 
 
+def _round_line_amounts(exact, total_paid):
+    """Distribute remaining cents by largest remainder, breaking ties by line ID."""
+    rounded = {key: value.quantize(CENT, rounding=ROUND_DOWN) for key, value in exact.items()}
+    remaining = int((total_paid - sum(rounded.values())) / CENT)
+    if remaining:
+        for key in sorted(exact, key=lambda k: (rounded[k] - exact[k], k))[:remaining]:
+            rounded[key] += CENT
+    return rounded
+
+
 def allocated_costs(lines, total_paid):
-    """Allocate cents by largest remainder; line PK breaks ties consistently."""
     if total_paid is None or any(line.unit_cost is None for line in lines):
         return {}
     weights = {line.pk: line.goods_value for line in lines}
@@ -29,11 +38,7 @@ def allocated_costs(lines, total_paid):
             raise ValidationError("A positive euro total needs at least one priced item.")
         return dict.fromkeys(weights, Decimal("0.00"))
     exact = {key: value * total_paid / goods for key, value in weights.items()}
-    rounded = {key: value.quantize(CENT, rounding=ROUND_DOWN) for key, value in exact.items()}
-    remaining = int((total_paid - sum(rounded.values())) / CENT)
-    for key in sorted(weights, key=lambda k: (rounded[k] - exact[k], k))[:remaining]:
-        rounded[key] += CENT
-    return rounded
+    return _round_line_amounts(exact, total_paid)
 
 
 def received_quantities(order):
@@ -144,15 +149,11 @@ def order_costs(lines, order):
     if not order.history_group:
         return allocated_costs(lines, order.total_paid_eur)
     # Excel's recorded euro results are authoritative, including old BGN-formatted cells.
-    weights = {line.pk: imported_net(line.history_row) for line in lines}
-    if not weights or any(value is None for value in weights.values()):
+    exact = {line.pk: imported_net(line.history_row) for line in lines}
+    if not exact or None in exact.values():
         return {
             key: value.quantize(CENT, rounding=ROUND_HALF_UP)
-            for key, value in weights.items()
+            for key, value in exact.items()
             if value is not None
         }
-    rounded = {key: value.quantize(CENT, rounding=ROUND_DOWN) for key, value in weights.items()}
-    cents = int((order.total_paid_eur - sum(rounded.values())) / CENT)
-    for key in sorted(weights, key=lambda k: (rounded[k] - weights[k], k))[:cents]:
-        rounded[key] += CENT
-    return rounded
+    return _round_line_amounts(exact, order.total_paid_eur)

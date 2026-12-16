@@ -7,7 +7,7 @@ from django.contrib.admin.views.main import ChangeList
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Max, Prefetch, Q
+from django.db.models import Count, F, Max, OuterRef, Q, Subquery, Sum
 from django.forms.models import BaseInlineFormSet
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
@@ -123,17 +123,21 @@ class PurchaseOrderList(ChangeList):
             self.aliexpress_count = self.queryset.filter(**aliexpress).count()
             self.queryset = self.queryset.exclude(**aliexpress)
         super().get_results(request)
-        self.result_list = self.result_list.prefetch_related(
-            Prefetch("lines", queryset=PurchaseOrderLine.objects.only("order_id", "quantity", "unit_cost"),
-                     to_attr="goods_lines")
+        # Sum every line of the order, even when an Item No. search only matches one.
+        totals = (
+            PurchaseOrderLine.objects.filter(order_id=OuterRef("pk"))
+            .values("order_id")
+            .alias(line_count=Count("pk"), priced_count=Count("unit_cost"))
+            .filter(priced_count=F("line_count"))
+            .annotate(amount=Sum(F("quantity") * F("unit_cost")))
         )
+        self.result_list = self.result_list.annotate(goods_amount=Subquery(totals.values("amount")))
 
 
-def display_goods_total(lines, currency):
-    amounts = [line.goods_value for line in lines]
-    if not amounts or None in amounts:
+def display_goods_total(amount, currency):
+    if amount is None:
         return "Unknown"
-    total = sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP)
+    total = amount.quantize(CENT, rounding=ROUND_HALF_UP)
     return f"{total:,.2f} {currency}"
 
 
@@ -157,7 +161,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
 
     @admin.display(description="Goods total")
     def goods_total(self, obj):
-        return display_goods_total(obj.goods_lines, obj.currency)
+        return display_goods_total(obj.goods_amount, obj.currency)
 
     def get_fields(self, request, obj=None):
         fields = super().get_fields(request, obj)
@@ -211,7 +215,9 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             lines = list(obj.lines.select_related("inventory_item", "history_row").order_by("pk"))
             received = received_quantities(obj)
             costs = order_costs(lines, obj)
-            context["goods_total"] = display_goods_total(lines, obj.currency)
+            amounts = [line.goods_value for line in lines]
+            goods_amount = sum(amounts) if amounts and None not in amounts else None
+            context["goods_total"] = display_goods_total(goods_amount, obj.currency)
             context["purchase_lines"] = [
                 (l, received.get(l.pk, 0), l.quantity - received.get(l.pk, 0), costs.get(l.pk)) for l in lines
             ]

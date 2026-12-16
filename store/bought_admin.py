@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
+from django.views.generic import RedirectView
 
 from store.bought import (
     CENT,
@@ -148,7 +149,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     inlines = [PurchaseLineInline]
     list_display = ["reference", "supplier", "order_date", "goods_total", "total_paid_eur", "source"]
     list_select_related = ["supplier"]
-    list_filter = ["supplier", "currency"]
+    list_filter = ["supplier"]
     show_full_result_count = False
     search_fields = ["reference", "supplier__name", "lines__inventory_item__item_no"]
     autocomplete_fields = ["supplier"]
@@ -229,7 +230,10 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             ("aliexpress-items/", self.aliexpress_items, "bought_aliexpress_items"),
             ("history-preview/", preview_page, "bought_preview"),
             ("history-preview/<int:pk>/", review_row, "bought_review"),
-            ("reconciliation/", reconcile_page, "bought_reconcile"),
+            ("reconcile-by-item-no/", reconcile_page, "bought_reconcile"),
+            ("reconciliation/", RedirectView.as_view(
+                pattern_name="admin:bought_reconcile", permanent=True, query_string=True,
+            ), None),
             ("movements/", legacy_movement_page, "bought_movements"),
             ("<int:pk>/receive/", receive_page, "bought_receive"),
             ("<int:pk>/delivery/<int:receipt_id>/", receipt_page, "bought_receipt"),
@@ -496,7 +500,7 @@ def reconcile_page(request):
     return report_page(
         request,
         "reconcile",
-        "Bought reconciliation",
+        "Reconcile by Item No.",
         q=q,
         show_all=show_all,
         differences=differences,

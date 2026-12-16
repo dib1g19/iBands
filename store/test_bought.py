@@ -412,6 +412,12 @@ class BoughtTests(TestCase):
         self.assertEqual(self.client.post(outgoing, data).status_code, 403)
         reader.user_permissions.add(Permission.objects.get(codename="view_boughtpreview"))
         reconcile = self.client.get(reverse("admin:bought_reconcile"), {"q": "WTB"})
+        self.assertEqual(reconcile.context["title"], "Reconcile by Item No.")
+        self.assertRedirects(
+            self.client.get("/admin/store/purchaseorder/reconciliation/?q=WTB&all=1"),
+            "/admin/store/purchaseorder/reconcile-by-item-no/?q=WTB&all=1",
+            status_code=301,
+        )
         self.assertContains(reconcile, f'href="{outgoing}?q=WTB"')
         self.assertContains(reconcile, f'href="{history}?q=WTB"')
 
@@ -434,6 +440,7 @@ class BoughtTests(TestCase):
         replaced.lines.create(inventory_item=watch, quantity=12, unit_cost=2)
 
         home = self.client.get(url)
+        self.assertEqual([spec.field.name for spec in home.context["cl"].filter_specs], ["supplier"])
         self.assertContains(home, "AliExpress purchases (2)")
         self.assertContains(home, f'href="{items_url}"')
         self.assertContains(home, self.order.reference)

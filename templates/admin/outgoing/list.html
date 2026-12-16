@@ -1,0 +1,12 @@
+{% extends "admin/reports/base.html" %}
+{% block report %}
+<div class="mb-3">{% if perms.store.add_outgoingentry %}<a class="btn btn-primary" href="{% url 'outgoing-new' %}">New entry</a> {% endif %}{% if perms.store.view_outgoinghistoryrow %}<a class="btn btn-outline-secondary" href="{% url 'outgoing-history' %}">Excel history</a> {% endif %}{% if perms.store.view_stockmovement %}<a href="{% url 'admin-stock-history' %}">Stock history</a>{% endif %}</div>
+{% if not stock_live %}<p>Staff still record real transactions in Excel. Checkout uses the temporary quantity of 10.</p>{% endif %}
+<form method="get" class="mb-3"><label>Search <input name="q" value="{{ request.GET.q }}" placeholder="Item No., customer, order or notes"></label>
+<label>Type <select name="kind"><option value="">All</option>{% for k,label in kinds %}<option value="{{ k }}" {% if request.GET.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Channel <select name="channel"><option value="">All</option>{% for c in channels %}<option {% if request.GET.channel == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+<label>From <input type="date" name="from" value="{{ request.GET.from }}"></label> <label>To <input type="date" name="to" value="{{ request.GET.to }}"></label>
+<label><input name="packing" type="checkbox" value="1" {% if request.GET.packing %}checked{% endif %}> Needs packing</label> <button class="btn btn-secondary">Filter</button></form>
+<table class="table table-sm"><thead><tr><th>Date</th><th>Entry</th><th>Channel</th><th>Customer</th><th>Payment date</th><th>Notes</th></tr></thead><tbody>
+{% for e in page %}<tr><td>{{ e.effective_date }}</td><td><a href="{% url 'outgoing-detail' e.pk %}">{{ e }}</a>{% if e.canceled %} · Canceled{% endif %}</td><td>{{ e.channel }}</td><td>{{ e.customer }}</td><td>{{ e.payment_date|default:"—" }}</td><td>{{ e.notes|truncatechars:100 }}</td></tr>{% empty %}<tr><td colspan="6">No matching entries.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}

@@ -226,6 +226,9 @@ JAZZMIN_SETTINGS = {
     "show_sidebar": True,
     "custom_links": {
         "store": [{
+            "name": "Outgoing", "url": "admin-outgoing", "icon": "fas fa-arrow-up",
+            "permissions": ["store.view_outgoingentry"],
+        }, {
             "name": "Inventory List", "url": "admin:store_inventory_list", "icon": "fas fa-boxes",
             "permissions": ["store.view_product", "store.view_productvariant"],
         }],
@@ -451,3 +454,6 @@ LOGGING = {
 }
 
 CATALOG_INDEXABLE_ALL_PATHS = env.list("CATALOG_INDEXABLE_ALL_PATHS", default=[])
+
+# Set an agreed, timezone-aware cutoff only after workbook and order reconciliation.
+OUTGOING_CUTOVER_AT = env("OUTGOING_CUTOVER_AT", default="")

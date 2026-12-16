@@ -1,0 +1,18 @@
+{% extends "admin/reports/base.html" %}{% block report %}
+<p><a href="{% url 'outgoing-history' %}">Excel history</a></p>
+<form method="post" id="post-group">{% csrf_token %}<input type="hidden" name="revision" value="{{ preview.revision }}"></form>
+{% for e in entries %}<section id="row-{{ e.row.pk }}" class="card p-3 mb-2">
+<div>{% if not e.row.line_id and e.row.present %}<input type="checkbox" form="post-group" name="rows" value="{{ e.row.pk }}" checked aria-label="Select row {{ e.row.row_number }}">{% endif %}
+<strong>{{ e.row.sheet }} · row {{ e.row.row_number }}</strong> · {{ e.day }} · {{ e.item.item_no|default:"No matched Item No." }} × {{ e.qty }} · {{ e.row.original.NAME|default:"" }} · Net €{{ e.net }}
+{% if e.row.line_id %}<a href="{% url 'outgoing-detail' e.row.line.entry_id %}">Posted entry</a>{% endif %}</div>
+{% if not e.row.line_id %}{% for issue in e.issues %}<p>{{ issue }}</p>{% endfor %}{% endif %}
+{% for old in e.row.review.withdrawn_entries %}<a href="{% url 'outgoing-detail' old %}">Withdrawn entry #{{ old }}</a>{% endfor %}
+{% if not e.row.present and e.row.line_id and perms.store.change_outgoinghistoryrow and perms.store.add_outgoingentry %}<form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ preview.revision }}"><input type="hidden" name="row" value="{{ e.row.pk }}"><label>Reason <input required name="reason"></label><button name="action" value="withdraw">Reverse this removed row’s whole entry and reopen its remaining Excel rows</button></form>{% endif %}
+<details><summary>Original Excel fields</summary><dl>{% for h,v in e.row.original.items %}{% if v != None %}<dt>{{ h }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}</dl></details>
+{% if not e.row.line_id and perms.store.change_outgoinghistoryrow %}<details><summary>Review this row</summary><form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ preview.revision }}"><input type="hidden" name="row" value="{{ e.row.pk }}">
+<label>Confirmed Item No. <input name="code" value="{{ e.row.review.code }}"></label> <label>Confirmed date <input type="date" name="date" value="{{ e.row.review.date }}"></label>
+{% if e.row.sheet == 'Free Sample Report' %}<label>Type <select name="kind"><option value="">Use Excel classification</option><option value="sample" {% if e.row.review.kind == 'sample' %}selected{% endif %}>Free sample</option><option value="correction" {% if e.row.review.kind == 'correction' %}selected{% endif %}>Stock correction</option></select></label>{% endif %}
+<label>Reason <input name="reason" value="{{ e.row.review.reason }}"></label> <button name="action" value="review">Save review</button></form></details>{% endif %}</section>{% endfor %}
+{% if perms.store.add_outgoingentry and perms.store.change_outgoinghistoryrow %}<label>Website order number (optional) <input name="order" form="post-group"></label>
+<button form="post-group" name="action" value="group">Post selected as one entry</button> <button form="post-group" name="action" value="split">Post selected separately</button>{% endif %}
+{% endblock %}

@@ -23,7 +23,7 @@ def order_status_signal(sender, instance, **kwargs):
     instance._previous_status = previous.order_status
     if status_saved and previous.order_status == "canceled" and instance.order_status != "canceled":
         from .inventory import record_packing_codes
-        record_packing_codes(instance)
+        record_packing_codes(instance, reserve=False)
     if getattr(instance, "_skip_order_email", False):
         return
     if previous.order_status != "shipped" and instance.order_status == "shipped":
@@ -47,6 +47,9 @@ def order_rewards_on_status_change(sender, instance, update_fields=None, **kwarg
     if update_fields is not None and "order_status" not in update_fields:
         return
     previous = getattr(instance, "_previous_status", None)
+    from store.outgoing import live, sync_order
+    if live() and previous != instance.order_status:
+        sync_order(instance, previous)
     if instance.order_status == "canceled" and previous != "canceled":
         from .inventory import release_order_stock
         release_order_stock(instance)

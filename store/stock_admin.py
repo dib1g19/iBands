@@ -11,7 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_safe
 
-from store.models import InventoryItem, StockMovement
+from store.models import InventoryItem, OutgoingEntry, StockMovement
+from store.outgoing import record_entry
+from store.outgoing_admin import report_list
 
 
 class CorrectionForm(forms.Form):
@@ -37,8 +39,11 @@ class MovementForm(CorrectionForm):
         return value
 
 
-@permission_required("store.view_stockmovement", raise_exception=True)
 def outgoing(request):
+    if request.method=="GET" and request.user.has_perm("store.view_outgoingentry"):
+        return report_list(request)
+    if not request.user.has_perm("store.view_stockmovement"):
+        raise PermissionDenied
     form = MovementForm(request.POST if request.method == "POST" else None)
     if request.method == "POST":
         if not request.user.has_perm("store.add_stockmovement"):
@@ -49,18 +54,20 @@ def outgoing(request):
             if item is None:
                 form.add_error("item_no", "Item No. is missing from Inventory List.")
             else:
-                values = dict(
-                    item=item,
-                    delta=data["quantity_change"],
-                    reason=data["reason"],
-                    kind="correction",
-                    effective_date=data["effective_date"],
-                    staff=request.user,
-                )
-                m, created = StockMovement.objects.get_or_create(reference=data["key"], defaults=values)
-                if created or all(getattr(m, k) == v for k, v in values.items()):
+                try:
+                    original = OutgoingEntry.objects.filter(request_key=data["key"],kind="correction",request_digest="").first()
+                    if original and (
+                        original.notes == data["reason"] and original.effective_date == data["effective_date"]
+                        and original.staff_id == request.user.pk
+                        and original.lines.filter(item=item,quantity=data["quantity_change"]).exists()
+                    ):
+                        return redirect("admin-outgoing")
+                    record_entry("correction", {"effective_date":data["effective_date"],"notes":data["reason"]},
+                                 [(item,data["quantity_change"],None)],data["key"],request.user)
+                except ValidationError as exc:
+                    form.add_error(None,exc)
+                else:
                     return redirect("admin-outgoing")
-                form.add_error(None, "This form was already saved with different details.")
     return movement_list(request, form=form)
 
 
@@ -77,7 +84,7 @@ def legacy_movement_page(request):
 
 
 def movement_list(request, *, form=None):
-    rows = StockMovement.objects.select_related("item", "staff", "receipt_line__receipt").order_by(
+    rows = StockMovement.objects.select_related("item", "staff", "receipt_line__receipt", "outgoing_line__entry").order_by(
         "-effective_date", "-pk"
     )
     if form is not None:

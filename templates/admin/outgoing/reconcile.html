@@ -1,0 +1,5 @@
+{% extends "admin/reports/base.html" %}{% block report %}<p><a href="{% url 'outgoing-history' %}">Excel history</a></p>
+<p>{{ pending }} source rows awaiting posting. {{ count }} Item Nos. differ.</p>
+<form><label>Item No. <input name="q" value="{{ request.GET.q }}"></label><button>Search</button></form>
+<table class="table table-sm"><thead><tr><th>Item No.</th><th>Sales Excel</th><th>Posted</th><th>B2B Excel</th><th>Posted</th><th>Free Excel</th><th>Posted</th><th>Excel stock</th><th>Ledger stock</th></tr></thead><tbody>{% for row in page %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+<details><summary>Money by month (EUR)</summary><table class="table"><thead><tr><th>Month</th><th>Measure</th><th>Excel</th><th>Posted</th><th>Difference</th></tr></thead><tbody>{% for row in months %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></details>{% endblock %}

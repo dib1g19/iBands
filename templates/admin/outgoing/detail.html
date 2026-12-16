@@ -1,0 +1,21 @@
+{% extends "admin/reports/base.html" %}
+{% block report %}
+<p><a href="{% url 'admin-outgoing' %}">Outgoing</a>{% if entry.original_sale_id %} · <a href="{% url 'outgoing-detail' entry.original_sale_id %}">Original sale</a>{% endif %}{% if entry.order_id and perms.store.view_order %} · <a href="{% url 'admin:store_order_change' entry.order_id %}">Website order {{ entry.order.order_id }}</a>{% endif %}</p>
+<p>{{ entry.effective_date }} · {{ entry.channel }} {{ entry.customer }} {{ entry.phone }} · {% if entry.staff %}{{ entry.staff }}{% elif entry.order_id %}Website{% else %}Excel import{% endif %} {% if entry.canceled %}<strong>Canceled</strong>{% endif %}</p>
+{% if entry.notes %}<p>{{ entry.notes }}</p>{% endif %}
+{% if entry.kind == "sale" or entry.kind == "b2b" or entry.kind == "return" %}
+<p>Goods €{{ amounts.goods|floatformat:2 }} · Fees €{{ amounts.fee|floatformat:2 }} · Delivery expense €{{ amounts.delivery|floatformat:2 }} · <strong>Net proceeds €{{ amounts.net|floatformat:2 }}</strong></p>
+<p>{{ entry.delivery_method }} {{ entry.payment_method }} · Payment date {{ entry.payment_date|default:"Unrecorded" }}</p>
+{% if entry.kind != "return" and not entry.canceled %}{% if not entry.payment_date and perms.store.change_outgoingentry %}<form method="post" class="mb-2">{% csrf_token %}<label>Payment date <input required type="date" name="payment_date" value="{{ today|date:'Y-m-d' }}"></label> <button name="action" value="paid">Mark paid</button></form>{% endif %}
+{% if perms.store.add_outgoingentry %}<p><a href="{% url 'outgoing-return' entry.pk %}">Return or refund</a></p>{% endif %}{% endif %}{% endif %}
+{% if is_history and entry.channel|lower == "website" and not entry.order_id and perms.store.change_outgoingentry %}<form method="post">{% csrf_token %}<label>Website order number <input required name="order"></label><button name="action" value="link">Link order</button></form>{% endif %}
+{% if not is_history and not entry.canceled and perms.store.change_outgoingentry %}{% if entry.kind == "sale" or entry.kind == "b2b" %}
+<details class="mb-3"><summary>Payment fee and delivery expense</summary><form method="post">{% csrf_token %}
+<input type="hidden" name="previous_fee" value="{{ entry.fee_percent|stringformat:'s' }}"><input type="hidden" name="previous_delivery" value="{{ entry.delivery_expense|stringformat:'s' }}">
+<label>Fee (%) <input type="number" min="0" max="100" step="any" name="fee_percent" value="{{ entry.fee_percent|stringformat:'s' }}"></label>
+<label>Delivery expense (EUR) <input type="number" min="0" step="0.01" name="delivery_expense" value="{{ entry.delivery_expense|stringformat:'s' }}"></label>
+<button name="action" value="expenses">Save expenses</button></form></details>{% endif %}{% endif %}
+<table class="table"><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Goods</th><th>Stock changes</th><th>Notes</th></tr></thead><tbody>
+{% for l in lines %}<tr><td>{% if l.item %}{{ l.item }}{% elif l.order_line_id %}{{ l.order_line.product.name }}{% else %}Money only{% endif %}{% if l.source and perms.store.view_outgoinghistoryrow %}<br><a href="{% url 'outgoing-group' l.source.group_key %}#row-{{ l.source.pk }}">{{ l.source.sheet }} · row {{ l.source.row_number }}</a>{% endif %}</td><td>{{ l.quantity }}</td><td>{{ l.unit_price|floatformat:"-8" }}</td><td>{{ l.goods|floatformat:2 }}</td><td>{% for m in l.movements.all %}{{ m.item.item_no }} {% if m.delta > 0 %}+{% endif %}{{ m.delta }} · {{ m.effective_date }}<br>{% endfor %}{% if l.needs_packing and not entry.canceled %}{% if perms.store.change_outgoingentry %}<a href="{% url 'outgoing-pack' entry.pk l.pk %}">Needs packing</a>{% else %}Needs packing{% endif %}{% endif %}</td><td>{{ l.notes }}</td></tr>{% endfor %}</tbody></table>
+{% for r in entry.returns.all %}<a href="{% url 'outgoing-detail' r.pk %}">{{ r }}</a> {% endfor %}
+{% endblock %}

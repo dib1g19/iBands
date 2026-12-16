@@ -1,7 +1,7 @@
 {% extends "admin/bought/base.html" %}
 {% block report %}
 <p>{{ differences }} Item Nos have a difference. Excel quantities follow confirmed mappings. For codes absent from Inventory List, Excel quantity comes from the source purchase rows. Staff test receipts are shown separately.</p>
-{% if perms.store.view_stockmovement %}<p><a href="{% url 'admin-stock-history' %}{% if q %}?q={{ q|urlencode }}{% endif %}">View stock history</a> · <a href="{% url 'admin-outgoing' %}{% if q %}?q={{ q|urlencode }}{% endif %}">Stock corrections</a></p>{% endif %}
+{% if perms.store.view_stockmovement %}<p><a href="{% url 'admin-stock-history' %}{% if q %}?q={{ q|urlencode }}{% endif %}">View stock history</a> · <a href="{% url 'admin-outgoing' %}{% if q %}?q={{ q|urlencode }}{% endif %}">Outgoing</a></p>{% endif %}
 <form method="get"><label>Item No. <input name="q" value="{{ q }}"></label> <label><input type="checkbox" name="all" value="1" {% if show_all %}checked{% endif %}> Include reconciled</label> <button>Filter</button></form>
 <table class="table table-sm"><thead><tr><th>Item No.</th><th>Excel bought</th><th>Website receipts from Excel</th><th>Staff receipts</th><th>Unresolved difference</th></tr></thead><tbody>
 {% for code,excel,received,manual,diff in page %}<tr><td>{{ code }}</td><td>{{ excel }}</td><td>{{ received }}</td><td>{{ manual }}</td><td>{{ diff }}</td></tr>{% empty %}<tr><td colspan="5">No matching differences.</td></tr>{% endfor %}</tbody></table>

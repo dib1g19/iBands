@@ -1980,6 +1980,9 @@ def add_to_cart(request):
         try:
             # A stale sibling must be removable. Validate only the selected product's lines on addition.
             matching = [item for item in siblings if item.pk != line.pk]
+            from store.outgoing import live
+            if live():
+                matching.extend(lines.exclude(product=product))
             price = purchase_lines([line, *matching])[0][3]
         except UnavailableSelection as exc:
             if change < 0 and line.price is not None:
@@ -2119,6 +2122,9 @@ def create_order(request):
 
     sync_order_milestones(request.user)
     apply_mystery_box_prizes(order, request.user)
+    from store.outgoing import live
+    if live():
+        request.session["paid_cart_snapshot"] = [str(order.order_id), [[line.pk,line.qty] for line in items]]
     _remember_checkout(request, order)
     return redirect("store:checkout", order.order_id)
 
@@ -2826,6 +2832,13 @@ def _stripe_payment_needs_review(order):
 def stripe_payment_verify(request, order_id):
     order = _get_owned_order(request, order_id)
     if order.payment_status in store_models.FINALIZED_PAYMENT_STATUSES:
+        snapshot=request.session.get("paid_cart_snapshot")
+        if order.payment_status=="paid" and snapshot and snapshot[0]==str(order.order_id):
+            conditions=Q(pk__in=[])
+            for pk,qty in snapshot[1]:
+                conditions |= Q(pk=pk,qty=qty)
+            session_cart(request).filter(conditions).delete()
+            request.session.pop("paid_cart_snapshot",None)
         return redirect("store:payment_status", order_id)
     if request.GET.get("canceled") == "1":
         if order.order_status == "awaiting_card_payment" and order.prize_free_shipping and request.GET.get("attempt"):
@@ -2847,6 +2860,18 @@ def stripe_payment_verify(request, order_id):
     except stripe.error.StripeError:
         return _stripe_payment_needs_review(order)
 
+    try:
+        posted, clear_basket = confirm_paid_session(order,attempt,session)
+    except ValidationError:
+        return _stripe_payment_needs_review(order)
+    if posted:
+        order.refresh_from_db()
+        _finish_checkout(request, order, clear_basket=clear_basket)
+    return redirect("store:payment_status", order_id)
+
+
+def confirm_paid_session(order,attempt,session):
+    """The browser return and signed webhook claim the same confirmation under the order lock."""
     payment_intent_id = session.get("payment_intent")
     if (
         session.get("id") != attempt.session_id
@@ -2858,13 +2883,13 @@ def stripe_payment_verify(request, order_id):
         or not isinstance(payment_intent_id, str)
         or not payment_intent_id
     ):
-        return _stripe_payment_needs_review(order)
+        raise ValidationError("The paid session does not match the current checkout.")
 
     try:
         with transaction.atomic():
-            order = _get_owned_order(request, order_id, store_models.Order.objects.select_for_update())
+            order = store_models.Order.objects.select_for_update().get(pk=order.pk)
             if order.payment_status == "paid" and order.payment_id == payment_intent_id:
-                return redirect("store:payment_status", order_id)
+                return False, False
             if (
                 order.pk != attempt.order_id
                 or (not _checkout_open(order) and order.order_status != "awaiting_card_payment")
@@ -2872,13 +2897,13 @@ def stripe_payment_verify(request, order_id):
                 or not _order_ready_for_payment(order)
                 or store_models.Order.objects.filter(payment_id=payment_intent_id).exclude(pk=order.pk).exists()
             ):
-                return _stripe_payment_needs_review(order)
+                raise ValidationError("The paid session does not match the current checkout.")
 
             linked_attempt = order.stripe_checkout_attempts.filter(pk=attempt.pk).filter(
                 Q(payment_intent_id__isnull=True) | Q(payment_intent_id=payment_intent_id)
             )
             if not linked_attempt.update(payment_intent_id=payment_intent_id):
-                return _stripe_payment_needs_review(order)
+                raise ValidationError("The paid session does not match the current checkout.")
             if order.order_items.filter(listing_no="", packed_item_no="").filter(
                 Q(product__inventory_item__isnull=False) | Q(product__items__inventory_item__isnull=False)
                 | Q(product__bundle_components__isnull=False)
@@ -2888,7 +2913,7 @@ def stripe_payment_verify(request, order_id):
                     record_packing_codes(order)
                 except UnavailableSelection:
                     transaction.set_rollback(True)
-                    return _stripe_payment_needs_review(order)
+                    raise ValidationError("The paid session does not match the current checkout.")
             clear_basket = order.order_status != "awaiting_card_payment"
             if clear_basket:
                 claim_paid_shipping_reward(order, attempt)
@@ -2898,11 +2923,10 @@ def stripe_payment_verify(request, order_id):
             order.payment_method = "card"
             order.order_status = "received"
             order.save(update_fields=["payment_id", "payment_status", "payment_method", "order_status", "prize_free_shipping"])
-    except IntegrityError:
-        return _stripe_payment_needs_review(order)
+    except (IntegrityError, UnavailableSelection) as exc:
+        raise ValidationError("The paid session requires review.") from exc
 
-    _finish_checkout(request, order, clear_basket=clear_basket)
-    return redirect("store:payment_status", order_id)
+    return True, clear_basket
 
 
 @require_GET

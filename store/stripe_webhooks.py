@@ -40,7 +40,23 @@ def checkout_webhook(request):
             logger.warning("Could not bind Stripe failure event %s to a unique attempt", event.get("id"))
             return HttpResponse(status=409)
     elif event.get("type") == "checkout.session.completed":
-        _claim_paid_session_reward(event["data"]["object"])
+        from store.outgoing import live
+        session=event["data"]["object"]
+        if live() and session.get("mode")=="payment" and session.get("payment_status")=="paid":
+            attempt=StripeCheckoutAttempt.objects.select_related("order").filter(session_id=session.get("id")).first()
+            if attempt is None:
+                return HttpResponse(status=409)
+            from django.core.exceptions import ValidationError
+            from store.views import confirm_paid_session, _finish_checkout
+            try:
+                posted,_=confirm_paid_session(attempt.order,attempt,session)
+            except ValidationError:
+                return HttpResponse(status=409)
+            if posted:
+                attempt.order.refresh_from_db()
+                _finish_checkout(None,attempt.order,clear_basket=False)
+        else:
+            _claim_paid_session_reward(session)
     elif event.get("type") == "checkout.session.expired":
         _release_expired_shipping_reward(event["data"]["object"])
     return HttpResponse(status=200)

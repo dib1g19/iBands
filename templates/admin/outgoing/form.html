@@ -1,0 +1,36 @@
+{% extends "admin/reports/base.html" %}
+{% block report %}
+<p><a href="{% url 'admin-outgoing' %}">Outgoing</a>{% if original %} · <a href="{% url 'outgoing-detail' original.pk %}">{{ original }}</a>{% endif %}</p>
+{% if kinds %}<nav class="mb-3">{% for k,label in kinds %}<a class="btn {% if kind == k %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'outgoing-new' %}?kind={{ k }}">{{ label }}</a> {% endfor %}</nav>{% endif %}
+{% if not stock_live %}<p>Excel is still the source for real transactions.</p>{% endif %}
+{% if kind == "return" %}<p>Enter the refund amount and the number of sellable pieces returned separately. Use zero units for a money-only refund.</p>{% endif %}
+<form method="post">{% csrf_token %}{{ form.as_p }}{{ lines.management_form }}{{ lines.non_form_errors }}
+<datalist id="item-suggestions"></datalist>
+<div id="items">{% for f in lines %}<div class="d-flex flex-wrap mb-2">{% for field in f %}<label class="mr-3">{{ field.label }} {{ field }} {{ field.errors }}</label>{% endfor %}</div>{% endfor %}</div>
+<template id="empty-item"><div class="d-flex flex-wrap mb-2">{% for field in lines.empty_form %}<label class="mr-3">{{ field.label }} {{ field }}</label>{% endfor %}</div></template>
+<button type="button" class="btn btn-outline-secondary" id="more-items">Add item</button> <button class="btn btn-primary">Save</button>
+</form>
+<script>document.getElementById("more-items").addEventListener("click", () => {
+    const total = document.getElementById("id_form-TOTAL_FORMS");
+    document.getElementById("items").insertAdjacentHTML("beforeend", document.getElementById("empty-item").innerHTML.replaceAll("__prefix__", total.value));
+    total.value = Number(total.value) + 1;
+});let searchTimer;
+let latestSearch = 0;
+document.getElementById("items").addEventListener("input", (event) => {
+    if (event.target.getAttribute("list") !== "item-suggestions") return;
+    clearTimeout(searchTimer);
+    const sequence = ++latestSearch;
+    const term = event.target.value.trim();
+    const options = document.getElementById("item-suggestions");
+    options.replaceChildren();
+    if (!term) return;
+    searchTimer = setTimeout(async () => {
+        try {
+            const response = await fetch("{% url 'outgoing-find-item' %}?q=" + encodeURIComponent(term));
+            if (!response.ok) return;
+            const data = await response.json();
+            if (sequence === latestSearch) options.replaceChildren(...data.items.map(item => new Option(item.description, item.item_no)));
+        } catch { /* An exact Item No. can still be entered. */ }
+    }, 180);
+});</script>
+{% endblock %}

@@ -104,6 +104,15 @@ def receive(order_id, date, staff, notes, key, quantities):
 
 
 def reverse_movements(movements, staff, date, reason):
+    from store.outgoing import check_available, live
+
+    if live():
+        from collections import Counter
+
+        demand = Counter()
+        for movement in movements:
+            demand[movement.item_id] += movement.delta
+        check_available(demand)
     StockMovement.objects.bulk_create(
         [
             StockMovement(

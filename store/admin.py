@@ -559,6 +559,10 @@ class OrderItemInlineForm(OrderItemPackingForm):
         return instance
 
 
+def order_contents_locked(order):
+    return order.stock_allocations.exists() or hasattr(order, "outgoing_entry")
+
+
 class OrderItemInline(admin.TabularInline):
     model = store_models.OrderItem
     form = OrderItemInlineForm
@@ -568,15 +572,15 @@ class OrderItemInline(admin.TabularInline):
     extra = 0
 
     def get_readonly_fields(self, request, obj=None):
-        if obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()):
-            return (*self.readonly_fields, "product", "model", "size", "qty")
+        if obj and (obj.order_status == "canceled" or order_contents_locked(obj)):
+            return (*self.readonly_fields, "product", "model", "size", "qty", "price", "sub_total")
         return self.readonly_fields
 
     def has_add_permission(self, request, obj):
-        return super().has_add_permission(request, obj) and not (obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()))
+        return super().has_add_permission(request, obj) and not (obj and (obj.order_status == "canceled" or order_contents_locked(obj)))
 
     def has_delete_permission(self, request, obj=None):
-        return super().has_delete_permission(request, obj) and not (obj and (obj.order_status == "canceled" or obj.stock_allocations.exists()))
+        return super().has_delete_permission(request, obj) and not (obj and (obj.order_status == "canceled" or order_contents_locked(obj)))
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product__category").prefetch_related("product__colors")
@@ -676,7 +680,7 @@ class OrderAdmin(iBandsModelAdmin):
             self.message_user(request, "Проверете данните за доставка.", messages.ERROR)
             return
         try:
-            record_packing_codes(order)
+            record_packing_codes(order, reserve=order.payment_method != "card")
         except UnavailableSelection as exc:
             self.message_user(request, str(exc), messages.ERROR)
             return
@@ -875,17 +879,17 @@ class OrderItemAdmin(iBandsModelAdmin):
     list_select_related = ["order", "product__category"]
 
     def get_readonly_fields(self, request, obj=None):
-        if obj and obj.order.stock_allocations.exists():
-            return [*self.readonly_fields, "order", "product", "model", "size", "qty"]
+        if obj and order_contents_locked(obj.order):
+            return [*self.readonly_fields, "order", "product", "model", "size", "qty", "price", "sub_total"]
         return self.readonly_fields
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         if db_field.name == "order":
-            kwargs["queryset"] = store_models.Order.objects.filter(stock_allocations__isnull=True)
+            kwargs["queryset"] = store_models.Order.objects.filter(stock_allocations__isnull=True, outgoing_entry__isnull=True)
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_delete_permission(self, request, obj=None):
-        return super().has_delete_permission(request, obj) and not (obj and obj.order.stock_allocations.exists())
+        return super().has_delete_permission(request, obj) and not (obj and order_contents_locked(obj.order))
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("product__colors")

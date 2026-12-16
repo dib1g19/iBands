@@ -25,7 +25,7 @@ def inventory_description(make, kind, color, size):
     return " ".join(filter(None, (make, kind, color, size)))[:180]
 
 
-def table_bounds(archive, sheet, name="InventoryList", minimum_columns=len(HEADERS)):
+def table_bounds(archive, sheet, name="InventoryList", minimum_columns=len(HEADERS), *, include_right=False):
     # Streaming worksheets omit table metadata. Read just this sheet's Excel table definition.
     rels_path = get_rels_path(sheet._worksheet_path)
     if rels_path in archive.namelist():
@@ -38,7 +38,7 @@ def table_bounds(archive, sheet, name="InventoryList", minimum_columns=len(HEADE
                 bottom -= int(table.get("totalsRowCount", 0))
                 if right - left + 1 < minimum_columns or bottom < top:
                     raise ValidationError(f"The {name} table is incomplete.")
-                return left, top, bottom
+                return (left, top, right, bottom) if include_right else (left, top, bottom)
     raise ValidationError(f"The {sheet.title} worksheet needs a table named {name}.")
 
 

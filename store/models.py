@@ -392,6 +392,62 @@ class PurchaseReceiptLine(models.Model):
         ]
 
 
+class OutgoingEntry(models.Model):
+    TYPES = [("sale", "Sale"), ("b2b", "B2B sale"), ("sample", "Free sample"),
+             ("correction", "Stock correction"), ("return", "Return or refund")]
+    kind = models.CharField(max_length=12, choices=TYPES)
+    effective_date = models.DateField(db_index=True)
+    staff = models.ForeignKey(user_models.User, null=True, on_delete=models.PROTECT)
+    channel = models.CharField(max_length=120, blank=True, db_index=True)
+    customer = models.CharField(max_length=255, blank=True)
+    phone = models.CharField(max_length=100, blank=True)
+    delivery_method = models.CharField(max_length=120, blank=True)
+    payment_method = models.CharField(max_length=120, blank=True)
+    payment_date = models.DateField(null=True, blank=True)
+    fee_percent = models.DecimalField(max_digits=8, decimal_places=5, default=0)
+    delivery_expense = models.DecimalField(max_digits=26, decimal_places=12, default=0)
+    notes = models.TextField(blank=True)
+    order = models.OneToOneField("Order", null=True, on_delete=models.PROTECT, related_name="outgoing_entry")
+    original_sale = models.ForeignKey("self", related_name="returns", null=True, on_delete=models.PROTECT)
+    request_key = models.UUIDField(unique=True)
+    request_digest = models.CharField(max_length=64, blank=True)
+    canceled = models.BooleanField(default=False)
+    handed_over = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.get_kind_display()} #{self.pk}"
+
+
+class OutgoingLine(models.Model):
+    entry = models.ForeignKey(OutgoingEntry, related_name="lines", on_delete=models.PROTECT)
+    item = models.ForeignKey(InventoryItem, null=True, on_delete=models.PROTECT)
+    order_line = models.OneToOneField("OrderItem", null=True, on_delete=models.PROTECT)
+    quantity = models.IntegerField()
+    unit_price = models.DecimalField(max_digits=22, decimal_places=12, null=True)
+    goods = models.DecimalField(max_digits=26, decimal_places=12, default=0)
+    fee = models.DecimalField(max_digits=26, decimal_places=12, default=0)
+    needs_packing = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+
+
+class OutgoingPreview(models.Model):
+    filename = models.CharField(max_length=255)
+    refreshed_at = models.DateTimeField(auto_now=True)
+    revision = models.UUIDField()
+    inventory = models.JSONField()
+
+
+class OutgoingHistoryRow(models.Model):
+    source_key = models.CharField(max_length=64, unique=True)
+    sheet = models.CharField(max_length=40)
+    row_number = models.PositiveIntegerField()
+    original = models.JSONField()
+    group_key = models.CharField(max_length=64, db_index=True)
+    review = models.JSONField(default=dict)
+    present = models.BooleanField(default=True)
+    line = models.OneToOneField(OutgoingLine, null=True, on_delete=models.PROTECT, related_name="source")
+
+
 class StockMovement(models.Model):
     KINDS = [
         ("receipt", "Receipt"), ("sale", "Off-site sale"), ("b2b", "B2B sale"),
@@ -401,11 +457,12 @@ class StockMovement(models.Model):
     kind = models.CharField(max_length=12, choices=KINDS)
     delta = models.IntegerField("Quantity change")
     reason = models.CharField(max_length=240)
-    staff = models.ForeignKey(user_models.User, on_delete=models.PROTECT, editable=False)
+    staff = models.ForeignKey(user_models.User, null=True, on_delete=models.PROTECT, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     reference = models.UUIDField(unique=True)
 
     effective_date = models.DateField(default=timezone.localdate)
+    outgoing_line = models.ForeignKey(OutgoingLine, null=True, on_delete=models.PROTECT, related_name="movements")
     receipt_line = models.OneToOneField(PurchaseReceiptLine, on_delete=models.PROTECT, null=True, related_name="movement")
     reversal_of = models.OneToOneField("self", on_delete=models.PROTECT, null=True, related_name="reversal")
 
@@ -1015,6 +1072,10 @@ class Order(models.Model):
     def clean(self):
         super().clean()
         previous = type(self).objects.filter(pk=self.pk).values("order_status", "payment_status", "shipping_service", "tracking_id").first() if self.pk else None
+        if previous and previous["order_status"]=="canceled" and self.order_status!="canceled":
+            from store.outgoing import live, validate_reopening
+            if live():
+                validate_reopening(self)
         if previous and previous["order_status"] in DELIVERY_REVIEW_STATES:
             if self.order_status not in (previous["order_status"], "canceled") or any(
                 getattr(self, field) != previous[field] for field in ("payment_status", "shipping_service", "tracking_id")

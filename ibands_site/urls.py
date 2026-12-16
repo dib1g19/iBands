@@ -8,6 +8,7 @@ from store.sitemaps import ProductSitemap, CategorySitemap, StaticViewSitemap
 from django.views.generic import TemplateView
 from store.views import custom_server_error
 from store.admin_views import legacy_catalog_model_url, undo_admin_change
+from store import outgoing_admin
 from store.stock_admin import outgoing, stock_history
 
 
@@ -19,6 +20,14 @@ sitemaps = {
 
 urlpatterns = [
     path("admin/reports/outgoing/", admin.site.admin_view(outgoing), name="admin-outgoing"),
+    path("admin/reports/outgoing/find-item/", admin.site.admin_view(outgoing_admin.item_search), name="outgoing-find-item"),
+    path("admin/reports/outgoing/new/", admin.site.admin_view(outgoing_admin.new), name="outgoing-new"),
+    path("admin/reports/outgoing/<int:pk>/", admin.site.admin_view(outgoing_admin.detail), name="outgoing-detail"),
+    path("admin/reports/outgoing/<int:original_id>/return/", admin.site.admin_view(outgoing_admin.new), name="outgoing-return"),
+    path("admin/reports/outgoing/<int:pk>/pack/<int:line_id>/", admin.site.admin_view(outgoing_admin.pack), name="outgoing-pack"),
+    path("admin/reports/outgoing/excel-history/", admin.site.admin_view(outgoing_admin.history), name="outgoing-history"),
+    path("admin/reports/outgoing/excel-history/<slug:key>/", admin.site.admin_view(outgoing_admin.group), name="outgoing-group"),
+    path("admin/reports/outgoing/reconcile-by-item-no/", admin.site.admin_view(outgoing_admin.comparison), name="outgoing-comparison"),
     path("admin/reports/stock-history/", admin.site.admin_view(stock_history), name="admin-stock-history"),
     re_path(r"^admin/store/(?P<old_model>physicalitem|productitem)/.*$", legacy_catalog_model_url),
     path("admin/undo/<int:entry_id>/", admin.site.admin_view(undo_admin_change), name="admin-undo"),

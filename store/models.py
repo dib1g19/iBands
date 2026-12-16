@@ -332,7 +332,6 @@ class PurchaseOrder(models.Model):
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True)
     reference = models.CharField(max_length=180)
     order_date = models.DateField()
-    marketplace = models.CharField(max_length=100, blank=True)
     currency = models.CharField("Purchase currency", max_length=3)
     total_paid_eur = models.DecimalField("Total paid in EUR", max_digits=16, decimal_places=2, null=True)
     notes = models.TextField(blank=True)

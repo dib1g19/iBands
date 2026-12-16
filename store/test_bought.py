@@ -261,9 +261,15 @@ class BoughtTests(TestCase):
         url = reverse("admin:store_purchaseorder_changelist")
         self.assertContains(self.client.get(url), "10.00 USD")
         edit = reverse("admin:store_purchaseorder_change", args=[self.order.pk])
-        self.assertContains(self.client.get(edit), "Order notes (optional)")
+        editable = self.client.get(edit)
+        self.assertContains(editable, "Order notes (optional)")
+        self.assertContains(editable, 'name="currency"')
         receive(self.order.pk, DAY, self.staff, "", uuid4(), {self.line.pk: 1})
-        self.assertNotContains(self.client.get(edit), "Order notes (optional)")
+        received = self.client.get(edit)
+        self.assertNotContains(received, "Order notes (optional)")
+        self.assertNotContains(received, "Purchase currency")
+        self.assertContains(received, "10.00 USD")
+        self.assertContains(received, "10.00 EUR")
         self.order.notes = "Ship separately"
         self.order.save(update_fields=["notes"])
         self.assertContains(self.client.get(edit), "Ship separately")
@@ -284,7 +290,6 @@ class BoughtTests(TestCase):
                 "supplier": self.supplier.pk,
                 "reference": "A12",
                 "order_date": DAY,
-                "marketplace": "Shop",
                 "currency": "USD",
                 "total_paid_eur": "12.15",
                 "notes": "",
@@ -307,7 +312,9 @@ class BoughtTests(TestCase):
         )
         self.assertEqual(receipt.status_code, 302)
         self.assertContains(self.client.get(receipt.url), "WTB")
-        self.assertContains(self.client.get(edit), "12.15")
+        detail = self.client.get(edit)
+        self.assertContains(detail, "10.50 USD")
+        self.assertContains(detail, "12.15 EUR")
         self.assertEqual(self.client.post(edit, {"reference": "unexpected"}).status_code, 403)
         for urlname in [
             "store_purchaseorder_changelist",
@@ -337,8 +344,10 @@ class BoughtTests(TestCase):
         post_preview(p.revision, self.staff)
         order = PurchaseOrder.objects.get(history_group="Verified supplier invoice")
         self.assertEqual(order.supplier.name, "AliExpress")
-        self.assertEqual(order.marketplace, "AliExpress")
         self.assertIsNone(order.total_paid_eur)
+        page = self.client.get(reverse("admin:store_purchaseorder_change", args=[order.pk]))
+        self.assertEqual(page.context["goods_total"], "Unknown")
+        self.assertContains(page, "<dt>Total paid in EUR</dt><dd class=\"mb-0\">Unknown</dd>", html=True)
         self.assertIsNone(order.lines.get().unit_cost)
         self.assertTrue(order.lines.get().inventory_item.historical_only)
         self.assertContains(self.client.get(reverse("admin:bought_preview")), "1 posted")
@@ -408,8 +417,6 @@ class BoughtTests(TestCase):
             reference="Old order", order_date=LATER, supplier=supplier, currency="USD", superseded=True
         )
         replaced.lines.create(inventory_item=watch, quantity=12, unit_cost=2)
-        self.order.marketplace = "AliExpress"
-        self.order.save(update_fields=["marketplace"])
 
         home = self.client.get(url)
         self.assertContains(home, "AliExpress purchases (2)")
@@ -434,7 +441,6 @@ class BoughtTests(TestCase):
             ({"q": '"Invoice A"'}, [first]),
             ({"supplier__id__exact": supplier.pk}, [latest, first]),
             ({"currency": "EUR"}, [latest]),
-            ({"marketplace__iexact": "AliExpress"}, [self.order]),
         ]:
             with self.subTest(filters=filters):
                 filtered = self.client.get(url, filters)
@@ -447,7 +453,7 @@ class BoughtTests(TestCase):
         reader.user_permissions.add(Permission.objects.get(codename="view_purchaseorder"))
         self.assertContains(self.client.get(items_url), "Silver connector")
 
-    def test_changed_excel_review_does_not_duplicate_posted_order_or_merge_marketplace_rows(self):
+    def test_changed_excel_review_does_not_duplicate_posted_order_or_merge_aliexpress_rows(self):
         p = refresh_preview(
             workbook(
                 [(DAY, "Ali Express", "WTB", 3, 1, 1, 3), (LATER, "Ali Express", "WTB", 2, 3, 1, 6)], {"WTB": 4}

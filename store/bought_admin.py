@@ -68,7 +68,7 @@ class SupplierAdmin(admin.ModelAdmin):
 class PurchaseForm(forms.ModelForm):
     class Meta:
         model = PurchaseOrder
-        fields = ["supplier", "reference", "order_date", "marketplace", "currency", "total_paid_eur", "notes"]
+        fields = ["supplier", "reference", "order_date", "currency", "total_paid_eur", "notes"]
         labels = {"notes": "Order notes (optional)"}
 
     def clean_currency(self):
@@ -129,6 +129,14 @@ class PurchaseOrderList(ChangeList):
         )
 
 
+def display_goods_total(lines, currency):
+    amounts = [line.goods_value for line in lines]
+    if not amounts or None in amounts:
+        return "Unknown"
+    total = sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP)
+    return f"{total:,.2f} {currency}"
+
+
 @admin.register(PurchaseOrder)
 class PurchaseOrderAdmin(admin.ModelAdmin):
     form = PurchaseForm
@@ -149,16 +157,15 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
 
     @admin.display(description="Goods total")
     def goods_total(self, obj):
-        amounts = [line.goods_value for line in obj.goods_lines]
-        if not amounts or None in amounts:
-            return "Unknown"
-        total = sum(amounts).quantize(CENT, rounding=ROUND_HALF_UP)
-        return f"{total:,.2f} {obj.currency}"
+        return display_goods_total(obj.goods_lines, obj.currency)
 
     def get_fields(self, request, obj=None):
         fields = super().get_fields(request, obj)
-        if obj and not obj.notes and not self.has_change_permission(request, obj):
-            return [field for field in fields if field != "notes"]
+        if obj and not self.has_change_permission(request, obj):
+            hidden = {"currency", "total_paid_eur"}
+            if not obj.notes:
+                hidden.add("notes")
+            return [field for field in fields if field not in hidden]
         return fields
 
     def get_inline_instances(self, request, obj=None):
@@ -204,6 +211,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             lines = list(obj.lines.select_related("inventory_item", "history_row").order_by("pk"))
             received = received_quantities(obj)
             costs = order_costs(lines, obj)
+            context["goods_total"] = display_goods_total(lines, obj.currency)
             context["purchase_lines"] = [
                 (l, received.get(l.pk, 0), l.quantity - received.get(l.pk, 0), costs.get(l.pk)) for l in lines
             ]

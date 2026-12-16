@@ -9,6 +9,10 @@
     {% elif deliveries and not original.history_group %}
         <p>The first posted delivery locks the items and quantities ordered. Later deliveries can receive outstanding units.</p>
     {% endif %}
+    <dl class="d-flex flex-wrap mb-3">
+        <div class="mr-4"><dt>Goods total</dt><dd class="mb-0">{{ goods_total }}</dd></div>
+        <div><dt>Total paid in EUR</dt><dd class="mb-0">{% if original.total_paid_eur != None %}{{ original.total_paid_eur|floatformat:"2gu" }} EUR{% else %}Unknown{% endif %}</dd></div>
+    </dl>
     <table class="table table-sm"><thead><tr><th>Item No.</th><th>Ordered</th><th>Received</th><th>Outstanding</th><th>Unit cost ({{ original.currency }})</th><th>Goods value ({{ original.currency }})</th><th>Allocated EUR</th><th>Line notes</th></tr></thead><tbody>
     {% for line,received,outstanding,eur in purchase_lines %}<tr><td>{{ line.inventory_item }}</td><td>{{ line.quantity }}</td><td>{{ received }}</td><td>{{ outstanding }}</td><td>{% if line.unit_cost != None %}{{ line.unit_cost|floatformat:"-8" }}{% else %}Unknown{% endif %}</td><td>{{ line.goods_value|floatformat:"-8" }}</td><td>{{ eur|default_if_none:"Unknown" }}</td><td>{{ line.notes }}{% if line.history_row_id and perms.store.view_boughtpreview and line.history_row.present %} <a href="{% url 'admin:bought_review' line.history_row_id %}">Excel row {{ line.history_row.row_number }}</a>{% endif %}</td></tr>{% endfor %}
     </tbody></table>

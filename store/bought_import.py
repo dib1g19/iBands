@@ -286,7 +286,7 @@ def history_plan():
             groups[e["ref"]].append(e)
     for ref, group in groups.items():
         labels = {(e["row"].original["label"] or "").strip() for e in group}
-        if len({(supplier_details(label)[0] or label).casefold() for label in labels}) > 1:
+        if len({(excel_supplier_name(label) or label).casefold() for label in labels}) > 1:
             for e in group:
                 e["issues"].append("Different suppliers use this reference. Give each purchase a distinct reference.")
         if len({(e["ordered"], e["currency"]) for e in group}) != 1:
@@ -336,16 +336,14 @@ def ready_groups(groups):
     return {ref: group_digest(group) for ref, group in groups.items() if not any(e["issues"] for e in group)}
 
 
-def supplier_details(label):
+def excel_supplier_name(label):
     label = (label or "").strip()
-    named = re.fullmatch(r"ali\s*baba\s+([A-Za-z]+)(?:\s+\d+)?", label, re.I)
-    supplier_name = named[1] if named else None
-    if re.fullmatch(r"ali\s*baba\s+(?:[1-9]|10|11)", label, re.I):
-        supplier_name = "Coolyep"
-    marketplace = "Alibaba" if re.match(r"ali\s*baba", label, re.I) else ""
     if re.fullmatch(r"ali\s*express", label, re.I):
-        supplier_name = marketplace = "AliExpress"
-    return supplier_name or "", marketplace
+        return "AliExpress"
+    if re.fullmatch(r"ali\s*baba\s+(?:[1-9]|10|11)", label, re.I):
+        return "Coolyep"
+    named = re.fullmatch(r"ali\s*baba\s+([A-Za-z]+)(?:\s+\d+)?", label, re.I)
+    return named[1] if named else ""
 
 
 def euro_total(group):
@@ -355,13 +353,12 @@ def euro_total(group):
 
 def apply_group(ref, group, staff, signature):
     sample = group[0]
-    supplier_name, marketplace = supplier_details(sample["row"].original["label"])
+    supplier_name = excel_supplier_name(sample["row"].original["label"])
     supplier = Supplier.objects.get_or_create(name=supplier_name)[0] if supplier_name else None
     order = PurchaseOrder.objects.create(
         reference=ref,
         supplier=supplier,
         order_date=sample["ordered"],
-        marketplace=marketplace,
         currency=sample["currency"],
         total_paid_eur=euro_total(group),
         history_group=ref,
@@ -405,14 +402,16 @@ def update_received_order(order, group, signature):
         return False
     by_delivery = defaultdict(dict)
     for line in lines:
-        supplier = supplier_details(line.history_row.original["label"])
+        label = line.history_row.original["label"]
+        supplier = excel_supplier_name(label) or label
         key = (supplier, line.inventory_item_id, line.quantity, tuple(deliveries[line.pk]))
         by_delivery[key][line.history_row_id] = line
     existing_rows = {line.history_row_id for line in lines}
     for entry in sorted(group, key=lambda e: e["row"].pk not in existing_rows):
         row, qty = entry["row"], entry["qty"]
         receipt = ((entry["received"], qty),) if qty else ()
-        key = (supplier_details(row.original["label"]), row.inventory_item_id, qty, receipt)
+        label = row.original["label"]
+        key = (excel_supplier_name(label) or label, row.inventory_item_id, qty, receipt)
         if not by_delivery[key]:
             return False
         matches = by_delivery[key]
